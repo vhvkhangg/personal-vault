@@ -13,13 +13,11 @@ from apps.fiction.tests.factories import T0, make_fiction
 from apps.people.models import CreditRole, Platform
 from apps.people.services import (
     add_credit,
-    add_relationship,
     create_platform,
     remove_credit,
-    remove_relationship,
     rename_platform,
     update_credit,
-    update_relationship,
+    update_person,
 )
 from apps.people.tests.factories import make_person
 from apps.vault import services as vault
@@ -180,23 +178,32 @@ def test_platforms_record_their_own_changes() -> None:
 
 @pytest.mark.django_db
 def test_links_record_themselves_and_leave_their_ends_alone() -> None:
-    a, b = make_person("A"), make_person("B")
+    a = make_person("A")
     story = make_fiction()
-    ends = {e.pk: e.rev for e in Entry.objects.filter(pk__in=[a.pk, b.pk, story.pk])}
+    ends = {e.pk: e.rev for e in Entry.objects.filter(pk__in=[a.pk, story.pk])}
     counts = {pk: len(changes_of(pk)) for pk in ends}
-    link = add_relationship(a.pk, mode=PRIVATE, other_id=b.pk, kind="friend")
-    update_relationship(link.pk, mode=PRIVATE, changes={"in_contact": False})
     credit = add_credit(story.pk, mode=PRIVATE, person_id=a.pk, role=CreditRole.AUTHOR)
     update_credit(credit.pk, mode=PRIVATE, changes={"role": CreditRole.ARTIST})
-    remove_relationship(link.pk, mode=PRIVATE)
     remove_credit(credit.pk, mode=PRIVATE)
-    assert [op for *_, op in changes_of(link.pk)] == ["upsert", "upsert", "tombstone"]
     assert [e for e, *_ in changes_of(credit.pk)] == ["people.credit"] * 3
-    assert_chain(link.pk)
+    assert [op for *_, op in changes_of(credit.pk)] == ["upsert", "upsert", "tombstone"]
     assert_chain(credit.pk)
     # The ends did not change: no new rev, no change of theirs (no false conflict).
     assert {e.pk: e.rev for e in Entry.objects.filter(pk__in=ends)} == ends
     assert {pk: len(changes_of(pk)) for pk in ends} == counts
+
+    # A person's own relationships are child rows and stamp the person once.
+    before = len(changes_of(a.pk))
+    updated = update_person(
+        a.pk,
+        mode=PRIVATE,
+        now=T0,
+        changes={"relationships": ["friend", "colleague"], "relationship_note": "Bạn"},
+    )
+    assert len(changes_of(a.pk)) == before + 1
+    assert_chain(a.pk)
+    for row_id in updated.relationships.values_list("pk", flat=True):
+        assert SyncChange.objects.filter(entity_id=row_id).count() == 0
 
 
 @pytest.mark.django_db

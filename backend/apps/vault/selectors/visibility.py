@@ -93,7 +93,7 @@ def visible_children[M: Model](
 def visible_links[M: Model](
     queryset: QuerySet[M], *, mode: PrivacyMode, ends: Sequence[str]
 ) -> QuerySet[M]:
-    """Keep only rows that link entries (a relationship, a credit) whose every end is
+    """Keep only rows that link entries (a credit, a collection item) whose every end is
     visible and live: a link to a hidden entry vanishes (docs/privacy.md → Derived data)."""
     if not ends:
         raise ValueError("a link rule needs at least one end")

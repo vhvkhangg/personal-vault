@@ -11,11 +11,11 @@ through Django multi-table inheritance: the child table's primary key is also a 
 key to `vault_entry`. Everything cross-cutting attaches to `Entry`, so it is written
 once: the NSFW mark, tags, names and dedup, rating, favourite, trash, search, collections,
 sync and Reader links. Records that only exist inside one entry (a follow-decision
-history row, an episode, a reading run) are plain models with a `ForeignKey` to their owner.
+history row, an episode, a reading run, a person's relationship with the owner) are plain models with a `ForeignKey` to their owner.
 No `GenericForeignKey`.
 
 Rows that join two entries are **link rows** (a credit joins a work and a person, a
-relationship joins two people): each has its own `rev`, leaves its ends alone when it
+collection item an entry and its collection): each has its own `rev`, leaves its ends alone when it
 changes, and is visible only when both ends are (`vault.visible_links`). A plain
 foreign key from one entry to another (an account's person, a film's source) follows
 the same both-ends rule when read, and is set to null when its target is purged.
@@ -34,7 +34,7 @@ erDiagram
   FILM }o--o| ENTRY : "adapted from (a story)"
   ACCOUNT }o--o| PERSON : "belongs to"
   ACCOUNT ||--o{ FOLLOW_DECISION : "history"
-  PERSON ||--o{ RELATIONSHIP : "link row"
+  PERSON ||--o{ PERSON_RELATIONSHIP : "with the owner"
   PERSON ||--o{ CREDIT : "link row"
   ENTRY ||--o{ CREDIT : "work"
   ENTRY ||--o| WALLET : "is a"
@@ -94,7 +94,7 @@ The visibility filter: [privacy.md](privacy.md).
 
 ## Sync records (Phase 5)
 Entries carry `rev`; so do the synced records that are not entries: tag groups, tags,
-reference rows, platforms, relationships, credits, finance categories, ledger entries, wallet checks,
+reference rows, platforms, credits, finance categories, ledger entries, wallet checks,
 collection items and images (a link has its own rev and
 leaves its ends alone). `vault.SyncChange` (Hộp thư đi) holds one row per write: record type,
 id, base rev, rev, upsert or tombstone, sent, and the number of the bundle that carried

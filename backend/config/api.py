@@ -31,7 +31,6 @@ from apps.people.api import (
     credits_router,
     decisions_router,
     platforms_router,
-    relationships_router,
     works_router,
 )
 from apps.people.api import router as people_router
@@ -81,7 +80,6 @@ api.add_router("/film", film_router)
 api.add_router("/episodes", episodes_router)
 api.add_router("/export", export_router)
 api.add_router("/people", people_router)
-api.add_router("/relationships", relationships_router)
 api.add_router("/accounts", accounts_router)
 api.add_router("/platforms", platforms_router)
 api.add_router("/decisions", decisions_router)

@@ -36,7 +36,6 @@ from apps.people.models import (
     FollowDecision,
     FollowStatus,
     Platform,
-    Relationship,
 )
 from apps.people.tests.factories import make_account, make_person
 from apps.sync import services as sync_services
@@ -368,9 +367,8 @@ def test_stale_reference_forms_save_nothing(
 
 
 def test_stale_people_record_forms_save_nothing(owner: Client) -> None:
-    a, b = make_person("Người A"), make_person("Người B")
+    a = make_person("Người A")
     story = make_fiction("Truyện có credit")
-    rel = people_services.add_relationship(a.pk, mode=PRIVATE, other_id=b.pk, kind="friend")
     credit = people_services.add_credit(
         story.pk, mode=PRIVATE, person_id=a.pk, role=CreditRole.AUTHOR
     )
@@ -379,18 +377,6 @@ def test_stale_people_record_forms_save_nothing(owner: Client) -> None:
     decision = people_services.add_decision(
         account.pk, mode=PRIVATE, now=T0, status=FollowStatus.CONSIDERING, reason="Lý do gốc"
     )
-
-    rel_url = f"/admin/people/relationship/{rel.pk}/change/"
-    rel_token = change_token(owner, rel_url)
-    people_services.update_relationship(rel.pk, mode=PRIVATE, changes={"description": "Tab khác"})
-    before = SyncChange.objects.count()
-    resp = owner.post(
-        rel_url, {**rel_token, "kind": "friend", "in_contact": "on", "description": "Tab cũ"}
-    )
-    _assert_stale_refusal(
-        resp, typed_text="Tab cũ", old_token=rel_token[_token_name()], changes_before=before
-    )
-    assert Relationship.objects.get(pk=rel.pk).description == "Tab khác"
 
     credit_url = f"/admin/people/credit/{credit.pk}/change/"
     credit_token = change_token(owner, credit_url)

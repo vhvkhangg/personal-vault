@@ -295,9 +295,8 @@ English.
 - `people` Person: role loại người, country quốc gia, gender giới tính, birth_year năm
   sinh ("Ví dụ: 1995."), birth_month tháng sinh, birth_day ngày sinh ("Sinh nhật cần cả
   ngày và tháng."), height_cm chiều cao (cm) ("Ví dụ: 170."), weight_kg cân nặng (kg)
-  ("Ví dụ: 60."), note ghi chú. Relationship ("mối quan hệ"): person_a người thứ nhất,
-  person_b người thứ hai, kind kiểu quan hệ, in_contact còn liên lạc, description mô tả
-  ("Ví dụ: anh họ, bạn đại học; tối đa 200 ký tự."). Platform: name tên, seeded có sẵn.
+  ("Ví dụ: 60."), note ghi chú, relationship_note mô tả quan hệ, lost_contact không còn liên lạc (both help texts:
+  [people.md](people.md) → Slice 1). Platform: name tên, seeded có sẵn.
   Account: platform nền tảng, handle handle ("Ví dụ: @tenkenh."), external_id ID ("Mã số
   của tài khoản trên nền tảng, nếu biết."), url link ("Ví dụ:
   https://www.tiktok.com/@tenkenh."), holder người sở hữu, note ghi chú. FollowDecision:
@@ -346,15 +345,12 @@ English.
   `film_episode_numbers_from_one` "Mùa và số tập bắt đầu từ 1."
 - `people`: InvalidPersonValue "Người cần có tên và loại người; năm sinh từ 1000 đến
   2100, chiều cao từ 50 đến 250 cm, cân nặng từ 20 đến 300 kg; sinh nhật cần ngày và
-  tháng có thật."; `people_person_birth_year_range` "Năm sinh phải từ 1000 đến 2100,
+  tháng có thật; quan hệ phải có trong danh sách và mô tả quan hệ tối đa 200 ký tự."; `people_person_birth_year_range` "Năm sinh phải từ 1000 đến 2100,
   hoặc để trống."; `people_person_birthday_month_and_day` "Sinh nhật cần có ngày và
   tháng có thật."; `people_person_height_range`, `people_person_weight_range` as in the
   walk-through ("Cân nặng phải từ 20 đến 300 kg, hoặc để trống."); OnlyOneMe and
   `people_person_one_me` "Đã có một “Chính tôi” (xem cả trong thùng rác)."
-  InvalidRelationship "Mối quan hệ nối hai người khác nhau, có kiểu quan hệ trong danh
-  sách và mô tả tối đa 200 ký tự."; DuplicateRelationship and
-  `people_relationship_unique` "Hai người này đã có mối quan hệ kiểu này.";
-  `people_relationship_ordered_pair` "Mối quan hệ nối hai người khác nhau.";
+  MeHasNoRelationship in [people.md](people.md) → Slice 1;
   InvalidAccountValue "Tài khoản cần có tên và ít nhất một trong handle, ID, link (bắt
   đầu bằng http:// hoặc https://); handle và ID tối đa 100 ký tự, link tối đa 500.";
   `people_account_has_identity` "Cần ít nhất một trong handle, ID, link.";

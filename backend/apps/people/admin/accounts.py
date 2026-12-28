@@ -328,7 +328,7 @@ class AccountAdmin(EntryAdminMixin, AccountAdminBase):
             )
             form_class = PlatformChoiceField
         else:
-            kwargs["queryset"] = selectors.list_people(mode=mode)
+            kwargs["queryset"] = selectors.list_people(mode=mode).prefetch_related(None)
             form_class = EntryChoiceField
         return cast(
             PlatformChoiceField | EntryChoiceField,

@@ -23,7 +23,7 @@ Code, comments and docs use the English term. Add a row when a new domain term a
 | Nền tảng | Platform | Douyin, TikTok, YouTube… |
 | Sổ follow | Follow log | History of follow decisions for accounts |
 | Quyết định follow | Follow decision | Followed / Not following / Considering / Unfollowed |
-| Mối quan hệ | Relationship | A link between two persons |
+| Quan hệ với tôi | Relationship (`people.PersonRelationship`) | What a person is to the owner, one or several; "Người lạ" (stranger) when none |
 | Người tham gia | Credit (`people.Credit`) | A person's part in a work: author, artist, director, screenwriter, actor |
 | Chuyển thể từ | Adapted from (`Film.adapted_from`) | The story a film was made from (what the owner calls live action) |
 | Loại người | Person role (`PersonRole`) | Người sáng tác, Người của công chúng, Người quen, Chính tôi |

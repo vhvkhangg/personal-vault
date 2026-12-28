@@ -42,7 +42,6 @@ from apps.people.models import (
     Credit,
     FollowDecision,
     Person,
-    Relationship,
 )
 from apps.portability import admin_urls as import_urls
 from apps.portability.importers import IMPORTERS
@@ -683,7 +682,7 @@ def test_with_the_pin_the_lists_show_the_canary(fixtures: Fixtures, owner: Clien
     secrets = _secrets(fixtures)
     with_hidden = {m for m in MODELS if m is not Chunk and _hidden_rows(m, fixtures)}
     assert with_hidden >= {
-        Fiction, Film, Person, Account, Relationship, Credit, FollowDecision, Media, Tag,
+        Fiction, Film, Person, Account, Credit, FollowDecision, Media, Tag,
         TagGroup, WorkRun, Conflict, Collection,
     }  # fmt: skip
     for model in with_hidden:

@@ -152,8 +152,13 @@ def populate() -> UUID:
     collection = make_collection(description="Một cảnh quay và một ghi chú.")
     add_item(collection.pk, mode=PRIVATE, entry_id=movie.pk, note="Cảnh mở đầu")
     add_item(collection.pk, mode=PRIVATE, entry_id=note.pk, note="Ghi chú CANARY-PRIVATE")
-    a, b = make_person("A"), make_person("B")
-    people.add_relationship(a.pk, mode=PRIVATE, other_id=b.pk, kind="friend")
+    a = make_person("A")
+    people.update_person(
+        a.pk,
+        mode=PRIVATE,
+        now=T0,
+        changes={"relationships": ["friend"], "relationship_note": "Bạn thử", "lost_contact": True},
+    )
     people.add_credit(movie.pk, mode=PRIVATE, person_id=a.pk, role=CreditRole.DIRECTOR)
     platform = people.create_platform(name="Nền tảng")
     account = people.create_account(

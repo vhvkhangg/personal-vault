@@ -10,8 +10,6 @@ from apps.people.models import (
     Person,
     PersonRole,
     Platform,
-    Relationship,
-    RelationshipKind,
 )
 from apps.vault.models import NameLanguage
 from apps.vault.services import NewName
@@ -37,24 +35,6 @@ def make_person(
         role=role,
         details=details or services.PersonDetails(),
         nsfw=nsfw,
-    )
-
-
-def link(
-    a: Person,
-    b: Person,
-    *,
-    kind: RelationshipKind = RelationshipKind.FRIEND,
-    in_contact: bool = True,
-    description: str = "",
-) -> Relationship:
-    return services.add_relationship(
-        a.pk,
-        mode=PRIVATE,
-        other_id=b.pk,
-        kind=kind,
-        in_contact=in_contact,
-        description=description,
     )
 
 

@@ -21,7 +21,7 @@ from apps.media import services as media_services
 from apps.media.models import Media
 from apps.media.tests.factories import picture_bytes, private_picture, upload
 from apps.people import services as people
-from apps.people.models import Credit, CreditRole, Person, Relationship
+from apps.people.models import Credit, CreditRole, Person
 from apps.people.tests.factories import make_person
 from apps.sync import bundle, selectors, services
 from apps.sync.models import (
@@ -527,7 +527,7 @@ def test_a_record_brought_back_from_a_delete_here_is_sent_as_their_version(deskt
 def test_taking_over_a_delete_not_sent_yet_waits_for_a_sync(desktop: Path) -> None:
     """A purge here after the conflict opened: its cascade has not travelled, so taking
     waits until it has (then bringing it back there sends the links again)."""
-    person, credit, _, _ = _person_with_links()
+    person, credit, _ = _person_with_links()
     _arrive(desktop, _laptop_edit(person.pk, rating=5))  # no conflict: applied
     edit = _laptop_edit(person.pk, rating=4)
     vault.set_rating(person.pk, mode=PRIVATE, rating=2, now=T0)
@@ -547,20 +547,21 @@ def test_taking_over_a_delete_not_sent_yet_waits_for_a_sync(desktop: Path) -> No
 # --- a record brought back: what the delete took with it travels again ---------------------
 
 
-def _person_with_links() -> tuple[Person, Credit, Relationship, Entry]:
-    """A person with a credit, a relationship and an account it holds."""
-    person, friend = make_person("P"), make_person("Q")
+def _person_with_links() -> tuple[Person, Credit, Entry]:
+    """A person with a credit and an account it holds."""
+    person = make_person(
+        "P", details=people.PersonDetails(relationships=["friend"], relationship_note="Bạn")
+    )
     story = make_fiction()
     credit = people.add_credit(story.pk, mode=PRIVATE, person_id=person.pk,
                                role=CreditRole.AUTHOR)  # fmt: skip
-    link = people.add_relationship(person.pk, mode=PRIVATE, other_id=friend.pk, kind="friend")
     platform = people.create_platform(name="Nền tảng")
     account = people.create_account(
         mode=PRIVATE, now=T0, names=[vault.NewName("Kênh", NameLanguage.VI)],
         platform_id=platform.pk, identity=people.AccountIdentity(handle="kenh"),
         person_id=person.pk,
     )  # fmt: skip
-    return person, credit, link, account
+    return person, credit, account
 
 
 def _sent_as_new(entity_id: UUID) -> SyncChange:
@@ -571,14 +572,15 @@ def _sent_as_new(entity_id: UUID) -> SyncChange:
 
 @pytest.mark.django_db
 def test_keeping_a_record_deleted_there_sends_what_its_delete_took(desktop: Path) -> None:
-    person, credit, link, account = _person_with_links()
+    person, credit, account = _person_with_links()
+    SyncChange.objects.update(sent_at=NOW)
     account_rev = Entry.objects.get(pk=account.pk).rev
     gone = _laptop_delete(person.pk, base=Entry.objects.get(pk=person.pk).rev)
     vault.set_rating(person.pk, mode=PRIVATE, rating=2, now=T0)
     _arrive(desktop, gone)
+    assert not _unsent(credit.pk)
     _keep(_conflict(person.pk))
     assert _sent_as_new(credit.pk).rev == Credit.objects.get(pk=credit.pk).rev
-    assert _sent_as_new(link.pk).rev == Relationship.objects.get(pk=link.pk).rev
     last = SyncChange.objects.filter(entity_id=account.pk).order_by("-id").first()
     assert last is not None
     assert (last.base_rev, last.rev) == (account_rev, Entry.objects.get(pk=account.pk).rev)
@@ -588,11 +590,13 @@ def test_keeping_a_record_deleted_there_sends_what_its_delete_took(desktop: Path
 def test_a_record_the_laptop_brought_back_sends_what_its_delete_took(desktop: Path) -> None:
     """The laptop deleted P, this machine edited it, and the laptop resolved it by taking
     this machine's version: applying that here sends P's links again."""
-    person, credit, _, _ = _person_with_links()
+    person, credit, _ = _person_with_links()
+    SyncChange.objects.update(sent_at=NOW)
     gone = _laptop_delete(person.pk, base=Entry.objects.get(pk=person.pk).rev)
     vault.set_rating(person.pk, mode=PRIVATE, rating=2, now=T0)
     _arrive(desktop, gone)
     assert _conflict(person.pk).kind == ConflictKind.DELETED_THERE
+    assert not _unsent(credit.pk)
     _arrive(desktop, _laptop_edit(person.pk, rating=3))  # based on this machine's rev
     assert Conflict.objects.get(entity_id=person.pk).closed_how == ConflictClosed.RESOLVED_THERE
     assert _sent_as_new(credit.pk).rev == Credit.objects.get(pk=credit.pk).rev

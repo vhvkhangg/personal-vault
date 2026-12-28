@@ -2,11 +2,10 @@ from datetime import date
 from uuid import UUID
 
 from ninja import Schema
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, StrictBool
 
 from apps.people.models import (
     CHARACTER_MAX_LENGTH,
-    RELATIONSHIP_DESCRIPTION_MAX_LENGTH,
     Account,
     CreditRole,
     FollowStatus,
@@ -22,6 +21,7 @@ from apps.people.selectors import (
     ACCOUNT_STATUS,
     AccountMatch,
     Prefill,
+    relationship_kinds,
 )
 from apps.vault.schemas import EntryOut, NameIn
 
@@ -33,6 +33,9 @@ class PersonIn(Schema):
 
     names: list[NameIn] = Field(max_length=20)
     role: PersonRole
+    relationships: list[RelationshipKind] = Field(default_factory=list)
+    relationship_note: str = ""  # length: the service's rule (after NFC and trimming)
+    lost_contact: StrictBool = False
     country: UUID | None = None
     gender: Gender | None = None
     birth_year: int | None = None
@@ -47,6 +50,9 @@ class PersonPatch(Schema):
     """Only the keys sent are changed; the NSFW mark has its own vault service."""
 
     role: PersonRole | None = None
+    relationships: list[RelationshipKind] | None = None
+    relationship_note: str | None = None
+    lost_contact: StrictBool | None = None
     country: UUID | None = None
     gender: Gender | None = None
     birth_year: int | None = None
@@ -59,6 +65,9 @@ class PersonPatch(Schema):
 
 class PersonOut(EntryOut):
     role: str
+    relationships: list[str]
+    relationship_note: str
+    lost_contact: bool
     country: UUID | None
     gender: str
     birth_year: int | None
@@ -69,35 +78,18 @@ class PersonOut(EntryOut):
     note: str
 
     @staticmethod
+    def resolve_relationships(person: Person) -> list[str]:
+        return [str(kind) for kind in relationship_kinds(person)]
+
+    @staticmethod
     def resolve_country(person: Person) -> UUID | None:
         return person.country_id
-
-
-class RelationshipIn(Schema):
-    other: UUID
-    kind: RelationshipKind
-    in_contact: bool = True
-    description: str = Field("", max_length=RELATIONSHIP_DESCRIPTION_MAX_LENGTH)
-
-
-class RelationshipPatch(Schema):
-    kind: RelationshipKind | None = None
-    in_contact: bool | None = None
-    description: str | None = Field(None, max_length=RELATIONSHIP_DESCRIPTION_MAX_LENGTH)
 
 
 class PersonRefOut(Schema):
     id: UUID
     name: str
     role: str
-
-
-class RelationshipOut(Schema):
-    id: UUID
-    kind: str
-    in_contact: bool
-    description: str
-    people: list[PersonRefOut]
 
 
 class DecisionIn(Schema):

@@ -4,16 +4,16 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+from apps.fiction.tests.factories import make_fiction
 from apps.people import selectors, services
-from apps.people.models import Person, PersonRole, Relationship
-from apps.people.selectors import ENDS
+from apps.people.models import Credit, CreditRole, Person, PersonRole, RelationshipKind
+from apps.people.selectors import CREDIT_ENDS
 from apps.people.services import HiddenMeExists, OnlyOneMe, PersonDetails
-from apps.people.tests.factories import PRIVATE, T0, link, make_person
+from apps.people.tests.factories import PRIVATE, T0, make_person
 from apps.vault.models import Entry, NameLanguage
 from apps.vault.selectors import (
     NSFW_EXACT_MESSAGE,
     EntryNotFound,
-    NotFoundError,
     search_module,
     visible,
     visible_links,
@@ -111,39 +111,33 @@ def test_a_second_me_beside_a_shown_one_gets_the_plain_answer() -> None:
 
 @pytest.mark.django_db
 def test_a_hidden_person_looks_missing_everywhere() -> None:
-    hidden = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE, nsfw=True)
-    writer = make_person("Nhà văn")
+    hidden = make_person(
+        "Bạn CANARY-PRIVATE",
+        role=PersonRole.ACQUAINTANCE,
+        details=PersonDetails(
+            relationships=[RelationshipKind.FRIEND],
+            relationship_note="mô tả độc nhất CANARY-PRIVATE",
+            lost_contact=True,
+        ),
+        nsfw=True,
+    )
     for person_id in (hidden.pk, new_id()):
         with pytest.raises(EntryNotFound):
             selectors.get_person(person_id, mode=PUBLIC)
         with pytest.raises(EntryNotFound):
-            selectors.list_relationships(person_id, mode=PUBLIC)
-        with pytest.raises(EntryNotFound):
             services.update_person(person_id, mode=PUBLIC, now=T0, changes={"note": "x"})
-        with pytest.raises(EntryNotFound):  # as the other end too
-            services.add_relationship(
-                writer.pk, mode=PUBLIC, other_id=person_id, kind="friend",
-                in_contact=True, description="",
-            )  # fmt: skip
-
-
-@pytest.mark.django_db
-def test_a_link_to_an_acquaintance_shows_and_one_to_a_hidden_person_vanishes() -> None:
-    writer = make_person("Nhà văn")
-    friend = make_person("Bạn", role=PersonRole.ACQUAINTANCE)
-    hidden = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE, nsfw=True)
-    shown_link = link(writer, friend, description="Bạn học")
-    hidden_link = link(writer, hidden, description="Bí mật CANARY-PRIVATE")
-    [view] = selectors.list_relationships(writer.pk, mode=PUBLIC)
-    assert (view.id, view.description) == (shown_link.pk, "Bạn học")
-    for relationship_id in (hidden_link.pk, new_id()):
-        with pytest.raises(NotFoundError):
-            selectors.get_relationship(relationship_id, mode=PUBLIC)
-        with pytest.raises(NotFoundError):
-            services.update_relationship(relationship_id, mode=PUBLIC, changes={"description": "x"})
-        with pytest.raises(NotFoundError):
-            services.remove_relationship(relationship_id, mode=PUBLIC)
-    assert len(selectors.list_relationships(writer.pk, mode=PRIVATE)) == 2
+    assert not selectors.list_people(
+        mode=PUBLIC, relationship=RelationshipKind.FRIEND, lost_contact=True
+    ).exists()
+    assert not search_module(
+        "mô tả độc nhất", mode=PUBLIC, module="people", tag_ids=[], limit=10
+    ).items
+    assert [
+        e.pk
+        for e in search_module(
+            "mô tả độc nhất", mode=PRIVATE, module="people", tag_ids=[], limit=10
+        ).items
+    ] == [hidden.pk]
 
 
 # --- property: only the NSFW mark decides PUBLIC, never the role ----------------------
@@ -172,9 +166,10 @@ def test_public_people_are_exactly_the_expected_ones(specs: list[tuple[PersonRol
     assert {p.pk for p in selectors.list_people(mode=PUBLIC)} == expected
 
 
-# --- property: a link shows exactly when both of its people do -----------------------
+# --- property: a credit shows exactly when both of its ends do ------------------------
 
-ends = st.tuples(
+work_spec = st.tuples(st.booleans(), st.booleans())  # nsfw, trashed
+person_spec = st.tuples(
     st.sampled_from([PersonRole.CREATOR, PersonRole.ACQUAINTANCE]),
     st.booleans(),  # nsfw
     st.booleans(),  # trashed
@@ -185,26 +180,30 @@ ends = st.tuples(
 @settings(
     max_examples=30, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
 )
-@given(pairs=st.lists(st.tuples(ends, ends), max_size=4))
-def test_a_link_shows_exactly_when_both_people_do(
-    pairs: list[tuple[tuple[PersonRole, bool, bool], ...]],
+@given(pairs=st.lists(st.tuples(work_spec, person_spec), max_size=4))
+def test_a_link_shows_exactly_when_both_ends_do(
+    pairs: list[tuple[tuple[bool, bool], tuple[PersonRole, bool, bool]]],
 ) -> None:
     Entry.objects.all().delete()
     links = []
-    for number, pair in enumerate(pairs):
-        people = []
-        for side, (role, nsfw, _) in enumerate(pair):
-            name = f"Người {number}-{side} CANARY-PRIVATE"  # may be hidden: marked either way
-            people.append(make_person(name, role=role, nsfw=nsfw))
-        links.append((link(people[0], people[1]), people))
-        for person, (*_, trashed) in zip(people, pair, strict=True):
-            if trashed:
-                trash_entry(person.pk, mode=PRIVATE, now=T0)
+    for number, ((work_nsfw, work_trashed), (role, person_nsfw, person_trashed)) in enumerate(
+        pairs
+    ):
+        work = make_fiction(f"Truyện {number} CANARY-PRIVATE", nsfw=work_nsfw)
+        person = make_person(f"Người {number} CANARY-PRIVATE", role=role, nsfw=person_nsfw)
+        credit = services.add_credit(
+            work.pk, mode=PRIVATE, person_id=person.pk, role=CreditRole.AUTHOR
+        )
+        links.append((credit, (work, person)))
+        if work_trashed:
+            trash_entry(work.pk, mode=PRIVATE, now=T0)
+        if person_trashed:
+            trash_entry(person.pk, mode=PRIVATE, now=T0)
     for mode in (PUBLIC, PRIVATE):
         live = set(visible(Entry.objects.all(), mode=mode).values_list("pk", flat=True))
-        expected = {r.pk for r, people in links if all(p.pk in live for p in people)}
+        expected = {c.pk for c, ends in links if all(e.pk in live for e in ends)}
         shown_links = set(
-            visible_links(Relationship.objects.all(), mode=mode, ends=ENDS).values_list(
+            visible_links(Credit.objects.all(), mode=mode, ends=CREDIT_ENDS).values_list(
                 "pk", flat=True
             )
         )

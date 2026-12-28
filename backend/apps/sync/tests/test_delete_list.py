@@ -19,6 +19,7 @@ from django.test.utils import CaptureQueriesContext
 from pytest_django.fixtures import Settings
 
 from apps.fiction.tests.factories import T0, make_fiction
+from apps.film.tests.factories import make_film
 from apps.location.models import Ward
 from apps.location.tests.factories import make_place
 from apps.media import selectors as media_selectors
@@ -26,7 +27,7 @@ from apps.media import services as media_services
 from apps.media.models import ContentType, Media
 from apps.media.tests.factories import picture_bytes, private_picture, upload
 from apps.people import services as people
-from apps.people.models import Account, Person, PersonRole, Relationship
+from apps.people.models import Account, Credit, CreditRole, PersonRole
 from apps.people.tests.factories import make_person
 from apps.sync import adapters, bundle, selectors, services
 from apps.sync.models import (
@@ -59,7 +60,7 @@ from tests.helpers import make_owner_client, unlock
 
 PUBLIC = PrivacyMode.PUBLIC
 MEDIA_ENTITY = "media.media"
-RELATIONSHIP_ENTITY = "people.relationship"
+CREDIT_ENTITY = "people.credit"
 
 
 def _save_db(path: Path) -> None:
@@ -384,25 +385,25 @@ def test_image_moved_to_another_entry_and_old_story_deleted_in_one_bundle(
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("reverse_order", [False, True])
-def test_both_people_of_a_relationship_deleted_in_one_bundle_in_either_order(
+def test_both_ends_of_a_credit_deleted_in_one_bundle_in_either_order(
     desktop: Path, reverse_order: bool
 ) -> None:
-    alice = make_person("Alice")
-    bob = make_person("Bob")
-    rel = people.add_relationship(alice.pk, mode=PRIVATE, other_id=bob.pk, kind="friend")
-    del_a = item(
-        ENTRY_ENTITY, alice.pk, base=alice.rev, rev=new_id(), record=None, operation="tombstone",
-        took=[{"entity": RELATIONSHIP_ENTITY, "id": str(rel.pk), "revs": [str(rel.rev)]}],
+    story = make_fiction("Truyện hai đầu")
+    author = make_person("Tác giả")
+    credit = people.add_credit(story.pk, mode=PRIVATE, person_id=author.pk, role=CreditRole.AUTHOR)
+    del_story = item(
+        ENTRY_ENTITY, story.pk, base=story.rev, rev=new_id(), record=None, operation="tombstone",
+        took=[{"entity": CREDIT_ENTITY, "id": str(credit.pk), "revs": [str(credit.rev)]}],
     )  # fmt: skip
-    del_b = item(
-        ENTRY_ENTITY, bob.pk, base=bob.rev, rev=new_id(), record=None,
+    del_author = item(
+        ENTRY_ENTITY, author.pk, base=author.rev, rev=new_id(), record=None,
         operation="tombstone", took=[],
     )  # fmt: skip
-    items = [del_b, del_a] if reverse_order else [del_a, del_b]
+    items = [del_author, del_story] if reverse_order else [del_story, del_author]
     deliver(desktop, items)
     assert services.apply_received(now=NOW) == 1
-    assert not Person.objects.filter(pk__in=[alice.pk, bob.pk]).exists()
-    assert not Relationship.objects.filter(pk=rel.pk).exists()
+    assert not Entry.objects.filter(pk__in=[story.pk, author.pk]).exists()
+    assert not Credit.objects.filter(pk=credit.pk).exists()
     assert not Conflict.objects.exists()
 
 
@@ -1019,12 +1020,12 @@ def test_restore_holds_waiting_own_delete_when_image_added_after_restore(
 def test_confirmation_page_shows_counts_and_is_stale_when_new_here_changes(
     desktop: Path, mutation: str
 ) -> None:
-    person = make_person("Người có ảnh và quan hệ CANARY-PRIVATE", role=PersonRole.CREATOR)
-    friend = make_person("Bạn CANARY-PRIVATE", role=PersonRole.CREATOR)
+    person = make_person("Người có ảnh và tác phẩm CANARY-PRIVATE", role=PersonRole.CREATOR)
+    movie = make_film("Phim CANARY-PRIVATE")
     [photo] = media_services.add_media(
         person.pk, mode=PRIVATE, files=[upload(data=private_picture())]
     )
-    people.add_relationship(person.pk, mode=PRIVATE, other_id=friend.pk, kind="friend")
+    people.add_credit(movie.pk, mode=PRIVATE, person_id=person.pk, role=CreditRole.ACTOR)
     gone = item(
         ENTRY_ENTITY,
         person.pk,
@@ -1039,21 +1040,21 @@ def test_confirmation_page_shows_counts_and_is_stale_when_new_here_changes(
     conflict = _open_conflict(person.pk)
     assert conflict.kind == ConflictKind.DELETED_WITH_NEW
 
-    # Nothing here is NSFW: the same without the PIN. An NSFW friend hides all of it.
+    # Nothing here is NSFW: the same without the PIN. An NSFW movie hides all of it.
     detail = selectors.conflict_detail(conflict.pk, mode=PRIVATE)
     assert selectors.conflict_detail(conflict.pk, mode=PUBLIC) == detail
-    Person.objects.filter(pk=friend.pk).update(nsfw=True)
+    Entry.objects.filter(pk=movie.pk).update(nsfw=True)
     assert selectors.conflict_detail(conflict.pk, mode=PUBLIC) is None
     deleted = vault_selectors.deleted_dependents(ENTRY_ENTITY, person.pk, mode=PUBLIC)
     assert [dep.entity for dep in deleted] == [MEDIA_ENTITY]
-    Person.objects.filter(pk=friend.pk).update(nsfw=False)
+    Entry.objects.filter(pk=movie.pk).update(nsfw=False)
 
     client = _private_client()
     change_url = f"/admin/sync/conflict/{conflict.pk}/change/"
     take_url = f"/admin/sync/conflict/{conflict.pk}/take/"
 
     change_html = client.get(change_url).content.decode()
-    expected_line = "Xóa mục này sẽ xóa cả những thứ chỉ máy này có: Ảnh: 1 · Mối quan hệ: 1."
+    expected_line = "Xóa mục này sẽ xóa cả những thứ chỉ máy này có: Ảnh: 1 · Người tham gia: 1."
     assert expected_line in change_html
 
     form = _form(conflict)

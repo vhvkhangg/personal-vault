@@ -388,7 +388,7 @@ def test_a_bulk_delete_confirmed_after_the_pin_ended_says_nothing_was_done(
     "query",
     [
         "/admin/people/credit/?role__exact=actor",
-        "/admin/people/relationship/?in_contact__exact=1",
+        "/admin/people/person/?relationship=friend&lost_contact__exact=1",
         "/admin/film/film/?adapted=none&style__exact=animation",
         "/admin/finance/ledgerentry/?occurred_on__year=2026&flow__exact=expense",
         "/admin/finance/wallet/?currency__id__exact=1",
@@ -530,24 +530,6 @@ def test_every_entry_box_labels_nsfw_with_pin_and_hides_it_without_pin(client: C
         (
             "/admin/people/account/add/",
             "holder",
-            False,
-            person.pk,
-            "Người trùng tên",
-            person_nsfw.pk,
-            "Người trùng tên CANARY-PRIVATE (NSFW)",
-        ),
-        (
-            "/admin/people/relationship/add/",
-            "person_a",
-            False,
-            person.pk,
-            "Người trùng tên",
-            person_nsfw.pk,
-            "Người trùng tên CANARY-PRIVATE (NSFW)",
-        ),
-        (
-            "/admin/people/relationship/add/",
-            "person_b",
             False,
             person.pk,
             "Người trùng tên",

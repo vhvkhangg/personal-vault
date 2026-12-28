@@ -132,6 +132,14 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 - Sửa hay xóa một lần: bấm vào dòng của nó. Xóa là mất hẳn, không vào Thùng rác.
 - Thêm một lần đọc không đổi Trạng thái, Tiến độ hay điểm; anh tự đổi nếu muốn.
 
+### Người: quan hệ với tôi
+
+- Trang của mỗi người có ô **Quan hệ với tôi**, chọn một hoặc nhiều, ví dụ vừa **Bạn bè** vừa **Đồng nghiệp**. Không chọn gì thì là
+  **Người lạ**, nên tác giả hay người nổi tiếng thì cứ để nguyên.
+- **Mô tả quan hệ** để ghi rõ hơn, ví dụ "anh họ". Tick **Không còn liên lạc** khi hai người không còn liên lạc.
+- Danh sách Người lọc được theo quan hệ và theo Không còn liên lạc.
+- App không ghi quan hệ giữa hai người khác, ví dụ A là mẹ của B. Muốn nhớ thì viết vào **Ghi chú** của người đó.
+
 ### Ghi chú
 
 - Vào **Ghi chú → Thêm**. Nhập **Tiêu đề** (bắt buộc, ví dụ "Cách pha cà phê phin") và

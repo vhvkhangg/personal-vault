@@ -36,7 +36,7 @@ Tools · git and GitHub · harness · docs and ADRs · Django skeleton with `che
 3. `portability` export: one markdown file per module, PUBLIC only by default.
 
 ## Phase 4 — people and accounts
-1. `Person` (including "me", PRIVATE) and `Relationship`.
+1. `Person` (including "me") and a person's relationships with the owner.
 2. `Account` with platforms (seeded list, owner can add), identity rules, names.
 3. Follow decision log (decision, short history, reason, where seen).
 4. Quick check: paste an ID or name → decision badge or a prefilled "Add".

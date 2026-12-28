@@ -122,7 +122,11 @@ class CreditAdmin(StaleDeleteMixin, StaleFormMixin, CreditAdminBase):
         mode = request_mode(request)
         if db_field.name == "work":
             return EntryKindChoiceField(queryset=selectors.list_works(mode=mode), **kwargs)
-        return EntryChoiceField(queryset=selectors.list_people(mode=mode), required=False, **kwargs)
+        return EntryChoiceField(
+            queryset=selectors.list_people(mode=mode).prefetch_related(None),
+            required=False,
+            **kwargs,
+        )
 
     @admin.display(description="tác phẩm")
     def work_name(self, obj: Credit) -> str:

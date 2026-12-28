@@ -892,7 +892,7 @@ def test_scan_finds_private_text_in_every_form(owner: Client, fixtures: Fixtures
 def test_only_a_purge_cascade_may_touch_private_link_rows(fixtures: Fixtures) -> None:
     # The one allowed PUBLIC-mode change to PRIVATE rows (docs/privacy.md → Writes in
     # PUBLIC mode): links deleted because their PUBLIC end was purged. Nothing else.
-    from apps.people.models import Relationship
+    from apps.people.models import Credit
     from apps.vault.services import purge_entry
     from tests.canary.scan import _damaged, _private_rows, _purgeable
 
@@ -904,7 +904,9 @@ def test_only_a_purge_cascade_may_touch_private_link_rows(fixtures: Fixtures) ->
     # Not in the trash before the write: a hard delete of a live entry is caught.
     assert _damaged(before, _private_rows(fixtures), purgeable=set()) is True
     before, purgeable = _private_rows(fixtures), _purgeable()
-    Relationship.objects.filter(pk__in=fixtures.private_ids).first().delete()  # type: ignore[union-attr]
+    hidden_credit = Credit.objects.filter(pk__in=fixtures.private_ids).first()
+    assert hidden_credit is not None
+    hidden_credit.delete()
     assert _damaged(before, _private_rows(fixtures), purgeable=purgeable) is True
 
 

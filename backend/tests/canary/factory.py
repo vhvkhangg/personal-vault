@@ -57,7 +57,6 @@ from apps.people.services import (
     PersonDetails,
     add_credit,
     add_decision,
-    add_relationship,
     create_account,
     create_person,
     create_platform,
@@ -525,34 +524,45 @@ def _films(fixtures: Fixtures) -> list[UUID]:
 
 def _people(fixtures: Fixtures) -> list[UUID]:
     """People: PUBLIC ones (a creator, a public figure, an acquaintance) and a PRIVATE one
-    of every role, one of each trashed; and relationships public-public, public-private
-    and private-private. The canary is in every PRIVATE name, note and description.
-    Returns the ids to trash."""
+    of every role, one of each trashed; with relationships and relationship notes. The
+    canary is in every PRIVATE name, note and relationship note. Returns the ids to trash."""
     now = SystemClock().now()
     japan = Country.objects.get(code="JP")
     mode = PrivacyMode.PRIVATE
     made = []
-    for private, role, trashed in (
-        (False, PersonRole.CREATOR, False),
-        (False, PersonRole.PUBLIC_FIGURE, False),
-        (False, PersonRole.ACQUAINTANCE, False),  # no role hides a person
-        (True, PersonRole.ACQUAINTANCE, False),
-        (True, PersonRole.ME, False),
-        (True, PersonRole.CREATOR, False),
-        (True, PersonRole.PUBLIC_FIGURE, False),
-        (True, PersonRole.ACQUAINTANCE, True),
-        (False, PersonRole.CREATOR, True),  # purged in PUBLIC mode with its links
+    for private, role, trashed, kinds, lost in (
+        (False, PersonRole.CREATOR, False, (), False),
+        (False, PersonRole.PUBLIC_FIGURE, False, (), False),
+        (False, PersonRole.ACQUAINTANCE, False, (RelationshipKind.FRIEND,), True),
+        (
+            True,
+            PersonRole.ACQUAINTANCE,
+            False,
+            (RelationshipKind.FRIEND, RelationshipKind.COLLEAGUE),
+            True,
+        ),
+        (True, PersonRole.ME, False, (), False),
+        (True, PersonRole.CREATOR, False, (), False),
+        (True, PersonRole.PUBLIC_FIGURE, False, (RelationshipKind.FAMILY,), False),
+        (True, PersonRole.ACQUAINTANCE, True, (RelationshipKind.FRIEND,), True),
+        (False, PersonRole.CREATOR, True, (), False),  # purged in PUBLIC mode with its credits
     ):
         marker = f" {CANARY}" if private else ""
         number = len(fixtures.public_ids) + len(fixtures.private_ids)
         title = f"synthetic person {number}{marker}"
+        rel_note = "" if role == PersonRole.ME else f"synthetic relationship note{marker}"
         person = create_person(
             mode=mode,
             now=now,
             names=[NewName(title, NameLanguage.VI)],
             role=role,
             details=PersonDetails(
-                country_id=japan.pk, note=f"synthetic person note{marker}", height_cm=170
+                relationships=kinds,
+                relationship_note=rel_note,
+                lost_contact=lost,
+                country_id=japan.pk,
+                note=f"synthetic person note{marker}",
+                height_cm=170,
             ),
             nsfw=private,
         )
@@ -563,27 +573,15 @@ def _people(fixtures: Fixtures) -> list[UUID]:
             )
             fixtures.private_names.append(title)
         names = Entry.objects.get(pk=person.pk).names.values_list("pk", flat=True)
-        (fixtures.private_ids if private else fixtures.public_ids).extend([person.pk, *names])
+        rels = person.relationships.values_list("pk", flat=True)
+        (fixtures.private_ids if private else fixtures.public_ids).extend(
+            [person.pk, *names, *rels]
+        )
         made.append((person, private, trashed))
     public = [p for p, private, trashed in made if not (private or trashed)]
     trashed_public = next(p for p, private, trashed in made if trashed and not private)
-    hidden = [p for p, private, _ in made if private]
     fixtures.public_person = public[0].pk
     fixtures.purgeable_person = trashed_public.pk
-    for first, second, private in (
-        (public[0], public[1], False),
-        (public[0], hidden[0], True),
-        (hidden[0], hidden[1], True),
-        (public[0], hidden[1], True),  # to "Chính tôi", hidden by its mark only
-        (public[1], made[-2][0], True),  # to the trashed PRIVATE person
-        (trashed_public, hidden[0], True),  # deleted when the PUBLIC one is purged
-    ):
-        marker = f" {CANARY}" if private else ""
-        link = add_relationship(
-            first.pk, mode=mode, other_id=second.pk, kind=RelationshipKind.FRIEND,
-            in_contact=not private, description=f"synthetic relationship{marker}",
-        )  # fmt: skip
-        (fixtures.private_ids if private else fixtures.public_ids).append(link.pk)
     return [p.pk for p, _, trashed in made if trashed]
 
 
@@ -715,6 +713,7 @@ def _credits(fixtures: Fixtures) -> None:
         (hidden_story, creator, CreditRole.AUTHOR, True),
         (hidden_film, creator, CreditRole.DIRECTOR, True),
         (film, fixtures.purgeable_person, CreditRole.DIRECTOR, True),  # a trashed end
+        (hidden_story, fixtures.purgeable_person, CreditRole.ARTIST, True),  # trashed normal + NSFW
     ):
         marker = f" {CANARY}" if private else ""
         character = f"synthetic character{marker}" if role == CreditRole.ACTOR else ""

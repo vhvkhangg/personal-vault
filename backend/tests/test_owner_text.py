@@ -189,7 +189,7 @@ def test_app_label_matches_the_spec(app: str, label: str) -> None:
         ("film.Film", "phim"),
         ("film.Episode", "tập"),
         ("people.Person", "người"),
-        ("people.Relationship", "mối quan hệ"),
+        ("people.PersonRelationship", "quan hệ với tôi"),
         ("people.Platform", "nền tảng"),
         ("people.Account", "tài khoản"),
         ("people.FollowDecision", "quyết định follow"),
@@ -266,6 +266,8 @@ film.Episode|season|mùa
 film.Episode|number|số tập
 film.Episode|title|tên tập|Ví dụ: Tập đặc biệt; tối đa 200 ký tự.
 people.Person|role|loại người
+people.Person|relationship_note|mô tả quan hệ|Ví dụ: anh họ, bạn đại học; tối đa 200 ký tự.
+people.Person|lost_contact|không còn liên lạc|Tick nếu hai người không còn liên lạc.
 people.Person|country|quốc gia
 people.Person|gender|giới tính
 people.Person|birth_year|năm sinh|Ví dụ: 1995.
@@ -274,11 +276,8 @@ people.Person|birth_day|ngày sinh|Sinh nhật cần cả ngày và tháng.
 people.Person|height_cm|chiều cao (cm)|Ví dụ: 170.
 people.Person|weight_kg|cân nặng (kg)|Ví dụ: 60.
 people.Person|note|ghi chú
-people.Relationship|person_a|người thứ nhất
-people.Relationship|person_b|người thứ hai
-people.Relationship|kind|kiểu quan hệ
-people.Relationship|in_contact|còn liên lạc
-people.Relationship|description|mô tả|Ví dụ: anh họ, bạn đại học; tối đa 200 ký tự.
+people.PersonRelationship|person|người
+people.PersonRelationship|kind|quan hệ
 people.Platform|name|tên
 people.Platform|seeded|có sẵn
 people.Account|platform|nền tảng

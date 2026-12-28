@@ -1,5 +1,5 @@
 """People in the markdown export (docs/modules/people.md → Export). Rows come from this
-app's selectors with the mode the export chose; relationships are not exported."""
+app's selectors with the mode the export chose."""
 
 from __future__ import annotations
 
@@ -14,9 +14,21 @@ from apps.vault import selectors as vault
 from shared.privacy import PrivacyMode
 
 COLUMNS = (
-    "Tên", "Tên khác", "Loại", "Giới tính", "Sinh nhật", "Quốc gia", "Chiều cao (cm)",
-    "Cân nặng (kg)", "Tag", "Điểm", "Yêu thích", "Ghi chú",
+    "Tên", "Tên khác", "Loại", "Quan hệ với tôi", "Giới tính", "Sinh nhật", "Quốc gia",
+    "Chiều cao (cm)", "Cân nặng (kg)", "Tag", "Điểm", "Yêu thích", "Ghi chú",
 )  # fmt: skip
+
+
+def _relationship(person: Person) -> str:
+    """ "Bạn bè, Đồng nghiệp · bạn đại học · không còn liên lạc"; empty for "Chính tôi"."""
+    if person.role == PersonRole.ME:
+        return ""
+    parts = (
+        selectors.relationship_text(person),
+        person.relationship_note,
+        "không còn liên lạc" if person.lost_contact else "",
+    )
+    return " · ".join(part for part in parts if part)
 
 
 def _number(value: int | None) -> str:
@@ -41,6 +53,7 @@ def people_rows(*, mode: PrivacyMode, only_nsfw: bool = False) -> Iterator[Expor
                 getattr(person, vault.PRIMARY_NAME, None) or "",
                 "; ".join(other_names.get(person.pk, [])),
                 dict(PersonRole.choices).get(person.role, person.role),
+                _relationship(person),
                 dict(Gender.choices).get(person.gender, person.gender),
                 _birthday(person),
                 person.country.name_vi if person.country else "",

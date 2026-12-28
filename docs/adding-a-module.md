@@ -79,7 +79,7 @@ external system. A file past ~400 lines becomes a package (`people` has
   model without a `rev` is a child of its **first** foreign key to an `Entry` and travels
   with that entry. A row that points at two entries (a ledger line with a wallet and a
   counterparty) is therefore a link row with its own `rev`, not a child.
-- A link row between two entries (`people.Credit`, `people.Relationship`) has its own
+- A link row between two entries (`people.Credit`, `collection.CollectionItem`) has its own
   `rev`, leaves its ends unstamped, is read through `vault.visible_links` (visible only
   when both ends are), and its foreign keys say what a purge does (`CASCADE` or
   `SET_NULL`); add its canary fixtures.

@@ -41,8 +41,8 @@ from apps.media.models import Media
 from apps.media.services import add_media, set_primary
 from apps.media.tests.factories import configure_drive, picture_bytes, upload
 from apps.people import services as people
-from apps.people.models import Credit, CreditRole, FollowStatus, RelationshipKind
-from apps.people.tests.factories import link, make_account, make_person
+from apps.people.models import Credit, CreditRole, FollowStatus, PersonRole, RelationshipKind
+from apps.people.tests.factories import make_account, make_person
 from apps.sync import comparison, records, services
 from apps.sync.old_versions import OldVersion, State, WhyNot, old_version
 from apps.sync.services import Side
@@ -71,7 +71,7 @@ CANARY = "CANARY-PRIVATE"
 LATER = T0 + timedelta(days=1)
 TAKEN_AT = datetime(2026, 12, 22, 10, 0, tzinfo=UTC)
 DAY = date(2026, 12, 13)
-CREDIT, RELATIONSHIP = "people.credit", "people.relationship"
+CREDIT = "people.credit"
 ITEM, MEDIA = "collection.collectionitem", "media.media"
 PLATFORM, LEDGER, CATEGORY = "people.platform", "finance.ledgerentry", "finance.category"
 WALLET_CHECK = "finance.walletcheck"
@@ -207,14 +207,31 @@ def _every_kind_examples(
         return ENTRY_ENTITY, movie.pk, mutate
 
     def _person() -> tuple[str, UUID, Callable[[], None]]:
-        person = make_person("Người cũ")
+        person = make_person(
+            "Người cũ",
+            role=PersonRole.ACQUAINTANCE,
+            details=people.PersonDetails(
+                relationships=[RelationshipKind.FRIEND],
+                relationship_note="Anh họ",
+                lost_contact=False,
+            ),
+        )
         people.update_person(
             person.pk, mode=PRIVATE, now=T0, changes={"birth_year": 1995, "note": "Ghi chú cũ"}
         )
 
         def mutate() -> None:
             people.update_person(
-                person.pk, mode=PRIVATE, now=LATER, changes={"birth_year": 2000, "note": "Mới"}
+                person.pk,
+                mode=PRIVATE,
+                now=LATER,
+                changes={
+                    "birth_year": 2000,
+                    "note": "Mới",
+                    "relationships": [RelationshipKind.FAMILY, RelationshipKind.COLLEAGUE],
+                    "relationship_note": "Bạn đại học",
+                    "lost_contact": True,
+                },
             )
 
         return ENTRY_ENTITY, person.pk, mutate
@@ -395,23 +412,6 @@ def _every_kind_examples(
 
         return PLATFORM, plat.pk, mutate
 
-    def _relationship() -> tuple[str, UUID, Callable[[], None]]:
-        rel = link(
-            make_person("A thử"),
-            make_person("B thử"),
-            kind=RelationshipKind.FRIEND,
-            description="Cũ",
-        )
-
-        def mutate() -> None:
-            people.update_relationship(
-                rel.pk,
-                mode=PRIVATE,
-                changes={"kind": RelationshipKind.FAMILY, "description": "Mới"},
-            )
-
-        return RELATIONSHIP, rel.pk, mutate
-
     def _credit() -> tuple[str, UUID, Callable[[], None]]:
         credit = people.add_credit(
             make_film("Phim vai").pk,
@@ -451,7 +451,6 @@ def _every_kind_examples(
         LANGUAGE: _language,
         CURRENCY: _currency,
         PLATFORM: _platform,
-        RELATIONSHIP: _relationship,
         CREDIT: _credit,
     }
 
@@ -691,14 +690,11 @@ def test_hidden_then_linked_records_refused_unless_another_link_is_nsfw(
     configure_drive(settings, tmp_path / "drive", monkeypatch)
     movie = make_film(f"Phim {CANARY}", nsfw=True)
     actor = make_person("Diễn viên thường")
-    person_a = make_person(f"Người A {CANARY}", nsfw=True)
-    person_b = make_person("Người B thường")
     shelf = make_collection(f"Kệ {CANARY}", nsfw=True)
     story = make_fiction(f"Truyện {CANARY}", nsfw=True)
     credit = people.add_credit(
         movie.pk, mode=PRIVATE, person_id=actor.pk, role=CreditRole.ACTOR, character=f"Cũ {CANARY}"
     )
-    rel = link(person_a, person_b, kind=RelationshipKind.FRIEND, description=f"Cũ {CANARY}")
     item = collection.add_item(shelf.pk, mode=PRIVATE, entry_id=story.pk, note=f"Cũ {CANARY}")
     [pic] = add_media(
         movie.pk, mode=PRIVATE, files=[upload("a.png", data=picture_bytes(color="red"))]
@@ -709,15 +705,12 @@ def test_hidden_then_linked_records_refused_unless_another_link_is_nsfw(
     vault.set_nsfw(movie.pk, mode=PRIVATE, nsfw=False, now=LATER)
     people.update_credit(credit.pk, mode=PRIVATE, changes={"character": "Mới"})
     set_primary(pic.pk, mode=PRIVATE, primary=True)
-    vault.set_nsfw(person_a.pk, mode=PRIVATE, nsfw=False, now=LATER)
-    people.update_relationship(rel.pk, mode=PRIVATE, changes={"description": "Mới"})
     # Sync can leave a collection item whose ends lost their mark (manual unmark drops it).
     Entry.objects.filter(pk__in=[story.pk, shelf.pk]).update(nsfw=False)
     collection.update_item(item.pk, mode=PRIVATE, changes={"note": "Mới"})
 
     for entity, pk in (
         (CREDIT, credit.pk),
-        (RELATIONSHIP, rel.pk),
         (ITEM, item.pk),
         (MEDIA, pic.pk),
     ):
@@ -727,10 +720,10 @@ def test_hidden_then_linked_records_refused_unless_another_link_is_nsfw(
         assert refused.value.reason is WhyNot.NSFW_LINK_THEN
 
     # If the other linked entry is NSFW now, the record is still hidden and can be taken back.
-    vault.set_nsfw(person_b.pk, mode=PRIVATE, nsfw=True, now=LATER)
-    assert _one(then, RELATIONSHIP, rel.pk).can_take_back is True
-    _take(then, RELATIONSHIP, rel.pk)
-    assert _plain_now(RELATIONSHIP, rel.pk)["row"]["description"] == f"Cũ {CANARY}"
+    vault.set_nsfw(actor.pk, mode=PRIVATE, nsfw=True, now=LATER)
+    assert _one(then, CREDIT, credit.pk).can_take_back is True
+    _take(then, CREDIT, credit.pk)
+    assert _plain_now(CREDIT, credit.pk)["row"]["character"] == f"Cũ {CANARY}"
 
 
 def test_account_whose_holder_was_nsfw_can_still_be_taken_back() -> None:
@@ -1148,6 +1141,77 @@ def test_module_rules_refuse_with_their_own_text() -> None:
     )
     assert Entry.objects.get(pk=feed_source.pk).deleted_at is not None
     assert (snapshot(), SyncChange.objects.count()) == before
+
+    # Mixing "Chính tôi" with any relationship field from the backup is refused and writes nothing.
+    for changes, pick in (
+        ({"relationships": [RelationshipKind.FRIEND]}, "people.personrelationship"),
+        ({"relationship_note": "anh họ"}, "people.person.relationship_note"),
+        ({"lost_contact": True}, "people.person.lost_contact"),
+    ):
+        person = make_person(
+            "Người trộn bản cũ",
+            role=PersonRole.ACQUAINTANCE,
+            details=people.PersonDetails(**changes),
+        )
+        then_person = _backup()
+        people.update_person(
+            person.pk,
+            mode=PRIVATE,
+            now=LATER,
+            changes={
+                "role": PersonRole.ME,
+                "relationships": [],
+                "relationship_note": "",
+                "lost_contact": False,
+            },
+        )
+        shown = _one(then_person, ENTRY_ENTITY, person.pk)
+        picks = {c: (Side.THERE if c == pick else Side.HERE) for c in _picks(shown)}
+        before = snapshot(), SyncChange.objects.count()
+        with pytest.raises(services.TakeBackRuleRefused) as me_err:
+            services.take_back(
+                then_person,
+                ENTRY_ENTITY,
+                person.pk,
+                picks=picks,
+                seen=_seen(shown),
+                mode=PRIVATE,
+                still_private=lambda: True,
+                now=TAKEN_AT,
+            )
+        assert me_err.value.public_message == (
+            f"Chưa lấy lại được: {people.MeHasNoRelationship.public_message}"
+        )
+        assert (snapshot(), SyncChange.objects.count()) == before
+
+        # Reverse: "Chính tôi" in the backup, relationship field here now, only role taken.
+        then_me = _backup()
+        people.update_person(
+            person.pk,
+            mode=PRIVATE,
+            now=LATER + timedelta(seconds=1),
+            changes={"role": PersonRole.ACQUAINTANCE, **changes},
+        )
+        shown_me = _one(then_me, ENTRY_ENTITY, person.pk)
+        picks_me = {
+            c: (Side.THERE if c == "people.person.role" else Side.HERE) for c in _picks(shown_me)
+        }
+        before = snapshot(), SyncChange.objects.count()
+        with pytest.raises(services.TakeBackRuleRefused) as rev_err:
+            services.take_back(
+                then_me,
+                ENTRY_ENTITY,
+                person.pk,
+                picks=picks_me,
+                seen=_seen(shown_me),
+                mode=PRIVATE,
+                still_private=lambda: True,
+                now=TAKEN_AT,
+            )
+        assert rev_err.value.public_message == (
+            f"Chưa lấy lại được: {people.MeHasNoRelationship.public_message}"
+        )
+        assert (snapshot(), SyncChange.objects.count()) == before
 
 
 def test_clashes_refuse_with_the_clash_text(

@@ -129,7 +129,11 @@ def test_list_filters_and_order() -> None:
 
 
 @pytest.mark.django_db
-def test_search_finds_a_person_by_note() -> None:
-    person = make_person("Người thử", details=PersonDetails(note="Viết truyện kiếm hiệp"))
-    page = search_module("kiếm hiệp", mode=PUBLIC, module="people", tag_ids=[], limit=10)
-    assert [e.pk for e in page.items] == [person.pk]
+def test_search_finds_a_person_by_note_and_relationship_note() -> None:
+    person = make_person(
+        "Người thử",
+        details=PersonDetails(note="Viết truyện kiếm hiệp", relationship_note="anh họ ngoại"),
+    )
+    for term in ("kiếm hiệp", "anh họ ngoại"):
+        page = search_module(term, mode=PUBLIC, module="people", tag_ids=[], limit=10)
+        assert [e.pk for e in page.items] == [person.pk]

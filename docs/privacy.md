@@ -15,7 +15,7 @@ machines hold everything.
   Clearing it always works, for any kind.
 - **The mark is set, cleared or given at creation only with the PIN**; the service refuses otherwise.
 - What belongs to an entry (names, pictures, episodes, decisions, history) is hidden with it. A row that
-  links two entries (a relationship, a credit, a collection item, a source story) shows only if both ends do.
+  links two entries (a credit, a collection item, a source story) shows only if both ends do.
 - **The AI reads no NSFW entry**: it has no chunk, and marking one drops its chunks and hides kept answers that cite it.
   Known limit: a question and the words of its limits ("Phải có từ", "Không được có từ") are what the owner typed, so a question
   that names such an entry stays in "Câu hỏi gần đây", and such words stay on its answer, until the app closes (owner, 2026-12-26).

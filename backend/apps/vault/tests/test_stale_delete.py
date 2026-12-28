@@ -26,10 +26,8 @@ from apps.people.models import (
     CreditRole,
     FollowDecision,
     FollowStatus,
-    Relationship,
-    RelationshipKind,
 )
-from apps.people.tests.factories import T0, link, make_account, make_person
+from apps.people.tests.factories import T0, make_account, make_person
 from apps.vault import services as vault_services
 from apps.vault.admin_kit import STALE_CHECK_FIELD, STALE_DELETE_MESSAGE
 from apps.vault.models import NameLanguage, RunStatus, SyncChange, Tag, TagGroup, WorkRun
@@ -362,33 +360,6 @@ def test_single_delete_credit_line_escaped_and_stale_checked(owner: Client) -> N
     )
 
 
-def test_single_delete_relationship_line_escaped_and_stale_checked(owner: Client) -> None:
-    first = make_person("Nguyễn Văn A")
-    second = make_person("Trần Thị B")
-    rel = link(
-        first,
-        second,
-        kind=RelationshipKind.FRIEND,
-        in_contact=False,
-        description="bạn <b>đại học</b>",
-    )
-    # Ordered by smaller pk first in `RelationshipAdmin.people`.
-    pair_text = "Nguyễn Văn A — Trần Thị B" if first.pk < second.pk else "Trần Thị B — Nguyễn Văn A"
-    _assert_single_delete_flow(
-        owner,
-        model=Relationship,
-        obj=rel,
-        admin_prefix="/admin/people/relationship/",
-        verbose_name="mối quan hệ",
-        expected_line=f"{pair_text} · Bạn bè · không còn liên lạc · bạn &lt;b&gt;đại học&lt;/b&gt;",
-        raw_marker="<b>đại học</b>",
-        mutate=lambda: people_services.update_relationship(
-            rel.pk, mode=PRIVATE, changes={"description": "đồng nghiệp mới"}
-        ),
-        newest_text="đồng nghiệp mới",
-    )
-
-
 def test_single_delete_tag_line_escaped_and_stale_checked(owner: Client) -> None:
     group = vault_services.create_group(mode=PRIVATE, name="Nhóm thử")
     tag = vault_services.create_tag(group.pk, mode=PRIVATE, name="Tag <b>nhỏ</b>")
@@ -476,17 +447,8 @@ def test_confirmation_lines_omit_empty_parts(owner: Client) -> None:
     credit_html = owner.get(f"/admin/people/credit/{no_char.pk}/delete/").content.decode()
     assert "<li>Phim B · Diễn viên B · Diễn viên · thứ tự 1</li>" in credit_html
 
-    other = make_person("Người C")
-    in_contact = link(
-        person, other, kind=RelationshipKind.COLLEAGUE, in_contact=True, description=""
-    )
-    pair_text = "Diễn viên B — Người C" if person.pk < other.pk else "Người C — Diễn viên B"
-    rel_html = owner.get(f"/admin/people/relationship/{in_contact.pk}/delete/").content.decode()
-    assert f"<li>{pair_text} · Đồng nghiệp</li>" in rel_html
-    assert "không còn liên lạc" not in rel_html
 
-
-# --- Bulk delete: all 6 kinds that allow bulk delete ----------------------------------
+# --- Bulk delete: all 5 kinds that allow bulk delete ----------------------------------
 
 
 def test_bulk_delete_ledger_entries(owner: Client) -> None:
@@ -565,40 +527,6 @@ def test_bulk_delete_credits(owner: Client) -> None:
         ),
         newest_text="Vai mới",
         delete_row=lambda row: people_services.remove_credit(row.pk, mode=PRIVATE),
-    )
-
-
-def test_bulk_delete_relationships(owner: Client) -> None:
-    a, b, c = make_person("An"), make_person("Bình"), make_person("Chi")
-
-    def pair_label(x: Any, y: Any, nx: str, ny: str) -> str:
-        return f"{nx} — {ny}" if x.pk < y.pk else f"{ny} — {nx}"
-
-    def make_pair() -> tuple[Relationship, Relationship]:
-        first = link(
-            a, b, kind=RelationshipKind.FRIEND, in_contact=False, description="bạn <b>cũ</b>"
-        )
-        second = link(a, c, kind=RelationshipKind.FAMILY, in_contact=True, description="anh em")
-        return first, second
-
-    _assert_bulk_delete_flow(
-        owner,
-        model=Relationship,
-        list_url="/admin/people/relationship/",
-        make_pair=make_pair,
-        expected_lines=lambda _first, _second: [
-            (
-                f"{pair_label(a, b, 'An', 'Bình')} · Bạn bè · "
-                "không còn liên lạc · bạn &lt;b&gt;cũ&lt;/b&gt;"
-            ),
-            f"{pair_label(a, c, 'An', 'Chi')} · Gia đình · anh em",
-        ],
-        raw_marker="<b>cũ</b>",
-        mutate_first=lambda row: people_services.update_relationship(
-            row.pk, mode=PRIVATE, changes={"description": "mô tả mới"}
-        ),
-        newest_text="mô tả mới",
-        delete_row=lambda row: people_services.remove_relationship(row.pk, mode=PRIVATE),
     )
 
 
@@ -746,13 +674,6 @@ def _make_hidden_and_normal(kind: str) -> tuple[type[Any], str, Any, Any, Any]:
             film.pk, mode=PRIVATE, person_id=normal_person.pk, role=CreditRole.ACTOR
         )
         return Credit, "/admin/people/credit/", normal, hidden, noop
-    if kind == "relationship":
-        p1 = make_person("Bạn thường 1")
-        p2 = make_person("Bạn thường 2")
-        p_nsfw = make_person("Bạn CANARY-PRIVATE", nsfw=True)
-        normal_rel = link(p1, p2, kind=RelationshipKind.FRIEND)
-        hidden_rel = link(p1, p_nsfw, kind=RelationshipKind.FRIEND, description="CANARY-PRIVATE")
-        return Relationship, "/admin/people/relationship/", normal_rel, hidden_rel, noop
     if kind == "tag":
         secret_story = make_fiction("Truyện tag CANARY-PRIVATE", nsfw=True)
         normal_group = vault_services.create_group(mode=PUBLIC, name="Nhóm tag thường")
@@ -786,9 +707,7 @@ def _make_hidden_and_normal(kind: str) -> tuple[type[Any], str, Any, Any, Any]:
     return FollowDecision, "/admin/people/followdecision/", normal_dec, hidden_dec, noop
 
 
-@pytest.mark.parametrize(
-    "kind", ["credit_work", "credit_person", "relationship", "decision", "tag", "tag_group"]
-)
+@pytest.mark.parametrize("kind", ["credit_work", "credit_person", "decision", "tag", "tag_group"])
 def test_hidden_delete_pages_after_pin_closes_answer_like_unknown_id(kind: str) -> None:
     model, list_url, normal, hidden, after_tokens = _make_hidden_and_normal(kind)
     unknown = new_id()

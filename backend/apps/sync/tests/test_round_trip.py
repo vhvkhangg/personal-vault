@@ -1308,3 +1308,52 @@ def test_wallet_check_through_real_restore_keeps_both_machines_equal(
         [res] = checks.wallet_checks(wallet.pk, mode=PrivacyMode.PUBLIC)
         assert (res.state, res.ledger_balance, res.difference) == expected_result
         assert snapshot() == desktop_snap
+
+
+@pytest.mark.django_db(transaction=True)
+def test_person_relationships_travel_with_the_person(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
+) -> None:
+    from apps.people import selectors as people_reads
+    from apps.people import services as people
+    from apps.people.models import PersonRole, RelationshipKind
+    from apps.people.tests.factories import T0, make_person
+    from apps.sync.tests.laptop import TwoMachines
+
+    settings.DATA_DIR = tmp_path / "data"
+    settings.DATA_DIR.mkdir()
+    keys.set(SECRET)
+    machines = TwoMachines(settings.DATA_DIR)
+    person = make_person(
+        "Trần Thị B",
+        role=PersonRole.ACQUAINTANCE,
+        details=people.PersonDetails(
+            relationships=[RelationshipKind.FRIEND, RelationshipKind.COLLEAGUE],
+            relationship_note="bạn đại học",
+            lost_contact=True,
+        ),
+    )
+    machines.sync_both()
+
+    loaded = people_reads.get_person(person.pk, mode=PrivacyMode.PRIVATE)
+    assert people_reads.relationship_kinds(loaded) == [
+        RelationshipKind.FRIEND,
+        RelationshipKind.COLLEAGUE,
+    ]
+    assert (loaded.relationship_note, loaded.lost_contact) == ("bạn đại học", True)
+
+    people.update_person(
+        person.pk,
+        mode=PrivacyMode.PRIVATE,
+        now=T0,
+        changes={
+            "relationships": [RelationshipKind.FAMILY],
+            "relationship_note": "anh họ",
+            "lost_contact": False,
+        },
+    )
+    machines.sync_both()
+    machines.on("desktop")
+    back = people_reads.get_person(person.pk, mode=PrivacyMode.PRIVATE)
+    assert people_reads.relationship_kinds(back) == [RelationshipKind.FAMILY]
+    assert (back.relationship_note, back.lost_contact) == ("anh họ", False)

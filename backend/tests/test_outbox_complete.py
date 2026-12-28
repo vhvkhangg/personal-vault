@@ -95,10 +95,11 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "media.media": RECORD,
     "vault.taggroup": RECORD, "vault.tag": RECORD, "vault.country": RECORD,
     "vault.language": RECORD, "vault.currency": RECORD, "people.platform": RECORD,
-    "people.relationship": RECORD, "people.credit": RECORD,
+    "people.credit": RECORD,
     "vault.entryname": ("child", "entry_id"), "vault.entrytag": ("child", "entry_id"),
     "vault.workrun": ("child", "entry_id"),
     "film.episode": ("child", "film_id"), "people.followdecision": ("child", "account_id"),
+    "people.personrelationship": ("child", "person_id"),
     "users.user": (NOT_SYNCED, "each machine has its own login and PIN (owner, 2026-11-30)"),
     "vault.syncchange": (NOT_SYNCED, "the outbox itself"),
     "sync.machine": (NOT_SYNCED, "this machine's own name and bundle count"),
@@ -135,7 +136,8 @@ NOT_WRITES = {
     "clean_item_note": "a check", "check_rank": "a check", "order_by_typed_numbers": "a check",
     "clean_group_name": "a check", "clean_reference_name": "a check",
     "clean_tag_name": "a check", "normalized_if_valid": "a check",
-    "check_birthday": "a check", "check_credit": "a check", "check_decision": "a check",
+    "check_birthday": "a check", "check_me_relationships": "a check",
+    "check_credit": "a check", "check_decision": "a check",
     "check_identity": "a check", "check_platform_name": "a check",
     "check_category_name": "a check", "check_category_parent": "a check",
     "check_opening_balance": "a check",
@@ -431,15 +433,12 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
             Episode.objects.filter(film_id=ctx["film"].pk).last().pk,  # type: ignore[union-attr]
             mode=PRIVATE, now=T0)),
         ("create_person", lambda: [put(k, people.create_person(
-            mode=PRIVATE, now=T0, names=[NewName(k, NameLanguage.VI)], role=PersonRole.CREATOR))
+            mode=PRIVATE, now=T0, names=[NewName(k, NameLanguage.VI)], role=PersonRole.CREATOR,
+            details=people.PersonDetails(relationships=["friend"] if k == "a" else ())))
             for k in ("a", "b")]),
         ("update_person", lambda: people.update_person(
-            ctx["a"].pk, mode=PRIVATE, now=T0, changes={"note": "Ghi chú"})),
-        ("add_relationship", lambda: put("link", people.add_relationship(
-            ctx["a"].pk, mode=PRIVATE, other_id=ctx["b"].pk, kind="friend"))),
-        ("update_relationship", lambda: people.update_relationship(
-            ctx["link"].pk, mode=PRIVATE, changes={"in_contact": False})),
-        ("remove_relationship", lambda: people.remove_relationship(ctx["link"].pk, mode=PRIVATE)),
+            ctx["a"].pk, mode=PRIVATE, now=T0,
+            changes={"note": "Ghi chú", "relationships": ["family"], "lost_contact": True})),
         ("create_platform", lambda: put("platform", people.create_platform(
             name="Nền tảng thử"))),
         ("rename_platform", lambda: people.rename_platform(

@@ -25,8 +25,8 @@ from apps.media.models import Media
 from apps.media.services import add_media
 from apps.media.tests.factories import configure_drive, drop_copies, picture_bytes, upload
 from apps.people import services as people
-from apps.people.models import PersonRole, Relationship
-from apps.people.tests.factories import link, make_account, make_person
+from apps.people.models import Credit, PersonRole, RelationshipKind
+from apps.people.tests.factories import make_account, make_person
 from apps.sync import selectors, services
 from apps.sync.comparison import ComparisonRow
 from apps.sync.models import Conflict, ConflictClosed, ConflictKind, Machine
@@ -43,7 +43,6 @@ pytestmark = pytest.mark.django_db
 PRIVATE, PUBLIC = PrivacyMode.PRIVATE, PrivacyMode.PUBLIC
 CREDIT = "people.credit"
 LEDGER = "finance.ledgerentry"
-RELATIONSHIP = "people.relationship"
 ITEM = "collection.collectionitem"
 MACHINE = "/admin/sync/machine/"
 QUEUE = "/admin/sync/conflict/"
@@ -152,10 +151,12 @@ def _link_to_an_nsfw_entry_there() -> Conflict:
 
 def _hidden_person_named_by_a_number() -> Conflict:
     """A UUID may come as a JSON number too: Django's field takes it as one."""
-    row = link(make_person("Người thường"), make_person("Bạn thường"))
-    record = _record(RELATIONSHIP, row.pk)
-    record["row"]["person_b_id"] = make_person("CANARY-PRIVATE", nsfw=True).pk.int
-    return _hold(RELATIONSHIP, row.pk, record)
+    credit = people.add_credit(
+        make_fiction().pk, mode=PRIVATE, person_id=make_person("Người thường").pk, role="author"
+    )
+    record = _record(CREDIT, credit.pk)
+    record["row"]["person_id"] = make_person("CANARY-PRIVATE", nsfw=True).pk.int
+    return _hold(CREDIT, credit.pk, record)
 
 
 def _source_story_is_nsfw_here() -> Conflict:
@@ -193,7 +194,7 @@ def _names_an_entry_unknown_here() -> Conflict:
 
 def _delete_takes_a_link_to_an_nsfw_entry() -> Conflict:
     person = make_person("Người thường")
-    link(person, make_person("CANARY-PRIVATE", nsfw=True))
+    people.add_credit(_hidden_story().pk, mode=PRIVATE, person_id=person.pk, role="author")
     return _hold(ENTRY_ENTITY, person.pk, None, kind=ConflictKind.DELETED_WITH_NEW)
 
 
@@ -438,7 +439,9 @@ def _never_here() -> Conflict:
 
 def _deleted_with_normal_links() -> Conflict:
     person = make_person("Người thường")
-    link(person, make_person("Bạn thường"))
+    people.add_credit(
+        make_fiction("Truyện thường").pk, mode=PRIVATE, person_id=person.pk, role="author"
+    )
     make_account("Tài khoản thường", person=person)
     return _hold(ENTRY_ENTITY, person.pk, None, kind=ConflictKind.DELETED_WITH_NEW)
 
@@ -510,11 +513,13 @@ def _wallet() -> Conflict:
     return _hold(ENTRY_ENTITY, wallet.pk, record)
 
 
-def _relationship_of_two_normal_people() -> Conflict:
-    row = link(make_person("Người thường"), make_person("Bạn thường"))
-    record = _record(RELATIONSHIP, row.pk)
-    record["row"]["kind"] = "family"
-    return _hold(RELATIONSHIP, row.pk, record)
+def _person_with_changed_relationship() -> Conflict:
+    person = make_person(
+        "Người thường", details=people.PersonDetails(relationships=[RelationshipKind.FRIEND])
+    )
+    record = _record(ENTRY_ENTITY, person.pk)
+    record["children"]["people.personrelationship"][0]["kind"] = RelationshipKind.FAMILY.value
+    return _hold(ENTRY_ENTITY, person.pk, record)
 
 
 @pytest.mark.parametrize(
@@ -522,7 +527,7 @@ def _relationship_of_two_normal_people() -> Conflict:
     [
         (_ledger_entry, "Số tiền", "46000 VND"),
         (_wallet, "Số dư đầu", "46000 VND"),
-        (_relationship_of_two_normal_people, "Kiểu quan hệ", "Gia đình"),
+        (_person_with_changed_relationship, "Quan hệ với tôi", "Quan hệ: Gia đình"),
     ],
 )
 def test_amounts_and_a_relationships_kind_show_without_the_pin(
@@ -535,7 +540,7 @@ def test_amounts_and_a_relationships_kind_show_without_the_pin(
 
 
 SHOWN: list[Callable[[], Conflict]] = [
-    _ledger_entry, _wallet, _relationship_of_two_normal_people,
+    _ledger_entry, _wallet, _person_with_changed_relationship,
     _both_edited, _never_here, _deleted_with_normal_links, _credit_between_normal_entries,
     _item_between_normal_entries, _tag_on_normal_and_nsfw_entries, _normal_entry_in_the_trash,
     _tag_named_like_a_hidden_one_of_another_group, _group_of_a_used_tag_renamed_on_both,
@@ -605,14 +610,14 @@ def test_taking_a_delete_without_the_pin_sends_the_whole_delete_list() -> None:
     conflict = _deleted_with_normal_links()
     detail = selectors.conflict_detail(conflict.pk, mode=PUBLIC)
     assert detail is not None
-    assert detail.new_here_summary == "Mối quan hệ: 1"
-    relationship = Relationship.objects.get()
+    assert detail.new_here_summary == "Người tham gia: 1"
+    credit = Credit.objects.get()
     seen = services.Seen(
         here=detail.here_rev, there=detail.there_rev, new_here=detail.new_here_digest
     )
     services.take_there(conflict.pk, mode=PUBLIC, seen=seen, now=NOW)
     sent = SyncChange.objects.filter(entity_id=conflict.entity_id).latest("id")
-    assert [row["id"] for row in sent.took or []] == [str(relationship.pk)]
+    assert [row["id"] for row in sent.took or []] == [str(credit.pk)]
 
 
 # --- "Máy này" --------------------------------------------------------------------------

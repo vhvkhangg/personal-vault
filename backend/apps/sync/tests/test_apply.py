@@ -431,13 +431,15 @@ def test_an_edit_of_a_record_never_here_is_a_conflict(desktop: Path) -> None:
 @pytest.mark.django_db
 def test_a_received_nsfw_mark_hides_the_record_everywhere_in_public_mode(desktop: Path) -> None:
     client = make_owner_client()
-    person = make_person("Nghệ sĩ Thử CANARY-PRIVATE", role=PersonRole.CREATOR)
-    friend = make_person("Bạn Công Khai", role=PersonRole.CREATOR)
+    person = make_person(
+        "Nghệ sĩ Thử CANARY-PRIVATE",
+        role=PersonRole.CREATOR,
+        details=people.PersonDetails(relationships=["friend"], relationship_note="Bạn thử"),
+    )
     movie = make_film("Phim Công Khai")
     [photo] = media_services.add_media(
         person.pk, mode=PRIVATE, files=[upload(data=private_picture())]
     )
-    people.add_relationship(person.pk, mode=PRIVATE, other_id=friend.pk, kind="friend")
     people.add_credit(movie.pk, mode=PRIVATE, person_id=person.pk, role=CreditRole.ACTOR)
 
     def shown() -> dict[str, bool]:
@@ -445,7 +447,9 @@ def test_a_received_nsfw_mark_hides_the_record_everywhere_in_public_mode(desktop
         return {
             "list": vault_selectors.list_entries(mode=PUBLIC).filter(pk=person.pk).exists(),
             "search": person.pk in [e.pk for group in found.groups for e in group.items],
-            "relationship": bool(people_reads.list_relationships(friend.pk, mode=PUBLIC)),
+            "relationship": people_reads.list_people(mode=PUBLIC, relationship="friend")
+            .filter(pk=person.pk)
+            .exists(),
             "credit": bool(people_reads.list_credits(movie.pk, mode=PUBLIC)),
         }
 

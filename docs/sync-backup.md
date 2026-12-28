@@ -24,7 +24,7 @@ outbox: entries are written through `create_entry` and `save_with_stamp`.
 
 Synced records that are not entries have their own `rev`, written through
 `insert_record`, `save_record` and `delete_record` (the records and their units:
-[modules/sync.md](modules/sync.md) → Slice 1; links such as relationships and credits
+[modules/sync.md](modules/sync.md) → Slice 1; links such as credits
 have their own rev and leave their ends' revs alone):
 - tag groups and tags (`create_group`, `update_group`, `delete_group`, `create_tag`,
   `rename_tag`, `delete_tag`). Two machines can create the same tag name offline with

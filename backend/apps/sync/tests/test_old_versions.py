@@ -33,7 +33,7 @@ from apps.media.services import add_media, delete_media
 from apps.media.tests.factories import configure_drive, picture_bytes, upload
 from apps.people import services as people
 from apps.people.models import Credit, CreditRole, FollowStatus, RelationshipKind
-from apps.people.tests.factories import link, make_account, make_person
+from apps.people.tests.factories import make_account, make_person
 from apps.sync import records, services
 from apps.sync.models import Tombstone
 from apps.sync.old_versions import Differences, OldVersion, State, differences, old_version
@@ -431,15 +431,15 @@ def test_a_credit_deleted_and_received_again_before_the_backup_went_with_its_sto
     assert _one(then, ENTRY_ENTITY, story.pk).gone_beside == {"Người tham gia": 1}
 
 
-def test_a_relationship_of_two_gone_people_is_counted_once() -> None:
-    first, second = make_person("A"), make_person("B")
-    link(first, second)
+def test_a_credit_of_two_gone_entries_is_counted_once() -> None:
+    story, person = make_fiction("Mèo"), make_person("A")
+    people.add_credit(story.pk, mode=PRIVATE, person_id=person.pk, role=CreditRole.AUTHOR)
     then = _backup()
-    _purge(first)
-    _purge(second)
-    assert _lines(then) == [(GONE, "Người", "A"), (GONE, "Người", "B")]
-    assert _one(then, ENTRY_ENTITY, first.pk).gone_beside == {"Mối quan hệ": 1}
-    assert _one(then, ENTRY_ENTITY, second.pk).gone_beside == {}
+    _purge(story)
+    _purge(person)
+    assert _lines(then) == [(GONE, "Người", "A"), (GONE, "Truyện", "Mèo")]
+    assert _one(then, ENTRY_ENTITY, story.pk).gone_beside == {"Người tham gia": 1}
+    assert _one(then, ENTRY_ENTITY, person.pk).gone_beside == {}
 
 
 def test_what_went_with_a_record_the_backup_does_not_have_is_a_line() -> None:
@@ -497,32 +497,28 @@ def test_only_the_newest_delete_says_what_went_with_a_record() -> None:
 
 
 def test_a_deleted_link_between_two_that_are_here_is_a_line() -> None:
-    row = link(make_person("A"), make_person("B"))
-    shelf, story = make_collection("Kệ"), make_fiction("Mèo")
+    story, person = make_fiction("Mèo"), make_person("A")
+    credit = people.add_credit(story.pk, mode=PRIVATE, person_id=person.pk, role=CreditRole.AUTHOR)
+    shelf = make_collection("Kệ")
     item = add_item(shelf.pk, mode=PRIVATE, entry_id=story.pk)
     then = _backup()
-    people.remove_relationship(row.pk, mode=PRIVATE)
+    people.remove_credit(credit.pk, mode=PRIVATE)
     remove_item(item.pk, mode=PRIVATE)
     assert sorted(_lines(then)) == [
-        (GONE, "Mối quan hệ", _name_of_pair(then, row.pk)),
         (GONE, "Mục trong bộ sưu tập", "Kệ – Mèo"),
+        (GONE, "Người tham gia", "Mèo – A"),
     ]
 
 
-def _name_of_pair(then: services.OpenBackup, pk: UUID) -> str:
-    """The smaller id stands first, and the two people were made in one moment."""
-    names = {str(p.pk): p.names.get().text for p in Entry.objects.all()}
-    row = then.records["people.relationship", pk]["row"]
-    return f"{names[row['person_a_id']]} – {names[row['person_b_id']]}"
-
-
-def test_a_link_changed_to_another_kind_since() -> None:
-    row = link(make_person("A"), make_person("B"), kind=RelationshipKind.FRIEND)
+def test_a_persons_relationships_changed_since() -> None:
+    person = make_person("A", details=people.PersonDetails(relationships=[RelationshipKind.FRIEND]))
     then = _backup()
-    people.update_relationship(row.pk, mode=PRIVATE, changes={"kind": RelationshipKind.FAMILY})
-    version = _one(then, "people.relationship", row.pk)
-    assert (version.state, version.kind) == (CHANGED, "Mối quan hệ")
-    assert _then_and_now(version)["Kiểu quan hệ"] == ("Bạn bè", "Gia đình")
+    people.update_person(
+        person.pk, mode=PRIVATE, now=LATER, changes={"relationships": [RelationshipKind.FAMILY]}
+    )
+    version = _one(then, ENTRY_ENTITY, person.pk)
+    assert (version.state, version.kind) == (CHANGED, "Người")
+    assert _then_and_now(version)["Quan hệ với tôi"] == ("Quan hệ: Bạn bè", "Quan hệ: Gia đình")
 
 
 # --- names -------------------------------------------------------------------------------------
@@ -782,7 +778,12 @@ def test_a_read_that_fails_half_way_shows_and_logs_no_value(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     story = make_fiction("CANARY-PRIVATE", nsfw=True)
-    link(make_person("CANARY-PRIVATE A", nsfw=True), make_person("CANARY-PRIVATE B", nsfw=True))
+    people.add_credit(
+        story.pk,
+        mode=PRIVATE,
+        person_id=make_person("CANARY-PRIVATE A", nsfw=True).pk,
+        role=CreditRole.AUTHOR,
+    )
     then = _backup()
     if table == "vault_syncchange":
         _purge(story)

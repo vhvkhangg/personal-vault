@@ -1,16 +1,15 @@
-"""Writes for people and relationships (docs/modules/people.md → Use cases).
+"""Writes for people and their relationships with the owner (docs/modules/people.md → Use cases).
 
 People are created and named through `vault.create_named_entry` and updated through
-`vault.save_with_stamp`. A relationship is a synced record of its own: a write
-gives it a new rev and leaves both people alone (docs/modules/sync.md → Slice 1).
+`vault.save_with_stamp`. A person's relationships are child rows written in the person's
+transaction, stamping the person once per change.
 """
 
 from __future__ import annotations
 
 import calendar
 import unicodedata
-from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, fields
 from datetime import datetime
 from typing import Any
@@ -22,17 +21,16 @@ from apps.people import selectors
 from apps.people.models import (
     BIRTH_YEAR_MAX,
     BIRTH_YEAR_MIN,
-    DUPLICATE_RELATIONSHIP_MESSAGE,
     HEIGHT_CM_MAX,
     HEIGHT_CM_MIN,
     ONLY_ONE_ME_MESSAGE,
-    RELATIONSHIP_DESCRIPTION_MAX_LENGTH,
+    RELATIONSHIP_NOTE_MAX_LENGTH,
     WEIGHT_KG_MAX,
     WEIGHT_KG_MIN,
     Gender,
     Person,
+    PersonRelationship,
     PersonRole,
-    Relationship,
     RelationshipKind,
 )
 from apps.vault import services as vault
@@ -49,16 +47,28 @@ RANGES = {
     "height_cm": (HEIGHT_CM_MIN, HEIGHT_CM_MAX),
     "weight_kg": (WEIGHT_KG_MIN, WEIGHT_KG_MAX),
 }
-PERSON_FIELDS = frozenset({"role", "country", "gender", "note", *RANGES})
-RELATIONSHIP_FIELDS = frozenset({"kind", "in_contact", "description"})
+PERSON_FIELDS = frozenset(
+    {
+        "role",
+        "relationships",
+        "relationship_note",
+        "lost_contact",
+        "country",
+        "gender",
+        "note",
+        *RANGES,
+    }
+)
 
 
 class InvalidPersonValue(VaultError, ValueError):
-    """A person needs a name and a known role; numbers in range; a real birthday."""
+    """A person needs a name and a known role; numbers in range; a real birthday; valid
+    relationships and a relationship note up to 200 characters."""
 
     public_message = (
         "Người cần có tên và loại người; năm sinh từ 1000 đến 2100, chiều cao từ 50 đến 250 cm, "
-        "cân nặng từ 20 đến 300 kg; sinh nhật cần ngày và tháng có thật."
+        "cân nặng từ 20 đến 300 kg; sinh nhật cần ngày và tháng có thật; quan hệ phải có trong "
+        "danh sách và mô tả quan hệ tối đa 200 ký tự."
     )
 
 
@@ -74,25 +84,22 @@ class HiddenMeExists(OnlyOneMe):
     public_message = NSFW_EXACT_MESSAGE
 
 
-class InvalidRelationship(VaultError, ValueError):
-    """Two different people, a known kind, a description up to 200 characters."""
+class MeHasNoRelationship(VaultError):
+    """The owner ("Chính tôi") has no relationship with themselves."""
 
     public_message = (
-        "Mối quan hệ nối hai người khác nhau, có kiểu quan hệ trong danh sách và mô tả tối đa "
-        "200 ký tự."
+        "“Chính tôi” không có quan hệ với chính mình: bỏ chọn các quan hệ, xóa mô tả và bỏ "
+        "tick “Không còn liên lạc”."
     )
-
-
-class DuplicateRelationship(VaultError):
-    """These two people already have a relationship of this kind."""
-
-    public_message = DUPLICATE_RELATIONSHIP_MESSAGE
 
 
 @dataclass(frozen=True)
 class PersonDetails:
     """A new person's facts besides names and role; the country as an id."""
 
+    relationships: Sequence[str] = ()
+    relationship_note: str = ""
+    lost_contact: bool = False
     country_id: UUID | None = None
     gender: str = ""
     birth_year: int | None = None
@@ -117,14 +124,40 @@ def _text(value: object, *, max_length: int | None, error: type[VaultError]) -> 
     return cleaned
 
 
+def _stored_relationships(value: object) -> frozenset[str]:
+    """Turn a chosen list/tuple into the non-stranger kinds to store; drops "stranger"
+    and doubles."""
+    if not isinstance(value, (list, tuple)):
+        raise InvalidPersonValue
+    kinds: set[str] = set()
+    for item in value:
+        if not isinstance(item, str) or item not in RelationshipKind.values:
+            raise InvalidPersonValue
+        if item != RelationshipKind.STRANGER:
+            kinds.add(item)
+    return frozenset(kinds)
+
+
 def _person_values(
     changes: Mapping[str, object], *, mode: PrivacyMode, current: Person | None
-) -> dict[str, Any]:
-    """The checked model values for `changes`; the birthday is checked on the result."""
+) -> tuple[dict[str, Any], frozenset[str] | None]:
+    """The checked model values and optional stored relationship kinds for `changes`; the
+    birthday is checked on the result."""
     values: dict[str, Any] = {}
+    relationships: frozenset[str] | None = None
     for key, value in changes.items():
         if key == "role":
             if value not in PersonRole.values:
+                raise InvalidPersonValue
+            values[key] = value
+        elif key == "relationships":
+            relationships = _stored_relationships(value)
+        elif key == "relationship_note":
+            values[key] = _text(
+                value, max_length=RELATIONSHIP_NOTE_MAX_LENGTH, error=InvalidPersonValue
+            )
+        elif key == "lost_contact":
+            if type(value) is not bool:
                 raise InvalidPersonValue
             values[key] = value
         elif key == "country":
@@ -148,7 +181,7 @@ def _person_values(
             raise InvalidPersonValue
     result = {key: values.get(key, getattr(current, key, None)) for key in RANGES}
     check_birthday(year=result["birth_year"], month=result["birth_month"], day=result["birth_day"])
-    return values
+    return values, relationships
 
 
 def check_birthday(*, year: int | None, month: int | None, day: int | None) -> None:
@@ -160,6 +193,22 @@ def check_birthday(*, year: int | None, month: int | None, day: int | None) -> N
         raise InvalidPersonValue
     if day > calendar.monthrange(year or LEAP_YEAR, month)[1]:
         raise InvalidPersonValue
+
+
+def check_me_relationships(
+    *,
+    role: str,
+    relationships: Collection[str],
+    relationship_note: str,
+    lost_contact: bool,
+) -> None:
+    """ "Chính tôi" has no relationship with themselves: the service, admin form and
+    sync edit check all ask here."""
+    if role != PersonRole.ME:
+        return
+    has_kind = any(kind != RelationshipKind.STRANGER for kind in relationships)
+    if has_kind or relationship_note.strip() or lost_contact:
+        raise MeHasNoRelationship
 
 
 def refuse_second_me(role: str, *, mode: PrivacyMode, exclude: UUID | None) -> None:
@@ -177,6 +226,16 @@ def refuse_second_me(role: str, *, mode: PrivacyMode, exclude: UUID | None) -> N
     raise HiddenMeExists
 
 
+def _insert_relationships(person_id: UUID, kinds: Collection[str]) -> None:
+    if not kinds:
+        return
+    PersonRelationship.objects.bulk_create(
+        PersonRelationship(person_id=person_id, kind=kind)
+        for kind in RelationshipKind.values
+        if kind in kinds
+    )
+
+
 @transaction.atomic
 def create_person(
     *,
@@ -190,7 +249,14 @@ def create_person(
     vault.check_nsfw(Person.entry_kind(), mode=mode, nsfw=nsfw)  # before any lookup
     if role not in PersonRole.values or not names:
         raise InvalidPersonValue
-    values = _person_values(details.as_changes(), mode=mode, current=None)
+    values, relationships = _person_values(details.as_changes(), mode=mode, current=None)
+    wanted = relationships or frozenset()
+    check_me_relationships(
+        role=role,
+        relationships=wanted,
+        relationship_note=values["relationship_note"],
+        lost_contact=values["lost_contact"],
+    )
     try:
         with transaction.atomic():  # savepoint: the one-"Chính tôi" constraint
             entry_id = vault.create_named_entry(
@@ -202,6 +268,7 @@ def create_person(
                 nsfw=nsfw,
                 **values,
             )
+            _insert_relationships(entry_id, wanted)
     except IntegrityError:
         refuse_second_me(role, mode=mode, exclude=None)
         raise
@@ -217,99 +284,31 @@ def update_person(
     person = selectors.get_person(entry_id, mode=mode)
     if set(changes) - PERSON_FIELDS:
         raise InvalidPersonValue
-    values = _person_values(changes, mode=mode, current=person)
+    values, wanted = _person_values(changes, mode=mode, current=person)
+    current_kinds = frozenset(
+        PersonRelationship.objects.filter(person=person).values_list("kind", flat=True)
+    )
+    result_kinds = current_kinds if wanted is None else wanted
+    check_me_relationships(
+        role=values.get("role", person.role),
+        relationships=result_kinds,
+        relationship_note=values.get("relationship_note", person.relationship_note),
+        lost_contact=values.get("lost_contact", person.lost_contact),
+    )
     changed = [key for key, value in values.items() if getattr(person, key) != value]
-    if not changed:
+    to_add = result_kinds - current_kinds
+    to_remove = current_kinds - result_kinds
+    if not changed and not to_add and not to_remove:
         return person
     for key in changed:
         setattr(person, key, values[key])
     try:
         with transaction.atomic():  # savepoint: the one-"Chính tôi" constraint
+            if to_remove:
+                PersonRelationship.objects.filter(person=person, kind__in=to_remove).delete()
+            _insert_relationships(person.pk, to_add)
             vault.save_with_stamp(person, now=now, fields=changed)
     except IntegrityError:
         refuse_second_me(person.role, mode=mode, exclude=person.pk)
         raise
     return selectors.get_person(person.pk, mode=mode)
-
-
-# --- relationships --------------------------------------------------------------------
-
-
-def _relationship_values(changes: Mapping[str, object]) -> dict[str, Any]:
-    if set(changes) - RELATIONSHIP_FIELDS:
-        raise InvalidRelationship
-    values: dict[str, Any] = {}
-    if "kind" in changes:
-        if changes["kind"] not in RelationshipKind.values:
-            raise InvalidRelationship
-        values["kind"] = changes["kind"]
-    if "in_contact" in changes:
-        if type(changes["in_contact"]) is not bool:
-            raise InvalidRelationship
-        values["in_contact"] = changes["in_contact"]
-    if "description" in changes:
-        values["description"] = _text(
-            changes["description"],
-            max_length=RELATIONSHIP_DESCRIPTION_MAX_LENGTH,
-            error=InvalidRelationship,
-        )
-    return values
-
-
-@contextmanager
-def _one_per_kind() -> Iterator[None]:
-    try:
-        with transaction.atomic():  # savepoint: one relationship per pair and kind
-            yield
-    except IntegrityError:
-        raise DuplicateRelationship from None
-
-
-@transaction.atomic
-def add_relationship(
-    person_id: UUID,
-    *,
-    mode: PrivacyMode,
-    other_id: UUID,
-    kind: str,
-    in_contact: bool = True,
-    description: str = "",
-) -> Relationship:
-    """Link two people of any role; both resolve by mode (a hidden one is not found)."""
-    person = selectors.get_person(person_id, mode=mode)
-    other = selectors.get_person(other_id, mode=mode)
-    if person.pk == other.pk:
-        raise InvalidRelationship
-    values = _relationship_values(
-        {"kind": kind, "in_contact": in_contact, "description": description}
-    )
-    first, second = sorted((person, other), key=lambda p: p.pk)
-    relationship = Relationship(person_a=first, person_b=second, **values)
-    with _one_per_kind():
-        vault.insert_record(relationship)
-    return relationship
-
-
-@transaction.atomic
-def update_relationship(
-    relationship_id: UUID, *, mode: PrivacyMode, changes: Mapping[str, object]
-) -> Relationship:
-    relationship = selectors.get_relationship(relationship_id, mode=mode)
-    values = _relationship_values(changes)
-    changed = [key for key, value in values.items() if getattr(relationship, key) != value]
-    if not changed:  # nothing to change: no write, no sync churn
-        return relationship
-    for key in changed:
-        setattr(relationship, key, values[key])
-    with _one_per_kind():
-        vault.save_record(relationship, fields=changed)
-    return relationship
-
-
-@transaction.atomic
-def remove_relationship(
-    relationship_id: UUID,
-    *,
-    mode: PrivacyMode,
-) -> None:
-    vault.delete_record(selectors.get_relationship(relationship_id, mode=mode))

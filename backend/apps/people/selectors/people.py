@@ -1,26 +1,23 @@
-"""Reads for people and relationships (docs/modules/people.md → Slice 1). People go
-through `vault.selectors.entry_rows`; relationships through `visible_links`, so a link
-shows only when both people do."""
+"""Reads for people and their relationships with the owner (docs/modules/people.md → Slice 1).
+
+People go through `vault.selectors.entry_rows`; their relationships are child rows loaded
+with one extra query through `vault.selectors.visible_children(owner="person")`.
+"""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
-from django.db.models import OuterRef, Q, QuerySet, Subquery
+from django.db.models import Prefetch, QuerySet
 
-from apps.people.models import Person, Relationship, RelationshipKind
+from apps.people.models import Person, PersonRelationship, PersonRole, RelationshipKind
 from apps.vault import selectors as vault
 from apps.vault.models import Entry
 from shared.privacy import PrivacyMode
-from shared.text import vietnamese_sort_key
 
-ENDS = ("person_a", "person_b")
-
-
-class RelationshipNotFound(vault.NotFoundError):
-    """No relationship with this id whose two people are visible and live in this mode."""
+RELATIONSHIPS_ATTR = "pv_relationships"  # prefetched by `list_people` and `get_person`
 
 
 @dataclass(frozen=True)
@@ -30,19 +27,36 @@ class PersonRef:
     role: str
 
 
-@dataclass(frozen=True)
-class RelationshipView:
-    id: UUID
-    kind: str
-    in_contact: bool
-    description: str
-    people: tuple[PersonRef, PersonRef]
+def _with_relationships(people: QuerySet[Person], *, mode: PrivacyMode) -> QuerySet[Person]:
+    rows = vault.visible_children(PersonRelationship.objects.all(), mode=mode, owner="person")
+    return people.prefetch_related(
+        Prefetch("relationships", queryset=rows, to_attr=RELATIONSHIPS_ATTR)
+    )
+
+
+def relationship_kinds(person: Person) -> list[RelationshipKind]:
+    """The person's relationships in enum order; [STRANGER] for none, [] for "Chính tôi".
+    Reads only the rows already loaded by `list_people` / `get_person`."""
+    if person.role == PersonRole.ME:
+        return []
+    rows: Sequence[PersonRelationship] = getattr(person, RELATIONSHIPS_ATTR)
+    stored = {row.kind for row in rows if row.kind != RelationshipKind.STRANGER}
+    if not stored:
+        return [RelationshipKind.STRANGER]
+    return [kind for kind in RelationshipKind if kind in stored]
+
+
+def relationship_text(person: Person) -> str:
+    """The owner's labels joined by ", "; empty for "Chính tôi"."""
+    return ", ".join(kind.label for kind in relationship_kinds(person))
 
 
 def list_people(
     *,
     mode: PrivacyMode,
     role: str | None = None,
+    relationship: str | None = None,
+    lost_contact: bool | None = None,
     country_id: UUID | None = None,
     tag_ids: Sequence[UUID] = (),
     only_nsfw: bool = False,
@@ -51,13 +65,22 @@ def list_people(
     people = Person.objects.order_by("-created_at", "-id")
     if role is not None:
         people = people.filter(role=role)
+    if relationship is not None:
+        linked = vault.visible_children(PersonRelationship.objects.all(), mode=mode, owner="person")
+        if relationship == RelationshipKind.STRANGER:
+            people = people.exclude(role=PersonRole.ME).exclude(pk__in=linked.values("person_id"))
+        else:
+            people = people.filter(pk__in=linked.filter(kind=relationship).values("person_id"))
+    if lost_contact is not None:
+        people = people.filter(lost_contact=lost_contact)
     if country_id is not None:
         people = people.filter(country_id=country_id)
-    return vault.entry_rows(people, mode=mode, tag_ids=tag_ids, only_nsfw=only_nsfw)
+    shown = vault.entry_rows(people, mode=mode, tag_ids=tag_ids, only_nsfw=only_nsfw)
+    return _with_relationships(shown, mode=mode)
 
 
 def get_person(entry_id: UUID, *, mode: PrivacyMode) -> Person:
-    person = vault.entry_rows(Person.objects.filter(pk=entry_id), mode=mode).first()
+    person = list_people(mode=mode).filter(pk=entry_id).first()
     if person is None:
         raise vault.EntryNotFound
     return person
@@ -67,77 +90,3 @@ def any_seen[M: Entry](entries: QuerySet[M], *, mode: PrivacyMode) -> bool:
     """Whether this mode may see any of these entries, live or in the trash (what a unique
     rule may answer when it hits one of them)."""
     return vault.visible(entries, mode=mode).exists() or vault.in_trash(entries, mode=mode).exists()
-
-
-def _visible_relationships(*, mode: PrivacyMode) -> QuerySet[Relationship]:
-    return vault.visible_links(Relationship.objects.all(), mode=mode, ends=ENDS)
-
-
-def get_relationship(relationship_id: UUID, *, mode: PrivacyMode) -> Relationship:
-    relationship = _visible_relationships(mode=mode).filter(pk=relationship_id).first()
-    if relationship is None:
-        raise RelationshipNotFound
-    return relationship
-
-
-def _views(
-    relationships: Iterable[Relationship], *, mode: PrivacyMode, viewer: UUID | None = None
-) -> list[RelationshipView]:
-    """Each link with both people's names; sorted by kind, then by the name of the person
-    who is not `viewer`."""
-    rows = list(relationships)
-    ids = {pid for r in rows for pid in (r.person_a_id, r.person_b_id)}
-    people = {p.pk: p for p in vault.entry_rows(Person.objects.filter(pk__in=ids), mode=mode)}
-
-    def ref(person: Person) -> PersonRef:
-        return PersonRef(person.pk, getattr(person, vault.PRIMARY_NAME, None) or "", person.role)
-
-    views = [
-        RelationshipView(
-            r.id, r.kind, r.in_contact, r.description,
-            (ref(people[r.person_a_id]), ref(people[r.person_b_id])),
-        )
-        for r in rows
-        # An end hidden since `visible_links` read the rows (a write in between) drops it.
-        if r.person_a_id in people and r.person_b_id in people
-    ]  # fmt: skip
-    kinds = list(RelationshipKind.values)
-
-    def key(view: RelationshipView) -> tuple[int, object]:
-        other = next((p for p in view.people if p.id != viewer), view.people[1])
-        return kinds.index(view.kind), vietnamese_sort_key(other.name)
-
-    return sorted(views, key=key)
-
-
-def view_relationship(relationship_id: UUID, *, mode: PrivacyMode) -> RelationshipView:
-    views = _views([get_relationship(relationship_id, mode=mode)], mode=mode)
-    if not views:
-        raise RelationshipNotFound
-    return views[0]
-
-
-def list_relationships(
-    person_id: UUID, *, mode: PrivacyMode, in_contact: bool | None = None
-) -> list[RelationshipView]:
-    """The person's links whose both ends are visible and live; a hidden person answers
-    like a missing one, so the list is never shown empty for them."""
-    person = get_person(person_id, mode=mode)
-    links = _visible_relationships(mode=mode).filter(Q(person_a=person) | Q(person_b=person))
-    if in_contact is not None:
-        links = links.filter(in_contact=in_contact)
-    return _views(links, mode=mode, viewer=person.pk)
-
-
-NAME_A, NAME_B = "pv_name_a", "pv_name_b"  # annotations read by the admin list
-
-
-def list_relationship_rows(*, mode: PrivacyMode) -> QuerySet[Relationship]:
-    """Every visible relationship with both primary names, in one query (admin list)."""
-
-    def name_of(end: str) -> Subquery:
-        person = vault.entry_rows(Person.objects.filter(pk=OuterRef(end)), mode=mode)
-        return Subquery(person.values(vault.PRIMARY_NAME)[:1])
-
-    rows = _visible_relationships(mode=mode).order_by("kind", "id")
-    return rows.annotate(**{NAME_A: name_of("person_a"), NAME_B: name_of("person_b")})

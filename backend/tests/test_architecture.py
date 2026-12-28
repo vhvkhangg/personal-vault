@@ -388,6 +388,8 @@ SELECTOR_MODE_EXEMPT = {
 # These helpers do not read any rows.
 PURE_SELECTOR_HELPERS = {
     ("feed/selectors.py", "current_fetch_state"),
+    ("people/selectors/people.py", "relationship_kinds"),
+    ("people/selectors/people.py", "relationship_text"),
     ("vault/selectors/entries.py", "kind_label"),
     ("vault/selectors/outbox.py", "record_label"),
     ("vault/selectors/works.py", "in_run_order"),
@@ -1025,7 +1027,7 @@ def test_a_child_row_names_no_entry_but_its_owner() -> None:
 
 
 # Constraints over several columns whose columns are not one choice, with the reason.
-NOT_CHOSEN_TOGETHER = {"people_relationship_ordered_pair": "the two people never change"}
+NOT_CHOSEN_TOGETHER: dict[str, str] = {}
 
 
 def test_the_columns_of_a_constraint_are_chosen_together() -> None:
@@ -1078,9 +1080,7 @@ NO_EDIT_CHECK = {
     "media.media": _BY_DATABASE,
     "people.account": _BY_DATABASE,
     "people.credit": "its role and character are one choice; its ends never change",
-    "people.person": _BY_DATABASE,
     "people.platform": _BY_DATABASE,
-    "people.relationship": _BY_DATABASE,
     "vault.country": _SHIPPED,
     "vault.currency": _SHIPPED,
     "vault.language": _SHIPPED,
@@ -1100,7 +1100,7 @@ def test_every_synced_record_has_an_edit_check_or_a_reason() -> None:
     checked = {model._meta.label_lower for model in record_checks._edit_checks}
     assert checked == {
         "vault.entry", "vault.taggroup", "finance.wallet", "finance.ledgerentry",
-        "finance.category", "feed.source",
+        "finance.category", "feed.source", "people.person",
     }  # fmt: skip
     assert not checked & set(NO_EDIT_CHECK)
     assert checked | set(NO_EDIT_CHECK) == kinds

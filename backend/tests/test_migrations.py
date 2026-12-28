@@ -25,6 +25,7 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
     assert "users_user" not in tables
     assert "fiction_fiction" not in tables  # its child table goes with vault's
     assert "people_relationship" not in tables
+    assert "people_personrelationship" not in tables
     assert "finance_wallet" not in tables
     assert "finance_category" not in tables
     assert "finance_ledgerentry" not in tables
@@ -43,7 +44,7 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
         "vault_entry",
         "users_user",
         "fiction_fiction",
-        "people_relationship",
+        "people_personrelationship",
         "finance_wallet",
         "finance_category",
         "finance_ledgerentry",
@@ -65,6 +66,7 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
         "assistant_chunk",
         "assistant_words_all",
     } <= set(tables)
+    assert "people_relationship" not in tables
     assert "assistant_words_public" not in tables
 
 
@@ -1098,3 +1100,50 @@ def test_removing_film_progress_watched_and_runs_keeps_story_and_episodes() -> N
     assert Episode.objects.filter(pk=ep.pk).exists()
     assert Fiction.objects.get(pk=story.pk).progress == "Chương 15.5"
     assert WorkRun.objects.filter(pk=story_run.pk).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_person_relationships_migration_drops_old_table_and_keeps_people_as_strangers() -> None:
+    from apps.people import selectors
+    from apps.people.models import Person, PersonRelationship, RelationshipKind
+
+    before = ("people", "0010_review_vietnamese")
+    call_command("migrate", *before, verbosity=0)
+    executor = MigrationExecutor(connection)
+    targets = [node for node in executor.loader.graph.leaf_nodes() if node[0] != "people"] + [
+        before
+    ]
+    old_apps = executor.loader.project_state(targets).apps
+    old_person = old_apps.get_model("people", "Person")
+    old_relationship = old_apps.get_model("people", "Relationship")
+    a = old_person.objects.create(kind="people.person", role="acquaintance")
+    b = old_person.objects.create(kind="people.person", role="creator")
+    old_relationship.objects.create(
+        person_a=min(a, b, key=lambda p: p.pk),
+        person_b=max(a, b, key=lambda p: p.pk),
+        kind="friend",
+        in_contact=True,
+        description="bạn cũ",
+    )
+
+    try:
+        call_command("migrate", verbosity=0)
+        tables = set(connection.introspection.table_names())
+        assert "people_relationship" not in tables
+        assert "people_personrelationship" in tables
+        assert not PersonRelationship.objects.exists()
+        for pk in (a.pk, b.pk):
+            person = selectors.get_person(pk, mode=PrivacyMode.PRIVATE)
+            assert (person.relationship_note, person.lost_contact) == ("", False)
+            assert selectors.relationship_kinds(person) == [RelationshipKind.STRANGER]
+            assert selectors.relationship_text(person) == "Người lạ"
+
+        # Reversing recreates the old table and drops the new columns while keeping both people.
+        call_command("migrate", *before, verbosity=0)
+        reversed_tables = set(connection.introspection.table_names())
+        assert "people_relationship" in reversed_tables
+        assert "people_personrelationship" not in reversed_tables
+        assert old_person.objects.filter(pk__in=[a.pk, b.pk]).count() == 2
+    finally:
+        call_command("migrate", verbosity=0)
+    assert Person.objects.filter(pk__in=[a.pk, b.pk]).count() == 2

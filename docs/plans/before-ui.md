@@ -49,7 +49,7 @@ Every question is answered (2026-12-27), so work may start. An item leaves this 
 **Also**: the "Chưa có" lists of stories, places, notes, collections, pictures, feeds, import and export in `docs/tong-quan.html`; a folder tree for the vault in the UI (the admin has one).
 
 ## Order (accepted)
-1. **Remove first**: what goes from films (done, 2026-12-28), relationships between two people (`people.md` → Slice 1; plan `remove-2-people.md`).
+1. **Remove first**: done (2026-12-28; `film.md`, `people.md` → Slice 1).
 2. **Stories and films**: chosen progress, marked chapters and episodes with notes, summaries, the template, an import that changes an entry that exists.
 3. **Finance**: report periods, budgets, repeats; then bank e-mails.
 4. **Small gaps**: places (visits, opening hours, price, nearby, import), notes (links, pictures in the text), collections (which ones hold an

@@ -135,7 +135,7 @@ Mọi thứ hiện bình thường, kể cả tài chính, người quen, thông
 | `fiction` | Truyện chữ/tranh/manhua/manhwa/webtoon… | P0 | 3 |
 | `film` | Phim lẻ/bộ/anime… | P0 | 3 |
 | `portability` | Export markdown cho AI; import `.md` có cấu trúc, CSV, JSON | P0 | 3 (export), 7 (import) |
-| `people` | Person, Account (sổ quyết định follow), Relationship. Gộp People + Account + phần quan hệ của Personal | P0 | 4 |
+| `people` | Person kèm quan hệ với tôi, Account (sổ quyết định follow). Gộp People + Account + phần quan hệ của Personal | P0 | 4 |
 | `sync` | Đồng bộ + sao lưu | P0 | 5 |
 | `finance` | Tài chính | P0 | 6 |
 | `feed` | RSS/Atom | P1 | 7 |

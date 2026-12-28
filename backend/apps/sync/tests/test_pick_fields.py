@@ -36,7 +36,7 @@ from apps.media.services import add_media
 from apps.media.tests.factories import private_picture, upload
 from apps.people import selectors as people_reads
 from apps.people import services as people
-from apps.people.models import Credit, FollowDecision, FollowStatus
+from apps.people.models import Credit, FollowDecision, FollowStatus, PersonRole, RelationshipKind
 from apps.people.tests.factories import make_account, make_person
 from apps.sync import services
 from apps.sync.models import AppliedChange, Conflict, ConflictClosed
@@ -765,3 +765,87 @@ def test_two_machines_adding_runs_make_one_list_choice_with_formatted_dates(
     machines.on("desktop")
     assert Entry.objects.get(pk=story.pk).rev == desktop_rev
     assert not Conflict.objects.filter(entity_id=story.pk, closed_at__isnull=True).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_two_machines_changing_person_relationships_make_one_choice(
+    machines: TwoMachines,
+) -> None:
+    person = make_person(
+        "Trần Thị B",
+        role=PersonRole.ACQUAINTANCE,
+        details=people.PersonDetails(relationships=[RelationshipKind.FRIEND]),
+    )
+    machines.sync_both()
+    people.update_person(
+        person.pk,
+        mode=PRIVATE,
+        now=T0,
+        changes={"relationships": [RelationshipKind.FAMILY, RelationshipKind.OTHER]},
+    )
+    machines.on("desktop")
+    people.update_person(
+        person.pk,
+        mode=PRIVATE,
+        now=T0,
+        changes={"relationships": [RelationshipKind.FRIEND, RelationshipKind.COLLEAGUE]},
+    )
+    machines.on("laptop")
+    machines.sync_both()
+
+    conflict = Conflict.objects.get(closed_at__isnull=True)
+    detail = detail_of(conflict)
+    assert set(picks(conflict)) == {"people.personrelationship"}
+    [row] = [r for r in detail.rows if r.choice == "people.personrelationship"]
+    assert row.field == "Quan hệ với tôi"
+    assert "Gia đình" in row.there
+    assert "Đồng nghiệp" in row.here
+
+    assert settle(conflict, "people.personrelationship") == []
+    loaded = people_reads.get_person(person.pk, mode=PRIVATE)
+    assert people_reads.relationship_kinds(loaded) == [
+        RelationshipKind.FAMILY,
+        RelationshipKind.OTHER,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("changes", "pick"),
+    [
+        ({"relationships": [RelationshipKind.FRIEND]}, "people.personrelationship"),
+        ({"relationship_note": "anh họ"}, "people.person.relationship_note"),
+        ({"lost_contact": True}, "people.person.lost_contact"),
+    ],
+)
+def test_mixing_me_role_with_any_relationship_field_is_refused(
+    desktop: Path, changes: dict[str, object], pick: str
+) -> None:
+    person = make_person("Người thử", role=PersonRole.ACQUAINTANCE)
+    people.update_person(person.pk, mode=PRIVATE, now=T0, changes=changes)
+    there = record_of(ENTRY_ENTITY, person.pk)
+    # Here: cleared and made "Chính tôi"; there: has the relationship field.
+    people.update_person(
+        person.pk,
+        mode=PRIVATE,
+        now=CHOSEN_AT,
+        changes={
+            "role": PersonRole.ME,
+            "relationships": [],
+            "relationship_note": "",
+            "lost_contact": False,
+        },
+    )
+    conflict = hold(ENTRY_ENTITY, person.pk, there)
+    _refused(conflict, pick, says=people.MeHasNoRelationship.public_message)
+
+    # The reverse: here has the relationship field, taking only `role="me"` from there is refused.
+    there_me = record_of(ENTRY_ENTITY, person.pk)
+    conflict.delete()
+    people.update_person(
+        person.pk,
+        mode=PRIVATE,
+        now=CHOSEN_AT,
+        changes={"role": PersonRole.ACQUAINTANCE, **changes},
+    )
+    reverse = hold(ENTRY_ENTITY, person.pk, there_me)
+    _refused(reverse, "people.person.role", says=people.MeHasNoRelationship.public_message)

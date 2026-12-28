@@ -14,7 +14,7 @@ from apps.film.services import update_film
 from apps.film.tests.factories import make_film
 from apps.finance.tests.factories import book, make_category, make_wallet
 from apps.people import services as people
-from apps.people.tests.factories import link, make_account, make_person
+from apps.people.tests.factories import make_account, make_person
 from apps.vault import services as vault
 from apps.vault.models import Entry, SyncChange
 from apps.vault.selectors import list_changes
@@ -56,7 +56,7 @@ def _changed(mode: PrivacyMode) -> set[UUID]:
 @pytest.mark.django_db
 def test_public_mode_leaves_out_every_change_that_touches_an_nsfw_entry() -> None:
     story, film = make_fiction("Truyện thường"), make_film("Phim thường")
-    person, friend = make_person("Người thường"), make_person("Bạn thường")
+    person = make_person("Người thường")
     hidden = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
     hidden_person = make_person("Người CANARY-PRIVATE", nsfw=True)
     shelf = make_collection("Tuyển tập")
@@ -74,8 +74,8 @@ def test_public_mode_leaves_out_every_change_that_touches_an_nsfw_entry() -> Non
         return people.add_credit(work.pk, mode=PRIVATE, person_id=who.pk, role="author").pk
 
     shown = {
-        story.pk, film.pk, person.pk, friend.pk, shelf.pk, group.pk, used.pk, unused.pk,
-        trashed.pk, credit(story, person), link(person, friend).pk,
+        story.pk, film.pk, person.pk, shelf.pk, group.pk, used.pk, unused.pk,
+        trashed.pk, credit(story, person),
         make_account("Tài khoản thường", handle="mot", person=person).pk,
         add_item(shelf.pk, mode=PRIVATE, entry_id=story.pk).pk,
     }  # fmt: skip
@@ -83,7 +83,7 @@ def test_public_mode_leaves_out_every_change_that_touches_an_nsfw_entry() -> Non
     update_film(sequel.pk, mode=PRIVATE, now=T0, changes={"adapted_from": hidden.pk})
     left_out = {
         hidden.pk, hidden_person.pk, hidden_group.pk, hidden_tag.pk, sequel.pk,
-        credit(hidden, person), credit(story, hidden_person), link(person, hidden_person).pk,
+        credit(hidden, person), credit(story, hidden_person),
         make_account("Tài khoản hai", handle="hai", person=hidden_person).pk,
         make_account("Tài khoản CANARY-PRIVATE", handle="ba", nsfw=True).pk,
         leftover_item(shelf, hidden).pk,

@@ -1,4 +1,4 @@
-"""People and relationships over HTTP (docs/modules/people.md → API)."""
+"""People over HTTP (docs/modules/people.md → API)."""
 
 import json
 from itertools import product
@@ -8,7 +8,8 @@ import pytest
 from django.test import Client
 
 from apps.people.models import Person, PersonRole
-from apps.people.tests.factories import link, make_person
+from apps.people.services import MeHasNoRelationship, PersonDetails
+from apps.people.tests.factories import make_person
 from apps.vault.models import Country, SyncChange
 from apps.vault.selectors import NSFW_EXACT_MESSAGE, NotFoundError
 from shared.ids import new_id
@@ -42,6 +43,9 @@ def test_create_read_list_and_change(client_public: Client) -> None:
     assert created.status_code == 201
     body = created.json()
     assert (body["name"], body["role"], body["gender"]) == ("Idol thử", "public_figure", "female")
+    assert (body["relationships"], body["relationship_note"], body["lost_contact"]) == (
+        ["stranger"], "", False,
+    )  # fmt: skip
     assert (body["birth_year"], body["birth_month"], body["birth_day"]) == (None, 2, 14)
     assert (body["height_cm"], body["weight_kg"], body["country"]) == (165, 48, str(korea.pk))
     person_id = body["id"]
@@ -53,12 +57,97 @@ def test_create_read_list_and_change(client_public: Client) -> None:
 
 
 @pytest.mark.django_db
-def test_bad_input_is_refused(client_public: Client) -> None:
+def test_bad_input_is_refused_with_422_or_400_never_500(client_public: Client) -> None:
     base = {"names": [{"text": "Người", "language": "vi"}], "role": "creator"}
-    assert send(client_public, "post", "/api/people", {**base, "role": "robot"}).status_code == 422
-    birthday = {**base, "birth_month": 4, "birth_day": 31}
-    assert send(client_public, "post", "/api/people", birthday).status_code == 400
+    for invalid in (
+        {"role": "robot"},
+        {"relationships": "friend"},
+        {"relationships": ["enemy"]},
+        {"lost_contact": "yes"},
+        {"lost_contact": 1},
+        {"relationship_note": 123},
+    ):
+        assert send(client_public, "post", "/api/people", {**base, **invalid}).status_code == 422
+    for service_bad in (
+        {"birth_month": 4, "birth_day": 31},
+        {"relationship_note": "x" * 201},
+    ):
+        assert (
+            send(client_public, "post", "/api/people", {**base, **service_bad}).status_code == 400
+        )
     assert not Person.objects.exists()
+
+    person = make_person("Hợp lệ")
+    path = f"/api/people/{person.pk}"
+    for invalid in (
+        {"relationships": "friend"},
+        {"relationships": ["enemy"]},
+        {"lost_contact": "yes"},
+        {"lost_contact": 1},
+        {"relationship_note": 123},
+    ):
+        assert send(client_public, "patch", path, invalid).status_code == 422
+    for bad_patch in (
+        {"relationships": None},
+        {"relationship_note": None},
+        {"lost_contact": None},
+        {"relationship_note": "x" * 201},
+    ):
+        assert send(client_public, "patch", path, bad_patch).status_code == 400
+
+
+@pytest.mark.django_db
+def test_walkthroughs_1_to_5_over_http(client_public: Client) -> None:
+    # 1. A cousin: "stranger" + "family" stores only "family".
+    cousin = send(client_public, "post", "/api/people", {
+        "names": [{"text": "Nguyễn Văn A", "language": "vi"}],
+        "role": "acquaintance",
+        "relationships": ["stranger", "family"],
+        "relationship_note": "anh họ",
+    })  # fmt: skip
+    assert cousin.status_code == 201
+    assert (cousin.json()["relationships"], cousin.json()["relationship_note"]) == (
+        ["family"], "anh họ",
+    )  # fmt: skip
+
+    # 2. Friend and colleague: found under either filter.
+    b = send(client_public, "post", "/api/people", {
+        "names": [{"text": "Trần Thị B", "language": "vi"}],
+        "role": "acquaintance",
+        "relationships": ["friend", "colleague"],
+    })  # fmt: skip
+    assert b.status_code == 201
+    b_id = b.json()["id"]
+    assert b.json()["relationships"] == ["friend", "colleague"]
+    for kind in ("friend", "colleague"):
+        items = client_public.get(f"/api/people?relationship={kind}").json()["items"]
+        assert [item["id"] for item in items] == [b_id]
+
+    # 3. Out of touch: filtered by friend + lost_contact=true.
+    lost = send(client_public, "patch", f"/api/people/{b_id}", {"lost_contact": True})
+    assert (lost.status_code, lost.json()["lost_contact"]) == (200, True)
+    filtered = client_public.get("/api/people?relationship=friend&lost_contact=true").json()[
+        "items"
+    ]
+    assert [item["id"] for item in filtered] == [b_id]
+
+    # 4. An idol or an author: default is stranger.
+    idol = send(client_public, "post", "/api/people", {
+        "names": [{"text": "Tác giả C", "language": "vi"}],
+        "role": "creator",
+    })  # fmt: skip
+    assert idol.status_code == 201
+    assert idol.json()["relationships"] == ["stranger"]
+    strangers = client_public.get("/api/people?relationship=stranger").json()["items"]
+    assert [item["id"] for item in strangers] == [idol.json()["id"]]
+
+    # 5. No longer a colleague, then unticks everything: stranger again.
+    still_friend = send(
+        client_public, "patch", f"/api/people/{b_id}", {"relationships": ["friend"]}
+    )
+    assert (still_friend.status_code, still_friend.json()["relationships"]) == (200, ["friend"])
+    now_stranger = send(client_public, "patch", f"/api/people/{b_id}", {"relationships": []})
+    assert (now_stranger.status_code, now_stranger.json()["relationships"]) == (200, ["stranger"])
 
 
 @pytest.mark.parametrize("role", ["acquaintance", "me"])
@@ -69,10 +158,17 @@ def test_an_acquaintance_and_me_are_kept_without_the_pin(client_public: Client, 
     assert created.status_code == 201
     path = f"/api/people/{created.json()['id']}"
     shown = client_public.get(path).json()
-    assert (shown["name"], shown["role"], shown["note"], shown["nsfw"]) == (
-        "Người mẫu", role, "Ghi chú", False,
+    expected_rels = [] if role == "me" else ["stranger"]
+    assert (shown["name"], shown["role"], shown["note"], shown["nsfw"], shown["relationships"]) == (
+        "Người mẫu", role, "Ghi chú", False, expected_rels,
     )  # fmt: skip
     assert client_public.get("/api/people").json()["count"] == 1
+    if role == "me":
+        assert client_public.get("/api/people?relationship=stranger").json()["count"] == 0
+        refused = send(client_public, "patch", path, {"relationships": ["friend"]})
+        assert (refused.status_code, refused.json()) == (
+            400, {"detail": MeHasNoRelationship.public_message},
+        )  # fmt: skip
     assert send(client_public, "patch", path, {"role": "creator"}).json()["role"] == "creator"
 
 
@@ -91,47 +187,55 @@ def test_a_second_me_beside_a_hidden_one_answers_only_the_fixed_text(client_publ
 
 
 @pytest.mark.django_db
-def test_relationships_over_http(client_public: Client) -> None:
+def test_old_relationship_addresses_return_404(client_public: Client) -> None:
     writer = make_person("Nhà văn")
-    idol = make_person("Idol", role=PersonRole.PUBLIC_FIGURE)
-    base = f"/api/people/{writer.pk}/relationships"
-    added = send(client_public, "post", base, {"other": str(idol.pk), "kind": "colleague"})
-    assert added.status_code == 201
-    body = added.json()
-    assert (body["kind"], body["in_contact"]) == ("colleague", True)
-    assert {p["name"] for p in body["people"]} == {"Nhà văn", "Idol"}
-    again = send(client_public, "post", base, {"other": str(idol.pk), "kind": "colleague"})
-    assert again.status_code == 400
-    path = f"/api/relationships/{body['id']}"
-    patched = send(client_public, "patch", path, {"in_contact": False})
-    assert (patched.status_code, patched.json()["in_contact"]) == (200, False)
-    assert client_public.get(f"{base}?in_contact=true").json() == []
-    assert len(client_public.get(base).json()) == 1
-    assert client_public.delete(path).status_code == 204
-    assert client_public.get(base).json() == []
+    other = make_person("Người khác")
+    fake_id = new_id()
+    assert client_public.get(f"/api/people/{writer.pk}/relationships").status_code == 404
+    assert (
+        send(
+            client_public,
+            "post",
+            f"/api/people/{writer.pk}/relationships",
+            {"other": str(other.pk), "kind": "friend"},
+        ).status_code
+        == 404
+    )
+    assert (
+        send(
+            client_public, "patch", f"/api/relationships/{fake_id}", {"in_contact": False}
+        ).status_code
+        == 404
+    )
+    assert client_public.delete(f"/api/relationships/{fake_id}").status_code == 404
 
 
 @pytest.mark.django_db
-def test_hidden_people_and_their_links_answer_like_missing_ones(client_public: Client) -> None:
-    writer = make_person("Nhà văn")
-    friend = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE, nsfw=True)
-    hidden_link = link(writer, friend, description="CANARY-PRIVATE")
+def test_hidden_people_answer_like_missing_ones_for_reads_and_writes(client_public: Client) -> None:
+    friend = make_person(
+        "Bạn CANARY-PRIVATE",
+        role=PersonRole.ACQUAINTANCE,
+        details=PersonDetails(
+            relationships=["friend"],
+            relationship_note="mô tả CANARY-PRIVATE",
+            lost_contact=True,
+        ),
+        nsfw=True,
+    )
     for person_id in (friend.pk, new_id()):
         assert client_public.get(f"/api/people/{person_id}").json() == NOT_FOUND
-        assert send(client_public, "patch", f"/api/people/{person_id}", {"note": "x"}).json() == (
-            NOT_FOUND
+        assert (
+            send(
+                client_public,
+                "patch",
+                f"/api/people/{person_id}",
+                {"relationships": ["family"], "relationship_note": "x", "lost_contact": False},
+            ).json()
+            == NOT_FOUND
         )
-        assert client_public.get(f"/api/people/{person_id}/relationships").status_code == 404
-        other = {"other": str(person_id), "kind": "friend"}
-        added = send(client_public, "post", f"/api/people/{writer.pk}/relationships", other)
-        assert added.json() == NOT_FOUND
-    for relationship_id in (hidden_link.pk, new_id()):
-        path = f"/api/relationships/{relationship_id}"
-        assert send(client_public, "patch", path, {"in_contact": False}).json() == NOT_FOUND
-        assert client_public.delete(path).status_code == 404
-    shown = client_public.get(f"/api/people/{writer.pk}/relationships")
-    assert shown.json() == []
-    assert "CANARY" not in shown.content.decode()
+    listed = client_public.get("/api/people?relationship=friend&lost_contact=true")
+    assert listed.json()["items"] == []
+    assert "CANARY" not in listed.content.decode()
 
 
 @pytest.mark.django_db

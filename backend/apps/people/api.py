@@ -1,4 +1,4 @@
-"""People and relationships API (docs/modules/people.md → API). Names, tags, rating,
+"""People API (docs/modules/people.md → API). Names, tags, rating,
 the NSFW mark and the trash use the vault endpoints."""
 
 # No `from __future__ import annotations`: ninja builds query-parameter models from the
@@ -11,7 +11,15 @@ from ninja import Query, Router, Status
 from ninja.pagination import LimitOffsetPagination, paginate
 
 from apps.people import selectors, services
-from apps.people.models import Account, FollowDecision, FollowStatus, Person, PersonRole, Platform
+from apps.people.models import (
+    Account,
+    FollowDecision,
+    FollowStatus,
+    Person,
+    PersonRole,
+    Platform,
+    RelationshipKind,
+)
 from apps.people.schemas import (
     AccountIn,
     AccountOut,
@@ -29,17 +37,13 @@ from apps.people.schemas import (
     PersonPatch,
     PlatformIn,
     PlatformOut,
-    RelationshipIn,
-    RelationshipOut,
-    RelationshipPatch,
 )
-from apps.people.selectors import CheckResult, CreditView, RelationshipView
+from apps.people.selectors import CheckResult, CreditView
 from apps.vault import services as vault
 from apps.vault.schemas import MAX_TAG_FILTER, ErrorOut
 from shared.privacy import nsfw_only, request_mode
 
 router = Router(tags=["people"])
-relationships_router = Router(tags=["people"])
 
 
 @router.get("", response=list[PersonOut], summary="People visible in this mode")
@@ -47,6 +51,8 @@ relationships_router = Router(tags=["people"])
 def list_people(
     request: HttpRequest,
     role: PersonRole | None = None,
+    relationship: RelationshipKind | None = None,
+    lost_contact: bool | None = None,
     country: UUID | None = None,
     tags: list[UUID] = Query([], max_length=MAX_TAG_FILTER),  # type: ignore[type-arg]  # noqa: B008
 ) -> QuerySet[Person]:
@@ -54,6 +60,8 @@ def list_people(
         mode=request_mode(request),
         only_nsfw=nsfw_only(request),
         role=role,
+        relationship=relationship,
+        lost_contact=lost_contact,
         country_id=country,
         tag_ids=tags,
     )
@@ -68,6 +76,9 @@ def create_person(request: HttpRequest, payload: PersonIn) -> Status[Person]:
         role=payload.role,
         nsfw=nsfw_only(request),
         details=services.PersonDetails(
+            relationships=payload.relationships,
+            relationship_note=payload.relationship_note,
+            lost_contact=payload.lost_contact,
             country_id=payload.country,
             gender=payload.gender or "",
             birth_year=payload.birth_year,
@@ -96,63 +107,6 @@ def update_person(request: HttpRequest, entry_id: UUID, payload: PersonPatch) ->
     return services.update_person(
         entry_id, mode=request_mode(request), now=vault.clock.now(), changes=changes
     )
-
-
-@router.get(
-    "/{entry_id}/relationships",
-    response={200: list[RelationshipOut], 404: ErrorOut},
-    summary="The person's visible relationships",
-)
-def list_relationships(
-    request: HttpRequest, entry_id: UUID, in_contact: bool | None = None
-) -> list[RelationshipView]:
-    return selectors.list_relationships(entry_id, mode=request_mode(request), in_contact=in_contact)
-
-
-@router.post(
-    "/{entry_id}/relationships",
-    response={201: RelationshipOut, 400: ErrorOut, 404: ErrorOut},
-    summary="Link this person to another",
-)
-def add_relationship(
-    request: HttpRequest, entry_id: UUID, payload: RelationshipIn
-) -> Status[RelationshipView]:
-    mode = request_mode(request)
-    relationship = services.add_relationship(
-        entry_id,
-        mode=mode,
-        other_id=payload.other,
-        kind=payload.kind,
-        in_contact=payload.in_contact,
-        description=payload.description,
-    )
-    return Status(201, selectors.view_relationship(relationship.pk, mode=mode))
-
-
-@relationships_router.patch(
-    "/{relationship_id}",
-    response={200: RelationshipOut, 400: ErrorOut, 404: ErrorOut},
-    summary="Change a relationship",
-)
-def update_relationship(
-    request: HttpRequest, relationship_id: UUID, payload: RelationshipPatch
-) -> RelationshipView:
-    mode = request_mode(request)
-    relationship = services.update_relationship(
-        relationship_id, mode=mode, changes=payload.dict(exclude_unset=True)
-    )
-    return selectors.view_relationship(relationship.pk, mode=mode)
-
-
-@relationships_router.delete(
-    "/{relationship_id}", response={204: None, 404: ErrorOut}, summary="Remove a relationship"
-)
-def remove_relationship(request: HttpRequest, relationship_id: UUID) -> Status[None]:
-    services.remove_relationship(
-        relationship_id,
-        mode=request_mode(request),
-    )
-    return Status(204, None)
 
 
 # --- accounts and platforms (slice 2) ----------------------------------------------------

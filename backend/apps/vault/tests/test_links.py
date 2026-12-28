@@ -1,4 +1,4 @@
-"""Rows that link entries (relationships, credits): shown only when every end is
+"""Rows that link entries (credits, collection items): shown only when every end is
 visible and live (docs/privacy.md → Derived data)."""
 
 from datetime import UTC, datetime

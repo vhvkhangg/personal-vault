@@ -1,5 +1,5 @@
 """What the comparison rows say on the conflict page (docs/modules/sync.md → What the page shows):
-a relationship's kind, amounts as money, and what the owner chooses together (Choosing per field).
+a person's relationships, amounts as money, and grouped fields (Choosing per field).
 Then and now of a backup: `test_old_versions`."""
 
 from __future__ import annotations
@@ -17,7 +17,8 @@ from django.apps import apps as django_apps
 from apps.fiction.tests.factories import make_fiction
 from apps.finance.tests.factories import book, currency_id, make_category, make_wallet, transfer
 from apps.people.models import RelationshipKind
-from apps.people.tests.factories import link, make_person
+from apps.people.services import PersonDetails
+from apps.people.tests.factories import make_person
 from apps.sync import comparison, hooks, selectors
 from apps.sync.models import Conflict, ConflictKind
 from apps.sync.tests.held import MARK, MOMENT, detail_of, hold, record_of
@@ -73,14 +74,14 @@ def _amount(number: int) -> Callable[[dict[str, Any]], None]:
     return change
 
 
-def test_a_relationship_that_changed_its_kind_shows_it() -> None:
-    row = link(make_person("A"), make_person("B"), kind=RelationshipKind.FRIEND)
+def test_a_persons_relationships_that_changed_show_in_words() -> None:
+    person = make_person("A", details=PersonDetails(relationships=[RelationshipKind.FRIEND]))
 
     def to_family(record: dict[str, Any]) -> None:
-        record["row"]["kind"] = "family"
+        record["children"]["people.personrelationship"][0]["kind"] = "family"
 
-    rows = _rows("people.relationship", row.pk, to_family)
-    assert rows["Kiểu quan hệ"] == ("Bạn bè", "Gia đình", True)
+    rows = _rows(ENTRY_ENTITY, person.pk, to_family)
+    assert rows["Quan hệ với tôi"] == ("Quan hệ: Bạn bè", "Quan hệ: Gia đình", True)
 
 
 @pytest.mark.parametrize(

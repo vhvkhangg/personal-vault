@@ -1,18 +1,29 @@
 """People admin writes through the services."""
 
+import re
+
 import pytest
 from django.test import Client
 
-from apps.people import services
-from apps.people.models import Person, PersonRole, Relationship, RelationshipKind
-from apps.people.tests.factories import T0, link, make_person
+from apps.people import selectors, services
+from apps.people.models import Person, PersonRole, RelationshipKind
+from apps.people.tests.factories import T0, make_person
 from apps.vault import services as vault
-from apps.vault.models import SyncChange
+from apps.vault.admin_kit import STALE_FORM_MESSAGE
 from shared.privacy import PrivacyMode
-from tests.helpers import change_token, delete_token, make_owner_client, unlock
+from tests.helpers import change_token, make_owner_client, unlock
 
-EMPTY = {"gender": "", "note": "", "country": "", "birth_year": "", "birth_month": "",
-         "birth_day": "", "height_cm": "", "weight_kg": ""}  # fmt: skip
+EMPTY = {
+    "relationship_note": "",
+    "gender": "",
+    "note": "",
+    "country": "",
+    "birth_year": "",
+    "birth_month": "",
+    "birth_day": "",
+    "height_cm": "",
+    "weight_kg": "",
+}
 
 
 @pytest.fixture
@@ -20,6 +31,16 @@ def admin_client() -> Client:
     client = make_owner_client()
     unlock(client)
     return client
+
+
+def _checked_relationships(html: str) -> list[str]:
+    return re.findall(
+        r'<input[^>]*name="relationships"[^>]*value="([^"]+)"[^>]*checked',
+        html,
+    ) + re.findall(
+        r'<input[^>]*checked[^>]*name="relationships"[^>]*value="([^"]+)"',
+        html,
+    )
 
 
 @pytest.mark.django_db
@@ -77,32 +98,192 @@ def test_admin_lists_live_people_with_their_names(admin_client: Client) -> None:
 
 
 @pytest.mark.django_db
-def test_admin_adds_a_relationship_by_name(admin_client: Client) -> None:
-    a, b = make_person("Người A"), make_person("Người B")
-    form = admin_client.get("/admin/people/relationship/add/").content.decode()
-    assert "Người A" in form  # people are picked by name, not by id
-    added = admin_client.post(
-        "/admin/people/relationship/add/",
-        {"person_a": b.pk, "person_b": a.pk, "kind": RelationshipKind.FAMILY,
-         "in_contact": "on", "description": "Anh em"},
-    )  # fmt: skip
-    assert added.status_code == 302
-    relationship = Relationship.objects.get()
-    assert relationship.person_a_id == min(a.pk, b.pk)
-    page = admin_client.get(f"/admin/people/person/{a.pk}/change/").content.decode()
-    assert "Người B" in page
-    assert "Gia đình" in page
+def test_admin_walkthroughs_1_to_5_and_filters(admin_client: Client) -> None:
+    # Add page starts with "Người lạ" ticked.
+    add_html = admin_client.get("/admin/people/person/add/").content.decode()
+    assert _checked_relationships(add_html) == [RelationshipKind.STRANGER]
+    assert "Chọn một hoặc nhiều. Chọn quan hệ khác thì “Người lạ” tự bỏ." in add_html
+
+    # 1. Cousin: leaves "Người lạ" ticked + ticks "Gia đình", note "anh họ".
+    added_a = admin_client.post(
+        "/admin/people/person/add/",
+        {
+            "name": "Nguyễn Văn A",
+            "role": PersonRole.ACQUAINTANCE,
+            "relationships": [RelationshipKind.STRANGER, RelationshipKind.FAMILY],
+            **EMPTY,
+            "relationship_note": "anh họ",
+        },
+    )
+    assert added_a.status_code == 302
+    a = selectors.list_people(mode=PrivacyMode.PRIVATE).get()
+    assert selectors.relationship_text(a) == "Gia đình"
+    assert a.relationship_note == "anh họ"
+    a_html = admin_client.get(f"/admin/people/person/{a.pk}/change/").content.decode()
+    assert _checked_relationships(a_html) == [RelationshipKind.FAMILY]
+
+    # 2. Friend and colleague: list shows "Bạn bè, Đồng nghiệp", found under either filter.
+    added_b = admin_client.post(
+        "/admin/people/person/add/",
+        {
+            "name": "Trần Thị B",
+            "role": PersonRole.ACQUAINTANCE,
+            "relationships": [RelationshipKind.FRIEND, RelationshipKind.COLLEAGUE],
+            **EMPTY,
+        },
+    )
+    assert added_b.status_code == 302
+    b = Person.objects.exclude(pk=a.pk).get()
+    list_html = admin_client.get("/admin/people/person/").content.decode()
+    assert "Bạn bè, Đồng nghiệp" in list_html
+    assert "Gia đình" in list_html
+    for kind in (RelationshipKind.FRIEND, RelationshipKind.COLLEAGUE):
+        filtered = admin_client.get(f"/admin/people/person/?relationship={kind}").content.decode()
+        assert "Trần Thị B" in filtered
+        assert "Nguyễn Văn A" not in filtered
+
+    # 3. Out of touch: ticks lost_contact, found under Bạn bè + Không còn liên lạc: Có.
+    b_url = f"/admin/people/person/{b.pk}/change/"
+    edited_b = admin_client.post(
+        b_url,
+        {
+            **change_token(admin_client, b_url),
+            "role": PersonRole.ACQUAINTANCE,
+            "relationships": [RelationshipKind.FRIEND, RelationshipKind.COLLEAGUE],
+            **EMPTY,
+            "lost_contact": "on",
+        },
+    )
+    assert edited_b.status_code == 302
+    lost_friends = admin_client.get(
+        "/admin/people/person/?relationship=friend&lost_contact__exact=1"
+    ).content.decode()
+    assert "Trần Thị B" in lost_friends
+    assert "Nguyễn Văn A" not in lost_friends
+
+    # 4. Idol / author: changes nothing -> "Người lạ".
+    added_c = admin_client.post(
+        "/admin/people/person/add/",
+        {
+            "name": "Idol C",
+            "role": PersonRole.PUBLIC_FIGURE,
+            "relationships": [RelationshipKind.STRANGER],
+            **EMPTY,
+        },
+    )
+    assert added_c.status_code == 302
+    me = make_person("Chính tôi thử", role=PersonRole.ME)
+    me_html = admin_client.get(f"/admin/people/person/{me.pk}/change/").content.decode()
+    assert _checked_relationships(me_html) == []
+    me_list = admin_client.get(
+        f"/admin/people/person/?role__exact={PersonRole.ME}"
+    ).content.decode()
+    assert "Chính tôi thử" in me_list
+    assert '<td class="field-relationship_display"></td>' in me_list
+    strangers = admin_client.get("/admin/people/person/?relationship=stranger").content.decode()
+    assert "Idol C" in strangers
+    assert "Chính tôi thử" not in strangers
+    assert "Trần Thị B" not in strangers
+
+    # 5. Unticks colleague -> friend stays; unticks everything -> stranger again.
+    un_col = admin_client.post(
+        b_url,
+        {
+            **change_token(admin_client, b_url),
+            "role": PersonRole.ACQUAINTANCE,
+            "relationships": [RelationshipKind.FRIEND],
+            **EMPTY,
+            "lost_contact": "on",
+        },
+    )
+    assert un_col.status_code == 302
+    assert selectors.relationship_text(selectors.get_person(b.pk, mode=PrivacyMode.PRIVATE)) == (
+        "Bạn bè"
+    )
+    un_all = admin_client.post(
+        b_url,
+        {
+            **change_token(admin_client, b_url),
+            "role": PersonRole.ACQUAINTANCE,
+            **EMPTY,
+            "lost_contact": "on",
+        },
+    )
+    assert un_all.status_code == 302
+    assert selectors.relationship_text(selectors.get_person(b.pk, mode=PrivacyMode.PRIVATE)) == (
+        "Người lạ"
+    )
 
 
 @pytest.mark.django_db
-def test_admin_removes_a_relationship_through_the_service(admin_client: Client) -> None:
-    a, b = make_person("A"), make_person("B")
-    relationship = link(a, b)
-    delete_url = f"/admin/people/relationship/{relationship.pk}/delete/"
-    admin_client.post(delete_url, {**delete_token(admin_client, delete_url), "post": "yes"})
-    assert not Relationship.objects.exists()
-    # Through the service: the relationship's own tombstone, the people unchanged.
-    assert SyncChange.objects.filter(entity_id=relationship.pk, operation="tombstone").exists()
+def test_admin_me_refusal_keeps_what_was_typed(admin_client: Client) -> None:
+    response = admin_client.post(
+        "/admin/people/person/add/",
+        {
+            "name": "Tôi thử",
+            "role": PersonRole.ME,
+            "relationships": [RelationshipKind.FRIEND],
+            **EMPTY,
+            "relationship_note": "ghi chú giữ lại",
+            "lost_contact": "on",
+        },
+    )
+    assert response.status_code == 200
+    html = response.content.decode()
+    assert services.MeHasNoRelationship.public_message in html
+    assert "ghi chú giữ lại" in html
+    assert _checked_relationships(html) == [RelationshipKind.FRIEND]
+    assert not Person.objects.exists()
+
+
+@pytest.mark.django_db
+def test_admin_stale_form_refused_after_relationships_changed_elsewhere(
+    admin_client: Client,
+) -> None:
+    person = make_person("Trần Thị B", role=PersonRole.ACQUAINTANCE)
+    url = f"/admin/people/person/{person.pk}/change/"
+    token = change_token(admin_client, url)
+    services.update_person(
+        person.pk,
+        mode=PrivacyMode.PRIVATE,
+        now=T0,
+        changes={"relationships": [RelationshipKind.FRIEND]},
+    )
+    response = admin_client.post(
+        url,
+        {
+            **token,
+            "role": PersonRole.ACQUAINTANCE,
+            "relationships": [RelationshipKind.FAMILY],
+            **EMPTY,
+            "relationship_note": "tab cũ",
+        },
+    )
+    assert response.status_code == 200
+    assert STALE_FORM_MESSAGE in response.content.decode()
+    loaded = selectors.get_person(person.pk, mode=PrivacyMode.PRIVATE)
+    assert selectors.relationship_kinds(loaded) == [RelationshipKind.FRIEND]
+    assert loaded.relationship_note == ""
+
+
+@pytest.mark.django_db
+def test_admin_escapes_html_in_relationship_note(admin_client: Client) -> None:
+    person = make_person(
+        "Nguyễn Văn A",
+        role=PersonRole.ACQUAINTANCE,
+        details=services.PersonDetails(
+            relationships=[RelationshipKind.FAMILY],
+            relationship_note="anh <b>họ</b>",
+        ),
+    )
+    html = admin_client.get(f"/admin/people/person/{person.pk}/change/").content.decode()
+    assert "anh &lt;b&gt;họ&lt;/b&gt;" in html
+    assert "<b>họ</b>" not in html
+
+
+@pytest.mark.django_db
+def test_old_relationship_admin_is_gone(admin_client: Client) -> None:
+    assert admin_client.get("/admin/people/relationship/").status_code == 404
 
 
 @pytest.mark.django_db
@@ -113,14 +294,6 @@ def test_name_inputs_are_kept_out_of_autofill(admin_client: Client) -> None:
         + page.split('name="name"')[1].split(">", 1)[0]
     )
     assert 'autocomplete="off"' in tag
-
-
-@pytest.mark.django_db
-def test_the_relationship_page_shows_names_not_ids(admin_client: Client) -> None:
-    a, b = make_person("Người A"), make_person("Người B")
-    relationship = link(a, b)
-    page = admin_client.get(f"/admin/people/relationship/{relationship.pk}/change/")
-    assert "Người A — Người B" in page.content.decode()  # both names, read-only
 
 
 @pytest.mark.django_db
@@ -142,21 +315,6 @@ def test_admin_explains_the_invalid_person_detail(
     assert list(response.context["adminform"].form.errors[field]) == [
         constraint.violation_error_message
     ]
-
-
-@pytest.mark.django_db
-def test_a_relationship_edited_into_a_kind_the_pair_has_is_a_form_error(
-    admin_client: Client,
-) -> None:
-    a, b = make_person("Người A"), make_person("Người B")
-    link(a, b, kind=RelationshipKind.FRIEND)
-    family = link(a, b, kind=RelationshipKind.FAMILY)
-    url = f"/admin/people/relationship/{family.pk}/change/"
-    form = {**change_token(admin_client, url), "in_contact": "on", "description": ""}
-    refused = admin_client.post(url, {**form, "kind": RelationshipKind.FRIEND})
-    assert refused.status_code == 200
-    assert services.DuplicateRelationship.public_message in refused.content.decode()
-    assert admin_client.post(url, {**form, "kind": RelationshipKind.FAMILY}).status_code == 302
 
 
 @pytest.mark.parametrize("trashed", [False, True])

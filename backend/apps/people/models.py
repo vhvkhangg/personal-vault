@@ -1,4 +1,4 @@
-"""People and the links between them (docs/modules/people.md → Slice 1)."""
+"""People and their relationships with the owner (docs/modules/people.md → Slice 1)."""
 
 from django.db import models
 from django.db.models.functions import Lower
@@ -9,11 +9,10 @@ from shared.ids import new_id
 BIRTH_YEAR_MIN, BIRTH_YEAR_MAX = 1000, 2100
 HEIGHT_CM_MIN, HEIGHT_CM_MAX = 50, 250
 WEIGHT_KG_MIN, WEIGHT_KG_MAX = 20, 300
-RELATIONSHIP_DESCRIPTION_MAX_LENGTH = 200
+RELATIONSHIP_NOTE_MAX_LENGTH = 200
 
 ONLY_ONE_ME_MESSAGE = "Đã có một “Chính tôi” (xem cả trong thùng rác)."
 BIRTHDAY_MESSAGE = "Sinh nhật cần có ngày và tháng có thật."
-DUPLICATE_RELATIONSHIP_MESSAGE = "Hai người này đã có mối quan hệ kiểu này."
 ACCOUNT_EXISTS_MESSAGE = "Nền tảng này đã có tài khoản mang ID này."
 ACCOUNT_IDENTITY_MESSAGE = (
     "Cần ít nhất một trong handle, ID, link; link bắt đầu bằng http:// hoặc https://."
@@ -36,6 +35,7 @@ class Gender(models.TextChoices):
 
 
 class RelationshipKind(models.TextChoices):
+    STRANGER = "stranger", "Người lạ"
     FAMILY = "family", "Gia đình"
     PARTNER = "partner", "Người yêu / vợ chồng"
     FRIEND = "friend", "Bạn bè"
@@ -51,6 +51,18 @@ def _between(field: str, low: int, high: int) -> models.Q:
 
 class Person(Entry):
     role = models.CharField(verbose_name="loại người", max_length=20, choices=PersonRole.choices)
+    relationship_note = models.CharField(
+        verbose_name="mô tả quan hệ",
+        help_text="Ví dụ: anh họ, bạn đại học; tối đa 200 ký tự.",
+        max_length=RELATIONSHIP_NOTE_MAX_LENGTH,
+        blank=True,
+        default="",
+    )
+    lost_contact = models.BooleanField(
+        verbose_name="không còn liên lạc",
+        help_text="Tick nếu hai người không còn liên lạc.",
+        default=False,
+    )
     country = models.ForeignKey(
         "vault.Country",
         on_delete=models.PROTECT,
@@ -119,52 +131,34 @@ class Person(Entry):
         ]
 
 
-class Relationship(models.Model):
-    """A link between two people, with no direction: stored with the smaller id first.
-
-    Not an entry: it has no NSFW mark of its own and shows only when both people do
-    (`vault.selectors.visible_links`).
-    """
+class PersonRelationship(models.Model):
+    """One relationship of a person with the owner: a child record, hidden with its person.
+    "Người lạ" means none and is never stored."""
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
-    person_a = models.ForeignKey(
-        Person, on_delete=models.CASCADE, related_name="+", verbose_name="người thứ nhất"
+    person = models.ForeignKey(
+        Person, on_delete=models.CASCADE, related_name="relationships", verbose_name="người"
     )
-    person_b = models.ForeignKey(
-        Person, on_delete=models.CASCADE, related_name="+", verbose_name="người thứ hai"
-    )
-    kind = models.CharField(
-        verbose_name="kiểu quan hệ", max_length=20, choices=RelationshipKind.choices
-    )
-    in_contact = models.BooleanField(verbose_name="còn liên lạc", default=True)  # Còn liên lạc
-    # Sync revision: a new UUIDv7 on every write; SEED_REV for a seeded row (docs/modules/sync.md).
-    rev = models.UUIDField(default=new_id, editable=False)
-    description = models.CharField(
-        verbose_name="mô tả",
-        help_text="Ví dụ: anh họ, bạn đại học; tối đa 200 ký tự.",
-        max_length=RELATIONSHIP_DESCRIPTION_MAX_LENGTH,
-        blank=True,
-        default="",
-    )
+    kind = models.CharField(verbose_name="quan hệ", max_length=20, choices=RelationshipKind.choices)
 
     class Meta:
-        verbose_name = "mối quan hệ"
-        verbose_name_plural = "mối quan hệ"
+        verbose_name = "quan hệ với tôi"
+        verbose_name_plural = "quan hệ với tôi"
         constraints = [
             models.UniqueConstraint(
-                fields=["person_a", "person_b", "kind"],
-                name="people_relationship_unique",
-                violation_error_message=DUPLICATE_RELATIONSHIP_MESSAGE,
+                fields=["person", "kind"],
+                name="people_personrelationship_unique",
+                violation_error_message="Người này đã có quan hệ này.",
             ),
             models.CheckConstraint(
-                condition=models.Q(person_a__lt=models.F("person_b")),
-                name="people_relationship_ordered_pair",
-                violation_error_message="Mối quan hệ nối hai người khác nhau.",
+                condition=~models.Q(kind=RelationshipKind.STRANGER),
+                name="people_personrelationship_not_stranger",
+                violation_error_message="“Người lạ” là khi chưa chọn quan hệ nào.",
             ),
         ]
 
     def __str__(self) -> str:
-        return str(self.id)  # the id only: names of NSFW people must not reach logs
+        return str(self.id)  # the id only: an NSFW person's rows must not reach logs
 
 
 PLATFORM_NAME_MAX_LENGTH = 50

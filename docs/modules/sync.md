@@ -25,19 +25,18 @@ ids only.
 A change names one **record**; slice 3 sends the record's full state after the change.
 | Record (entity) | What it includes | Its `rev` |
 |:---|:---|:---|
-| An entry (`vault.entry`, any kind) | The entry, its module row (story, film, person, account…), names, tag links, episodes, reading runs, follow decisions, and the links it holds in a column (`Account.holder`, `Film.adapted_from`) | `Entry.rev` (exists) |
-| A relationship (`people.relationship`) | The link row | new `rev` |
+| An entry (`vault.entry`, any kind) | The entry, its module row (story, film, person, account…), names, tag links, episodes, reading runs, a person's relationships with the owner, follow decisions, and the links it holds in a column (`Account.holder`, `Film.adapted_from`) | `Entry.rev` (exists) |
 | A credit (`people.credit`) | The link row | new `rev` |
 | A tag group, a tag (`vault.taggroup`, `vault.tag`) | The row | new `rev` |
 | A platform (`people.platform`) | The row | new `rev` |
 | A finance category, a ledger entry, a wallet check (`finance.category`, `finance.ledgerentry`, `finance.walletcheck`) | The row | its own `rev` (`finance.md`) |
 | A reference row (`vault.country`, `vault.language`, `vault.currency`) | The owner's edits: names, "thường dùng" | new `rev` |
 
-- **Links get their own `rev`** (a change from Phase 4, owner 2026-11-30): a relationship or
-  credit write no longer gives both people (or the work) a new rev. Otherwise adding a
+- **Links get their own `rev`** (a change from Phase 4, owner 2026-11-30): a
+  credit write no longer gives the person and the work a new rev. Otherwise adding a
   credit on one machine and editing the person on the other would look like a conflict on
   the person, although they changed different things. `vault.bump_rev` goes away.
-- **Child rows** (names, tag links, episodes, runs, decisions) have no rev: they travel with
+- **Child rows** (names, tag links, episodes, runs, relationships, decisions) have no rev: they travel with
   their entry, and every child write already stamps the entry (`save_with_stamp`).
 - **Not synced:** the login account, PIN and lock state (each machine has its own, owner
   2026-11-30); sessions; the outbox itself; the search and name indexes (rebuilt from the
@@ -60,14 +59,14 @@ One recorder in `vault.services` (Pattern: Unit of Work, inside the caller's tra
   through one of the two, so modules change nowhere for entries.
 - Other records: `insert_record(row)`, `save_record(row, fields=…)` and
   `delete_record(row)` give the row a new rev (or a tombstone), save or delete it and
-  record the change; the tag, platform, relationship, credit and reference services call
+  record the change; the tag, platform, credit and reference services call
   them instead of `save()` and `delete()`. A save that changes nothing records nothing.
 - A change whose result depends on nothing but the version before it (the mark "không trùng" of a ledger entry; the row kept when its duplicate is deleted) computes its rev from that version's rev
   (`shared.ids.next_rev`): done on both machines before they synced, it is one version, not a conflict between equal rows. The name given to
   it says everything else the change depends on, such as the id of the deleted row; without that, two different changes would pass for one. Every other write takes a new id.
 - Deletes: `record_tombstone(entity, id, base_rev)` before the row goes:
   `purge_entry`, `empty_trash` (one tombstone per entry: it collects the ids first),
-  `delete_tag`, `delete_group`, `remove_relationship`, `remove_credit`. Rows that go with
+  `delete_tag`, `delete_group`, `remove_credit`. Rows that go with
   them by cascade (an entry's children and links, a tag's links) get no tombstone of
   their own: the receiving machine deletes them the same way.
 - Trash and restore are ordinary changes (`deleted_at`), not tombstones.
@@ -75,7 +74,7 @@ One recorder in `vault.services` (Pattern: Unit of Work, inside the caller's tra
 ### The first changes (a data migration, owner approved)
 - Every existing entry gets one `upsert` change (`base_rev` empty, its current `rev`).
 - Records that get a `rev` now: rows the owner made (tags and groups not in the seed,
-  added platforms, relationships, credits) get a new random rev and one `upsert` change.
+  added platforms, credits) get a new random rev and one `upsert` change.
 - **Seeded rows** (the fixed-id tags, groups and platforms, and the reference rows from
   `reference_data.json`) are the same on both machines: they get one fixed rev, the
   same everywhere, and no change. An owner's edit of a seeded row after today syncs
@@ -98,7 +97,7 @@ One recorder in `vault.services` (Pattern: Unit of Work, inside the caller's tra
   above, so a new model cannot be left out unnoticed.
 - `base_rev` / `rev` chains: create, two edits, trash, restore, purge give one chain with
   no gap; an empty change writes nothing and records nothing.
-- Links: a credit or relationship write records the link, not its ends; the ends' revs do
+- Links: a credit write records the link, not its ends; the ends' revs do
   not move.
 - `empty_trash`: one tombstone per entry.
 - The data migration: forward (one change per entry and per owner-made row; seeded rows
@@ -110,7 +109,7 @@ One recorder in `vault.services` (Pattern: Unit of Work, inside the caller's tra
   changes (slice 3); applying and conflicts (slice 4).
 
 Decisions (owner, 2026-11-30): the outbox in `vault`, ids and revs only; one change per
-write in the writer's transaction; links (relationships, credits) get their own rev and no
+write in the writer's transaction; links (credits) get their own rev and no
 longer move their ends' revs; the login account, PIN and lock are not synced; seeded rows
 share one fixed rev and pre-sync edits of them are not carried; a reversible data
 migration gives existing rows a rev and records one change per existing record; admin
@@ -399,7 +398,7 @@ bundle is still checked before anything is written:
 
 ### Held back with a conflict
 - A rule the database enforces (a unique name: two tags of the same name in one group
-  made offline on both machines; one relationship per kind…) that the incoming record
+  made offline on both machines; a person once per role in a work…) that the incoming record
   would break here: a conflict ("trùng với một bản ghi ở máy này"), never a silent merge.
 - An item that points at a record this machine does not have after the bundle (held as a
   conflict, or never received): a conflict ("thiếu bản ghi liên kết"), so no bundle
@@ -427,7 +426,7 @@ conflict, and it is NSFW on the laptop from then on, so the story and the pictur
   the entry can end marked here and not there. Taking the mark off here settles it.
 
 ### A delete says what it took (C1 of `docs/plans/sync-safety.md`; owner, 2026-12-21)
-A delete takes other records with it (an entry's images, a person's relationships). One the
+A delete takes other records with it (an entry's images, a person's credits). One the
 deleting machine never saw must not vanish in silence.
 - A tombstone lists the records its delete took on its machine: ids and the revs known there,
   never a value. The list is made before the delete, kept with the outbox row (and with
@@ -562,8 +561,8 @@ tombstone), whose rev is the **incoming rev**. Either choice is one transaction 
 - The result is exactly the version chosen, its NSFW and Riêng tư marks included (owner, 2026-12-22). A stored version
   this app no longer reads cannot be taken; this machine's can still be kept.
 - What a delete took with it travels again when the record comes back: a delete
-  cascades on the machine that made it with no change of its own (credits and
-  relationships deleted, an account's holder or a film's source set to null, an entry's
+  cascades on the machine that made it with no change of its own (credits
+  deleted, an account's holder or a film's source set to null, an entry's
   child rows such as its tag links). So when a record deleted on the other machine is
   brought back (kept here, or taken there and applied here), this machine sends again,
   in the same transaction, every record its delete changed that way: one deleted with it
@@ -638,7 +637,7 @@ An amount reads as money with its currency ("1500.00 USD"), as its module regist
   here; the laptop resolving the same conflict too makes one new conflict.
 - "Lấy bản máy kia" refused for a missing link and a clash: nothing changes.
 - Either choice gives exactly that version on both machines: every pair of states (PUBLIC, PRIVATE, NSFW) × each choice.
-- A record brought back sends what its delete took (credit, relationship, account
+- A record brought back sends what its delete took (credit, account
   holder), both when kept here and when the other machine's resolution applies here; a
   tag link to a tag deleted here is cut on take; a credit whose person was deleted here
   cannot be taken; a protected delete cannot be taken; a stored version this app no
@@ -669,7 +668,7 @@ both versions; each row that differs has this machine's side chosen already. The
 - "Sửa lần cuối" is never asked: a mixed version gets the moment of the choice. When nothing else differs there is no "Lưu lựa chọn", and the page says "Hai bản chỉ khác thời điểm sửa. Bấm “Giữ bản máy này” để
   đóng xung đột."
 - Two lists with the same rows in another order differ where the order says something, as on the page of a backup (two follow decisions of one day: the later one counts).
-- **A list is one choice** (names, tags, episodes, runs, follow decisions), an empty one too, and so are **fields that say something only together**; the first of those rows that differ has the buttons, the next ones
+- **A list is one choice** (names, tags, episodes, runs, a person's relationships, follow decisions), an empty one too, and so are **fields that say something only together**; the first of those rows that differ has the buttons, the next ones
   stand right under it with "(chọn cùng “Số tiền”)" after their name:
 
 | Record | One choice |
@@ -687,7 +686,7 @@ both versions; each row that differs has this machine's side chosen already. The
 - Anything else is a **mixed version**, which neither machine had: the other machine's record with the fields chosen here put in, written and sent like "Lấy bản máy kia" (a new rev based on the incoming rev,
   links to deleted records cut, the search index) and closed as "chọn từng trường". A hidden helper column goes with the field it is made from (a name's search form).
 - **The module's own rules decide on a mixed version** before it is written, with the functions its services use: at most one tag of a "chỉ chọn một" group on an entry; such a mark on a group whose entries have two;
-  a wallet's first day after its first ledger entry; a ledger entry's wallets, date and amounts; a category's parent; an RSS address already there. Everything else is refused by the database, as for the two buttons.
+  a wallet's first day after its first ledger entry; a ledger entry's wallets, date and amounts; a category's parent; an RSS address already there; "Chính tôi" without relationships. Everything else is refused by the database, as for the two buttons.
 - **A mixed version whose NSFW mark is not the one here** does what marking does by hand ([collection.md](collection.md)): the entry leaves the collections of the other kind, and a collection that still has items, one in the trash here too, is refused
   ("Chưa lưu được: Lấy hết các mục ra trước khi đổi dấu NSFW của bộ sưu tập."). Else its items would show nowhere.
 - The form must say a side for every choice the page offered and no other, or it is a stale page.
@@ -971,7 +970,7 @@ taking a record back is the next section (S9b). Only with the PIN (approved 2026
   trash, nor the place of a credit or a collection item: taking one item out moves all the later ones.
 - What went with a gone record (its pictures, credits, collection places) is counted on its page, not listed on its own, unless it was
   deleted on its own before. The delete itself noted what it took. Known limits: a delete from before 2026-12-21 noted nothing, so each is a line; after
-  a delete that was undone by the other machine, one deleted alone later may still be counted on the other's page; a relationship of two people deleted one on each machine is counted on both pages.
+  a delete that was undone by the other machine, one deleted alone later may still be counted on the other's page; a credit whose person and work were deleted one on each machine is counted on both pages.
 - A record without a name of its own reads as the entries it links, then its date: "Mèo – Nguyễn Văn Thử", "Ví thử – 18/12/2026".
 - A linked record that is gone now reads "Tên (đã mất)". An amount reads as money, in the form a field accepts: "1500.00 USD", "45000 VND".
 - Known limit: a picture is not shown, only named ("Mèo – 02/06/2026"), with its size among the rows.
@@ -1023,7 +1022,7 @@ No button, and why:
 | The record has an open conflict | Mục này đang có xung đột chờ bạn chọn. Giải quyết xung đột đó trước rồi hãy lấy lại. (with the link "Mở xung đột") |
 | Hidden then, not now: an entry | Khi đó mục này là NSFW, bây giờ thì không. Đánh dấu NSFW cho nó trước rồi hãy lấy lại. |
 | The same, in the trash now | Khi đó mục này là NSFW, bây giờ thì không. Lấy nó ra khỏi thùng rác và đánh dấu NSFW trước rồi hãy lấy lại. |
-| The same, of a record that belongs to an NSFW entry (a credit, a relationship, a collection item, a picture) | Khi đó nó thuộc về một mục NSFW, bây giờ thì không. Đánh dấu NSFW cho mục đó trước rồi hãy lấy lại. |
+| The same, of a record that belongs to an NSFW entry (a credit, a collection item, a picture) | Khi đó nó thuộc về một mục NSFW, bây giờ thì không. Đánh dấu NSFW cho mục đó trước rồi hãy lấy lại. |
 | A tag that was then on an NSFW entry and on no normal one outside the trash, or a group with such a tag and no other in use, whatever holds now | Khi đó tên này chỉ dùng cho mục NSFW nên không lấy lại ở đây được. Muốn dùng lại thì tự đổi tên. |
 | Only the mark, the trash or what does not count differs, and it is not in the trash now | Không có gì để lấy lại. |
 

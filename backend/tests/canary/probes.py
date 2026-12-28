@@ -35,7 +35,6 @@ from apps.people.models import (
     FollowDecision,
     Person,
     Platform,
-    Relationship,
 )
 from apps.portability.exporters import EXPORTERS
 from apps.reader.models import Page
@@ -727,7 +726,7 @@ PROBES = [
         )
         for module in (*EXPORT_MODULES, "nothing")
     ),
-    # People: lists (each filter, every id as a tag), detail, writes, relationships.
+    # People: lists (each filter, every id as a tag), detail, writes.
     *(
         Probe(endpoint=("GET", "/api/people"), path=f"/api/people{query}", returns_data=True)
         for query in (
@@ -735,6 +734,12 @@ PROBES = [
             "?role=acquaintance",
             "?role=me",
             "?role=creator",
+            "?relationship=friend",
+            "?relationship=stranger",
+            "?relationship=family",
+            "?lost_contact=true",
+            "?lost_contact=false",
+            "?relationship=friend&lost_contact=true",
             f"?country={JAPAN_ID}",
             f"?tags={ID}",
         )
@@ -754,13 +759,24 @@ PROBES = [
         returns_data=True,
         mutates=True,
     ),
+    Probe(
+        endpoint=("PATCH", "/api/people/{entry_id}"),
+        path=f"/api/people/{ID}",
+        body=(
+            '{"relationships": ["friend"], "relationship_note": "synthetic", "lost_contact": true}'
+        ),
+        returns_data=True,
+        mutates=True,
+    ),
     # "Chính tôi" exists once and is hidden here: PUBLIC mode answers only the fixed text
     # that an NSFW entry is in the way. Not in the differential by design: without the
     # hidden one the same request works, as dedup's flags differ by design.
     Probe(
         endpoint=("PATCH", "/api/people/{entry_id}"),
         path=f"/api/people/{ID}",
-        body='{"role": "me"}',
+        body=(
+            '{"role": "me", "relationships": [], "relationship_note": "", "lost_contact": false}'
+        ),
         returns_data=False,
         mutates=True,
     ),
@@ -774,45 +790,20 @@ PROBES = [
     Probe(
         endpoint=("POST", "/api/people"),
         path="/api/people",
-        body='{"names": [{"text": "synthetic", "language": "vi"}], "role": "me"}',
-        returns_data=False,  # the same fixed text
-        mutates=True,
-    ),
-    *(
-        Probe(
-            endpoint=("GET", "/api/people/{entry_id}/relationships"),
-            path=f"/api/people/{ID}/relationships{query}",
-            returns_data=True,
-        )
-        for query in ("", "?in_contact=false")
-    ),
-    Probe(
-        endpoint=("POST", "/api/people/{entry_id}/relationships"),
-        path=f"/api/people/{PUBLIC_PERSON}/relationships",
-        body='{"other": "' + ID + '", "kind": "colleague"}',  # every id as the other end
-        returns_data=False,  # a new link to a PUBLIC person, or 404 like a missing id
-        mutates=True,
-    ),
-    Probe(
-        endpoint=("POST", "/api/people/{entry_id}/relationships"),
-        path=f"/api/people/{ID}/relationships",
-        body='{"other": "' + PUBLIC_PERSON + '", "kind": "colleague"}',
+        body=(
+            '{"names": [{"text": "synthetic new friend", "language": "vi"}], '
+            '"role": "acquaintance", "relationships": ["friend", "colleague"], '
+            '"relationship_note": "synthetic", "lost_contact": true}'
+        ),
         returns_data=False,
         mutates=True,
     ),
     Probe(
-        endpoint=("PATCH", "/api/relationships/{relationship_id}"),
-        path=f"/api/relationships/{ID}",
-        body='{"in_contact": true}',
-        returns_data=True,  # both people's names
+        endpoint=("POST", "/api/people"),
+        path="/api/people",
+        body='{"names": [{"text": "synthetic", "language": "vi"}], "role": "me"}',
+        returns_data=False,  # the same fixed text
         mutates=True,
-    ),
-    Probe(
-        endpoint=("DELETE", "/api/relationships/{relationship_id}"),
-        path=f"/api/relationships/{ID}",
-        returns_data=False,  # a bare 204 or 404
-        mutates=True,
-        differential=True,
     ),
     # Credits and "Chuyển thể từ": both ends of every credit, writes on every id, the
     # person, adapted and source filters, the source sent back as PUBLIC mode shows it.
@@ -895,6 +886,12 @@ PROBES = [
         endpoint=("POST", "/api/search/module"),
         path="/api/search/module",
         body='{"text": "synthetic person note", "module": "people"}',
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/search/module"),
+        path="/api/search/module",
+        body='{"text": "synthetic relationship note", "module": "people"}',
         returns_data=True,
     ),
     Probe(
@@ -1603,8 +1600,6 @@ ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {
     "/api/film/{entry_id}/episodes": (Film,),
     "/api/episodes/{episode_id}": (Episode,),
     "/api/people/{entry_id}": (Person,),
-    "/api/people/{entry_id}/relationships": (Person,),  # the other end in the body too
-    "/api/relationships/{relationship_id}": (Relationship,),
     "/api/works/{work_id}/credits": (Fiction, Film),
     "/api/credits/{credit_id}": (Credit,),
     "/api/people/{entry_id}/works": (Person,),
