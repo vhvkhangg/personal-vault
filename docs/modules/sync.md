@@ -29,7 +29,7 @@ A change names one **record**; slice 3 sends the record's full state after the c
 | A credit (`people.credit`) | The link row | new `rev` |
 | A tag group, a tag (`vault.taggroup`, `vault.tag`) | The row | new `rev` |
 | A platform (`people.platform`) | The row | new `rev` |
-| A finance category, a ledger entry, a wallet check (`finance.category`, `finance.ledgerentry`, `finance.walletcheck`) | The row | its own `rev` (`finance.md`) |
+| A finance category, a ledger entry, a wallet check, a budget (`finance.category`, `finance.ledgerentry`, `finance.walletcheck`, `finance.budget`) | The row | its own `rev` (`finance.md`, `budgets-repeats-mail.md`) |
 | A reference row (`vault.country`, `vault.language`, `vault.currency`) | The owner's edits: names, "thường dùng" | new `rev` |
 
 - **Links get their own `rev`** (a change from Phase 4, owner 2026-11-30): a
@@ -451,6 +451,9 @@ deleting machine never saw must not vanish in silence.
 - Known limits (review): undoing a tag's delete does not put the tag back on an entry edited
   after the delete. When the delete itself was in a lost bundle and is then undone, an entry tagged
   on the other machine meanwhile lacks the tag here until its next edit.
+  The same holds for whatever a delete takes with it (a category's budgets, a story's credits, 2026-12-28): the other machine
+  never saw the delete, so it does not send them back, and they are missing here until their next edit there. It takes a lost
+  bundle, a delete in it and that delete undone, all three.
 
 ### Model (in `sync`, not synced)
 | Model | Fields | Notes |

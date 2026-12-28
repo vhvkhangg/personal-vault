@@ -116,6 +116,16 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 - Bảng cuối để so sánh: 12 tuần gần đây, 12 tháng gần đây, hoặc từng tháng trong kỳ. Bấm một dòng để mở báo cáo của tuần hay tháng đó.
 - Chuyển tiền giữa các ví của bạn không tính là Thu hay Chi. Bấm một danh mục hay một ví để xem đúng các giao dịch đó trong kỳ.
 
+### Ngân sách
+
+- Vào **Tài chính → Giao dịch → Ngân sách**. Gõ số tiền cho danh mục muốn giữ mức, ví dụ Ăn uống `3000000`, rồi bấm **Lưu**.
+  Các tháng sau tự dùng lại số đó, không phải gõ lại. Để trống là không đặt ngân sách.
+- Một tháng tiêu khác thường (Tết, đi chơi): mở tháng đó, gõ số mới, chọn **Chỉ tháng này** rồi lưu. Các tháng khác giữ nguyên.
+- Đặt được cho tháng này và 12 tháng tới. Tháng cũ chỉ xem.
+- Cột **Còn lại** cho biết còn bao nhiêu, sắp hết (đã chi từ 80%) hay đã vượt. Danh mục cha tính cả các danh mục con.
+- Lưu một khoản Chi mà ngân sách sắp hết hay đã vượt thì app báo ngay dưới thông báo lưu. Danh mục đã vượt trong tháng hiện ở trang chủ.
+- App chỉ báo, không chặn ghi giao dịch. Tiền còn dư cuối tháng không cộng sang tháng sau.
+
 ### Phim: danh sách tập
 
 - Mở một phim, dòng **Tập** ở cuối trang cho biết từng mùa có bao nhiêu tập, ví dụ "Mùa 1: 12 tập".
