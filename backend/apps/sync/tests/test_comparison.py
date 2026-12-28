@@ -183,6 +183,12 @@ TOGETHER = {
     ("fiction.chapter.volume", "fiction.chapter.kind", "fiction.chapter.number"),
     ("film.episode.marked", "film.episode.note"),
     ("film.episode.season", "film.episode.number"),
+    (
+        "vault.workarc.first_group",
+        "vault.workarc.first",
+        "vault.workarc.last_group",
+        "vault.workarc.last",
+    ),
     ("people.person.birth_year", "people.person.birth_month", "people.person.birth_day"),
     ("people.account.platform_id", "people.account.handle", "people.account.external_id",
      "people.account.url"),

@@ -323,6 +323,7 @@ searched, an exact title first.
      Rating, favourite, progress, chapter and episode counts and coordinates stay out:
      they are filters, not text (slice 6 filters by metadata).
   2. path `("Nhận xét",)`: the review (NFC, trailing spaces trimmed); absent when empty.
+     After it, each when it has text: `("Tóm tắt",)`, `("Ý tưởng để học",)`, and `("Giai đoạn", "Đại hội tông môn (chương 40 → 62)")` per stage (its line when it has no summary).
 - Example: story `Kiếm Lai` (made-up) → chunk 1 body
   `Loại mục: Truyện\nTên khác: Sword Comes\nTag: HE, Tiên hiệp\nĐịnh dạng: Truyện chữ\nQuốc gia: Trung Quốc\nNăm: 2017\nTrạng thái: Đang đọc/xem`;
   chunk 2 path `Nhận xét`, body the review. Ollama gets `Kiếm Lai › Nhận xét\n\n…`.
@@ -369,7 +370,7 @@ searched, an exact title first.
   updating (owner guide). The "Chưa có chỉ mục" hint shows only when no chunk exists.
 
 ### Registry (`apps/assistant/entry_sources.py`, Pattern: Registry)
-- `EntryText(lines: tuple[tuple[str, str], ...], review: str)`; a source is
+- `EntryText(lines: tuple[tuple[str, str], ...], review: str, sections: tuple[tuple[tuple[str, ...], str], ...] = ())`; a source is
   `Callable[[UUID], EntryText | None]` reading only that entry's own module row (every
   row, as vault search sources); `register(kind, source)` and `source_for(kind)`,
   `indexed_kinds()`. Fiction, film and location register in `AppConfig.ready()`

@@ -652,6 +652,7 @@ other apps may import exactly `apps.vault.models.Work` (and its enums), as they 
 | `release_status` | `ReleaseStatus`, "" = not set | Sắp ra, Đang ra, Hoàn thành, Tạm ngưng, Ngừng hẳn |
 | `status` | `ProgressStatus`, "" = not set | The owner's own: Muốn đọc/xem, Đang đọc/xem, Đã đọc/xem, Tạm dừng, Bỏ dở |
 | `review` | text | The owner's review (plain text; markdown rendering with the UI) |
+| `summary`, `ideas` | text | What happens; ideas to learn from. Both, and the stages (`WorkArc`): [work-parts.md](work-parts.md) |
 
 Names, tags, rating, favourite, NSFW and the trash come from `Entry` and
 the vault services, unchanged. `ProgressStatus` labels read "đọc" for a story and "xem"
@@ -663,7 +664,7 @@ rules every work keeps:
 - at least one name, the first is primary (vault names, slice 4);
 - `country` and `original_language` resolve through `selectors.get_reference(mode=…)`
   (an unknown id is "not found");
-- `year` in range; `review` trimmed, NFC; else "Tác phẩm cần có tên; năm (nếu có) từ 1000 đến 2100; trạng thái phải có trong danh sách.";
+- `year` in range; `review`, `summary`, `ideas` trimmed, NFC, line breaks as `\n`; else "Tác phẩm cần có tên; năm (nếu có) từ 1000 đến 2100; trạng thái phải có trong danh sách.";
 - every write through `create_entry` / `save_with_stamp` (sync, search index);
 - `nsfw=True` needs the PIN (`NsfwNeedsPin`);
 - an update takes only the work's and the module's own fields; the mark has its own service (`set_nsfw`).

@@ -65,6 +65,8 @@ def test_admin_form_keeps_story_fields_and_progress_after_status(admin_client: C
         "country",
         "original_language",
         "review",
+        "summary",
+        "ideas",
         "nsfw",
     ]
     story = make_fiction("Truyện thứ tự")
@@ -86,6 +88,9 @@ def test_admin_form_keeps_story_fields_and_progress_after_status(admin_client: C
         "original_language",
         "review",
         "marked_chapters",
+        "summary",
+        "ideas",
+        "arcs",
         "chapters",
         "runs",
         "credits",

@@ -64,6 +64,8 @@ class FictionIn(Schema):
     status: ProgressStatus | None = None
     progress: ProgressIn | None = None
     review: str = ""
+    summary: str = ""
+    ideas: str = ""
 
 
 class FictionPatch(Schema):
@@ -81,6 +83,8 @@ class FictionPatch(Schema):
     status: ProgressStatus | None = None
     progress: ProgressIn | None = None
     review: str | None = None
+    summary: str | None = None
+    ideas: str | None = None
 
 
 class FictionOut(EntryOut):
@@ -95,6 +99,8 @@ class FictionOut(EntryOut):
     progress: ProgressOut | None
     progress_text: str
     review: str
+    summary: str
+    ideas: str
 
     @staticmethod
     def resolve_volume_chapters(story: Fiction) -> list[int]:

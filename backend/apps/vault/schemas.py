@@ -1,9 +1,20 @@
+import math
 from datetime import datetime
+from decimal import Decimal
+from typing import Annotated
 from uuid import UUID
 
 from ninja import Schema
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import (
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StrictInt,
+    WithJsonSchema,
+    model_validator,
+)
 
+from apps.vault import selectors
 from apps.vault.models import (
     NAME_MAX_LENGTH,
     RATING_MAX,
@@ -11,8 +22,10 @@ from apps.vault.models import (
     Entry,
     NameLanguage,
     RunStatus,
+    WorkArc,
 )
 from apps.vault.selectors import MODULE_SEARCH_MAX, PRIMARY_NAME
+from shared.work_place import RangeEnd, clean_place_number
 
 MAX_TAG_FILTER = 20  # one query join per tag; more is never a real filter
 MODULE_PAGE_DEFAULT = 20  # owner: fits a 4- or 5-column grid; final size with the UI
@@ -187,3 +200,85 @@ class RunOut(Schema):
     started_on: str
     ended_on: str
     note: str
+
+
+def _parse_json_number(value: object) -> Decimal:
+    if type(value) is int:
+        return Decimal(value)
+    if type(value) is float:
+        if not math.isfinite(value):
+            raise ValueError("number must be finite")
+        return Decimal(str(value))
+    raise ValueError("expected a JSON number")
+
+
+def _json_number(value: Decimal) -> int | float:
+    normalized = clean_place_number(value)
+    return int(normalized) if normalized == normalized.to_integral_value() else float(normalized)
+
+
+type JsonNumber = Annotated[
+    Decimal,
+    BeforeValidator(_parse_json_number),
+    WithJsonSchema({"type": "number"}),
+]
+
+
+class ArcEndIn(Schema):
+    model_config = ConfigDict(extra="forbid")
+
+    group: StrictInt | None = None
+    number: JsonNumber | None = None
+
+
+class ArcEndOut(Schema):
+    group: int | None
+    number: int | float | None
+
+
+class ArcIn(Schema):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    first: ArcEndIn | None = None
+    last: ArcEndIn | None = None
+    summary: str = ""
+
+
+class ArcPatch(Schema):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = None
+    first: ArcEndIn | None = None
+    last: ArcEndIn | None = None
+    summary: str | None = None
+
+
+def _arc_end_out(end: RangeEnd) -> dict[str, object]:
+    return {
+        "group": end.group,
+        "number": None if end.number is None else _json_number(end.number),
+    }
+
+
+class ArcOut(Schema):
+    id: UUID
+    name: str
+    first: ArcEndOut | None
+    last: ArcEndOut | None
+    range_text: str
+    summary: str
+
+    @staticmethod
+    def resolve_first(arc: WorkArc) -> dict[str, object] | None:
+        work_range = arc.work_range
+        return None if work_range is None else _arc_end_out(work_range.first)
+
+    @staticmethod
+    def resolve_last(arc: WorkArc) -> dict[str, object] | None:
+        work_range = arc.work_range
+        return None if work_range is None else _arc_end_out(work_range.last)
+
+    @staticmethod
+    def resolve_range_text(arc: WorkArc) -> str:
+        return selectors.arc_range_text(arc)

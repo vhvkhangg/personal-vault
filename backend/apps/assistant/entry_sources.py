@@ -9,6 +9,7 @@ from uuid import UUID
 class EntryText:
     lines: tuple[tuple[str, str], ...]
     review: str
+    sections: tuple[tuple[tuple[str, ...], str], ...] = ()
 
 
 type Source = Callable[[UUID], EntryText | None]

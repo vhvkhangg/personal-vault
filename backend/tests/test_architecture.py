@@ -80,6 +80,7 @@ ALLOWED_NAMES = {
         "marked_part_line",
         "part_changes_from_form",
     },
+    "apps.vault.admin_arcs": {"ArcsAdminMixin"},
     "apps.vault.admin_runs": {"RunFormMixin", "RunsAdminMixin"},
     "apps.vault.admin_filters": {
         "RecordTypeFilter"
@@ -403,6 +404,11 @@ PURE_SELECTOR_HELPERS = {
     ("fiction/selectors.py", "next_place"),
     ("people/selectors/people.py", "relationship_kinds"),
     ("people/selectors/people.py", "relationship_text"),
+    ("vault/selectors/arcs.py", "arc_line"),
+    ("vault/selectors/arcs.py", "arc_range_text"),
+    ("vault/selectors/arcs.py", "arc_style_of"),
+    ("vault/selectors/arcs.py", "work_model_of"),
+    ("vault/selectors/arcs.py", "work_sections"),
     ("vault/selectors/entries.py", "kind_label"),
     ("vault/selectors/outbox.py", "record_label"),
     ("vault/selectors/works.py", "in_run_order"),
@@ -1106,6 +1112,7 @@ NO_EDIT_CHECK = {
     "vault.currency": _SHIPPED,
     "vault.language": _SHIPPED,
     "vault.tag": _BY_DATABASE,
+    "vault.workarc": ("its range columns are one choice; clashes are checked by the database"),
 }
 
 

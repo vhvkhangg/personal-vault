@@ -66,6 +66,7 @@ from apps.vault.models import (
 from apps.vault.selectors import ReferenceList
 from shared.plain_json import encode
 from shared.privacy import PrivacyMode
+from shared.work_place import RangeEnd
 
 pytestmark = pytest.mark.django_db
 PRIVATE, PUBLIC = PrivacyMode.PRIVATE, PrivacyMode.PUBLIC
@@ -496,11 +497,37 @@ def _every_kind_examples(
 
         return "film.episode", ep.pk, mutate
 
+    def _arc() -> tuple[str, UUID, Callable[[], None]]:
+        story = make_fiction("Truyện có giai đoạn")
+        arc = vault.add_arc(
+            story.pk,
+            mode=PRIVATE,
+            name="Giai đoạn cũ",
+            first=RangeEnd(None, Decimal("1")),
+            last=RangeEnd(None, Decimal("10")),
+            summary="Tóm tắt cũ",
+        )
+
+        def mutate() -> None:
+            vault.update_arc(
+                arc.pk,
+                mode=PRIVATE,
+                changes={
+                    "name": "Giai đoạn mới",
+                    "first": RangeEnd(2, Decimal("3")),
+                    "last": RangeEnd(2, Decimal("8")),
+                    "summary": "Tóm tắt mới",
+                },
+            )
+
+        return "vault.workarc", arc.pk, mutate
+
     return {
         "fiction.fiction": _fiction,
         "fiction.chapter": _chapter,
         "film.film": _film,
         "film.episode": _episode,
+        "vault.workarc": _arc,
         "people.person": _person,
         "people.account": _account,
         "finance.wallet": _wallet,

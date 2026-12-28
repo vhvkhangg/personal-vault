@@ -28,6 +28,7 @@ from apps.fiction.models import (
 )
 from apps.people import selectors as selectors_people
 from apps.vault import services as vault
+from apps.vault.admin_arcs import ArcsAdminMixin
 from apps.vault.admin_kit import EntryAdminMixin, NamedEntryForm
 from apps.vault.admin_parts import marked_part_line
 from apps.vault.admin_runs import RunFormMixin, RunsAdminMixin
@@ -53,6 +54,7 @@ FORM_FIELDS = [
     "progress",
     *WORK_FIELD_ORDER[_AFTER_STATUS:],
 ]
+_AFTER_REVIEW = FORM_FIELDS.index("review") + 1
 CREDITS_ATTR = "pv_credits"  # set by `get_object`, read by `credits`
 MARKED_CHAPTERS_ATTR = "pv_marked_chapters"
 CHAPTER_COUNTS_ATTR = "pv_chapter_counts"
@@ -220,7 +222,7 @@ def _chapters_summary(story: Fiction, row_count: int, noted_count: int) -> str:
 
 
 @admin.register(Fiction)
-class FictionAdmin(RunsAdminMixin, EntryAdminMixin, AdminBase):
+class FictionAdmin(ArcsAdminMixin, RunsAdminMixin, EntryAdminMixin, AdminBase):
     form = FictionForm
     change_form_template = "fiction/change_form.html"
     list_display = ["primary_name", "format", "status_label", "year"]
@@ -293,7 +295,16 @@ class FictionAdmin(RunsAdminMixin, EntryAdminMixin, AdminBase):
     def get_fields(self, request: HttpRequest, obj: Fiction | None = None) -> tuple[str, ...]:
         if obj is None:
             return ("name", *FORM_FIELDS)
-        return (*FORM_FIELDS, "marked_chapters", "chapters", "runs", "credits", "adaptations")
+        return (
+            *FORM_FIELDS[:_AFTER_REVIEW],
+            "marked_chapters",
+            *FORM_FIELDS[_AFTER_REVIEW:],
+            "arcs",
+            "chapters",
+            "runs",
+            "credits",
+            "adaptations",
+        )
 
     def save_model(self, request: HttpRequest, obj: Fiction, form: Any, change: bool) -> None:
         data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()

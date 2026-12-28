@@ -180,6 +180,7 @@ def test_app_label_matches_the_spec(app: str, label: str) -> None:
         ("vault.TagGroup", "nhóm tag"),
         ("vault.Tag", "tag"),
         ("vault.EntryTag", "tag của mục"),
+        ("vault.WorkArc", "giai đoạn"),
         ("vault.WorkRun", "lần đọc"),
         ("vault.Country", "quốc gia"),
         ("vault.Language", "ngôn ngữ"),
@@ -236,6 +237,13 @@ vault.Tag|group|nhóm
 vault.Tag|name|tên
 vault.EntryTag|entry|mục
 vault.EntryTag|tag|tag
+vault.WorkArc|entry|tác phẩm
+vault.WorkArc|name|tên giai đoạn|Một sự kiện hoặc một chặng, ví dụ: Đại hội tông môn.
+vault.WorkArc|first_group|từ quyển / mùa
+vault.WorkArc|first|từ số
+vault.WorkArc|last_group|đến quyển / mùa
+vault.WorkArc|last|đến số
+vault.WorkArc|summary|tóm tắt
 vault.WorkRun|entry|mục
 vault.WorkRun|status|kết quả
 vault.WorkRun|started_on|bắt đầu|Ví dụ: 12/05/2019, 05/2019 hoặc 2019. Để trống nếu không nhớ.
@@ -358,6 +366,9 @@ fiction.Fiction film.Film|year|năm|Năm ra mắt, ví dụ: 2019.
 fiction.Fiction film.Film|release_status|trạng thái phát hành
 fiction.Fiction film.Film|status|trạng thái
 fiction.Fiction film.Film|review|nhận xét
+fiction.Fiction film.Film|summary|tóm tắt|Cả câu chuyện, kể cả kết.
+fiction.Fiction film.Film|ideas|ý tưởng để học|\
+Ví dụ: cách dựng thế giới, nhân vật, xung đột, bất ngờ.
 vault.Country|name_vi|tên tiếng Việt|Ví dụ: Việt Nam.
 vault.Country|name_en|tên tiếng Anh|Ví dụ: Vietnam.
 vault.Language|name_vi|tên tiếng Việt|Ví dụ: Tiếng Việt.

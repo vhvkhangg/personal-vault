@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 from contextlib import suppress
-from typing import Any
+from typing import Any, ClassVar
 
 from django.db import models
 
@@ -56,6 +56,9 @@ class FilmStyle(models.TextChoices):
 
 
 class Film(Entry, Work):
+    group_word: ClassVar[str] = "mùa"
+    part_word: ClassVar[str] = "tập"
+
     format = models.CharField(verbose_name="định dạng", max_length=10, choices=FilmFormat.choices)
     style = models.CharField(verbose_name="hình thức", max_length=15, choices=FilmStyle.choices)
     # Chuyển thể từ: the story this film was made from, a link to another entry shown

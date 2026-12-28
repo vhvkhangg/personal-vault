@@ -1391,6 +1391,7 @@ bundles (slice 8's resend, `GiveUp`, `AppliedChange`).
   the other machine applies it and later the repeat, and sends the same range back
   twice; an edit here between the two makes one conflict, nothing is lost (as the late
   file in slice 8, step 6).
+- Known limit (rare, inferred by Codex; nothing is lost): a chapter, episode or stage deleted there and kept here once, whose work is later purged there while the same piece is edited here: keeping the work asks about that piece once more.
 - Known limit (review): "Giữ bản máy này" that deletes a record leaves the items held
   for a missing link to it open; the owner keeps each one.
 

@@ -5,6 +5,19 @@ selectors`), never from a submodule. Every function takes the privacy mode keywo
 (docs/privacy.md → Where filtering happens).
 """
 
+from apps.vault.selectors.arcs import (
+    ARC_ENTRY_NAME,
+    ArcNotFound,
+    arc_line,
+    arc_range_text,
+    arc_style_of,
+    get_arc,
+    list_arc_rows,
+    list_arcs,
+    list_works,
+    work_model_of,
+    work_sections,
+)
 from apps.vault.selectors.entries import (
     get_entry_or_trashed,
     get_trashed_entry,
@@ -99,6 +112,7 @@ from apps.vault.selectors.works import (
 )
 
 __all__ = [
+    "ARC_ENTRY_NAME",
     "ENTRY_ENTITY",
     "GLOBAL_SEARCH_MAX",
     "MAX_SIMILAR",
@@ -111,6 +125,7 @@ __all__ = [
     "RUN_ENTRY_NAME",
     "TAG_ENTITY",
     "TAG_GROUP_ENTITY",
+    "ArcNotFound",
     "Dependent",
     "Duplicates",
     "EntryNotFound",
@@ -128,6 +143,9 @@ __all__ = [
     "TagNotFound",
     "TagView",
     "VaultError",
+    "arc_line",
+    "arc_range_text",
+    "arc_style_of",
     "dedup_primary_names",
     "deleted_dependents",
     "dependents",
@@ -136,6 +154,7 @@ __all__ = [
     "find_live_entries",
     "find_reference",
     "find_tags",
+    "get_arc",
     "get_entry",
     "get_entry_or_trashed",
     "get_name",
@@ -149,6 +168,8 @@ __all__ = [
     "in_run_order",
     "in_trash",
     "kind_label",
+    "list_arc_rows",
+    "list_arcs",
     "list_changes",
     "list_entries",
     "list_entry_tags",
@@ -158,6 +179,7 @@ __all__ = [
     "list_runs",
     "list_tag_groups",
     "list_trash",
+    "list_works",
     "other_names_by_entry",
     "picker_entries",
     "record_label",
@@ -175,4 +197,6 @@ __all__ = [
     "visible_entry_ids",
     "visible_links",
     "work_lines",
+    "work_model_of",
+    "work_sections",
 ]

@@ -12,6 +12,7 @@ key to `vault_entry`. Everything cross-cutting attaches to `Entry`, so it is wri
 once: the NSFW mark, tags, names and dedup, rating, favourite, trash, search, collections,
 sync and Reader links. Records that only exist inside one entry (a follow-decision
 history row, a reading run, a person's relationship with the owner) are plain models with a `ForeignKey` to their owner.
+A chapter, an episode and a stage are too, but sync as records of their own ([work-parts.md](modules/work-parts.md)).
 No `GenericForeignKey`.
 
 Rows that join two entries are **link rows** (a credit joins a work and a person, a
@@ -31,6 +32,7 @@ erDiagram
   ENTRY ||--o| ACCOUNT : "is a"
   FICTION ||--o{ CHAPTER : "chapters"
   FILM ||--o{ EPISODE : "episodes"
+  ENTRY ||--o{ WORK_ARC : "stages (story, film)"
   ENTRY ||--o{ WORK_RUN : "read (story)"
   FILM }o--o| ENTRY : "adapted from (a story)"
   ACCOUNT }o--o| PERSON : "belongs to"

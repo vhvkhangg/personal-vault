@@ -38,7 +38,7 @@ from apps.people.models import (
 )
 from apps.portability.exporters import EXPORTERS
 from apps.reader.models import Page
-from apps.vault.models import Entry, EntryName, Tag, WorkRun
+from apps.vault.models import Entry, EntryName, Tag, WorkArc, WorkRun
 from tests.canary.factory import (
     CANARY,
     NORMAL_MARKER,
@@ -526,6 +526,39 @@ PROBES = [
         differential=True,
     ),
     Probe(
+        endpoint=("GET", "/api/entries/{entry_id}/arcs"),
+        path=f"/api/entries/{ID}/arcs",
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/entries/{entry_id}/arcs"),
+        path=f"/api/entries/{ID}/arcs",
+        body='{"name": "synthetic new arc"}',
+        returns_data=False,  # new stage; its new id differs on every call
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("PATCH", "/api/arcs/{arc_id}"),
+        path=f"/api/arcs/{ID}",
+        body='{"summary": "synthetic"}',
+        returns_data=True,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("PATCH", "/api/arcs/{arc_id}"),
+        path=f"/api/arcs/{ID}",
+        body="{}",
+        returns_data=True,  # changes nothing and answers the stage with its stored text
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("DELETE", "/api/arcs/{arc_id}"),
+        path=f"/api/arcs/{ID}",
+        returns_data=False,
+        mutates=True,
+        differential=True,
+    ),
+    Probe(
         endpoint=("PUT", "/api/entries/{entry_id}/tags/{tag_id}"),
         path=f"/api/entries/{ID}/tags/{SHARED_TAG_ID}",
         returns_data=False,  # 204 or 404
@@ -659,6 +692,10 @@ PROBES = [
             '{"text": "synthetic chapter title", "module": "fiction"}',
             '{"text": "synthetic chapter note", "module": "fiction"}',
             '{"text": "synthetic chapter summary", "module": "fiction"}',
+            '{"text": "synthetic story summary", "module": "fiction"}',
+            '{"text": "synthetic story ideas", "module": "fiction"}',
+            '{"text": "synthetic story arc", "module": "fiction"}',
+            '{"text": "synthetic story arc summary", "module": "fiction"}',
         )
     ),
     # Film: lists (with every id as a tag filter, and each filter), detail, writes, and
@@ -750,6 +787,10 @@ PROBES = [
             '{"text": "synthetic episode", "module": "film"}',
             '{"text": "synthetic episode note", "module": "film"}',
             '{"text": "synthetic episode summary", "module": "film"}',
+            '{"text": "synthetic film summary", "module": "film"}',
+            '{"text": "synthetic film ideas", "module": "film"}',
+            '{"text": "synthetic film arc", "module": "film"}',
+            '{"text": "synthetic film arc summary", "module": "film"}',
         )
     ),
     # Export: the module list, and every module's file. The normal file is PUBLIC only, with
@@ -1640,6 +1681,8 @@ ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {
     "/api/names/{name_id}/primary": (EntryName,),
     "/api/entries/{entry_id}/runs": (Fiction,),
     "/api/runs/{run_id}": (WorkRun,),
+    "/api/entries/{entry_id}/arcs": (Fiction, Film),
+    "/api/arcs/{arc_id}": (WorkArc,),
     "/api/fiction/{entry_id}": (Fiction,),
     "/api/fiction/{entry_id}/next-chapter": (Fiction,),
     "/api/fiction/{entry_id}/chapters": (Fiction,),

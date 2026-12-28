@@ -49,10 +49,78 @@ def test_work_data_has_no_progress() -> None:
 
 @pytest.mark.django_db
 def test_texts_are_stored_nfc_and_trimmed() -> None:
-    decomposed = unicodedata.normalize("NFD", "  Hay lắm  ")
-    story = make_fiction(work=WorkData(review=decomposed))
+    decomposed = unicodedata.normalize("NFD", "  Hay lắm\r\nDòng hai  ")
+    story = make_fiction(work=WorkData(review=decomposed, summary=decomposed, ideas=decomposed))
     story.refresh_from_db()
-    assert story.review == unicodedata.normalize("NFC", "Hay lắm")
+    expected = unicodedata.normalize("NFC", "Hay lắm\nDòng hai")
+    assert (story.review, story.summary, story.ideas) == (expected, expected, expected)
+
+
+@pytest.mark.parametrize("kind", ["story", "film"])
+@pytest.mark.django_db
+def test_summary_and_ideas_create_change_refuse_null_and_ignore_crlf_noop(kind: str) -> None:
+    work = WorkData(
+        review="Nhận xét dòng 1\r\nNhận xét dòng 2",
+        summary=unicodedata.normalize("NFD", "  Tóm tắt dòng 1\r\nTóm tắt dòng 2  "),
+        ideas=unicodedata.normalize("NFD", "  Ý tưởng dòng 1\r\nÝ tưởng dòng 2  "),
+    )
+    entry: Entry
+    update_entry: Callable[..., Entry]
+    if kind == "story":
+        entry = make_fiction("Truyện tóm tắt", work=work)
+        update_entry = update_fiction
+    else:
+        entry = make_film("Phim tóm tắt", work=work)
+        update_entry = update_film
+
+    entry.refresh_from_db()
+    assert entry.review == "Nhận xét dòng 1\nNhận xét dòng 2"
+    assert entry.summary == "Tóm tắt dòng 1\nTóm tắt dòng 2"
+    assert entry.ideas == "Ý tưởng dòng 1\nÝ tưởng dòng 2"
+
+    # Resending identical two-line texts with CRLF writes nothing (no stamp, no outbox row).
+    rev = entry.rev
+    outbox = SyncChange.objects.filter(entity_id=entry.pk)
+    count = outbox.count()
+    update_entry(
+        entry.pk,
+        mode=PRIVATE,
+        now=T0 + timedelta(minutes=5),
+        changes={
+            "review": "Nhận xét dòng 1\r\nNhận xét dòng 2",
+            "summary": "Tóm tắt dòng 1\r\nTóm tắt dòng 2",
+            "ideas": "Ý tưởng dòng 1\r\nÝ tưởng dòng 2",
+        },
+    )
+    entry.refresh_from_db()
+    assert (entry.rev, outbox.count()) == (rev, count)
+
+    # Changing summary and ideas produces one stamp per change.
+    for field, value in (("summary", "Tóm tắt mới"), ("ideas", "Ý tưởng mới")):
+        before_rev, before_count = entry.rev, outbox.count()
+        update_entry(entry.pk, mode=PRIVATE, now=T0 + timedelta(minutes=10), changes={field: value})
+        entry.refresh_from_db()
+        assert getattr(entry, field) == value
+        assert entry.rev != before_rev
+        assert outbox.count() == before_count + 1
+
+    # Null is refused on create and update for summary, ideas and review.
+    for field in ("review", "summary", "ideas"):
+        with pytest.raises(InvalidWorkValue):
+            update_entry(entry.pk, mode=PRIVATE, now=T0, changes={field: None})
+    for bad_work in (
+        WorkData(summary=None),  # type: ignore[arg-type]
+        WorkData(ideas=None),  # type: ignore[arg-type]
+    ):
+        with pytest.raises(InvalidWorkValue):
+            create_work(
+                Fiction,
+                mode=PRIVATE,
+                now=T0,
+                names=[NewName("Truyện lỗi", NameLanguage.VI)],
+                work=bad_work,
+                format=FictionFormat.TEXT,
+            )
 
 
 @pytest.mark.parametrize("key", ["status", "release_status"])

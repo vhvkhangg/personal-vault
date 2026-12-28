@@ -42,6 +42,7 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
     tables = connection.introspection.table_names()
     assert {
         "vault_entry",
+        "vault_workarc",
         "users_user",
         "fiction_fiction",
         "people_personrelationship",
@@ -1063,9 +1064,10 @@ def test_removing_film_progress_watched_and_runs_keeps_story_and_episodes() -> N
 
         migrated_apps = MigrationExecutor(connection).loader.project_state(after_film).apps
         migrated_story_model = migrated_apps.get_model("fiction", "Fiction")
+        migrated_film_model = migrated_apps.get_model("film", "Film")
         migrated_ep_model = migrated_apps.get_model("film", "Episode")
 
-        migrated_film = Film.objects.get(pk=movie.pk)
+        migrated_film = migrated_film_model.objects.get(pk=movie.pk)
         assert (migrated_film.format, migrated_film.style, migrated_film.review) == (
             "series",
             "animation",
@@ -1254,3 +1256,107 @@ def test_film_episode_part_migration_keeps_episodes_with_distinct_revs() -> None
         call_command("migrate", verbosity=0)
     assert Film.objects.filter(pk=movie.pk).exists()
     assert Episode.objects.filter(film_id=movie.pk).count() == 2
+
+
+@pytest.mark.django_db(transaction=True)
+def test_work_summary_ideas_and_workarc_migrations_keep_existing_works_with_empty_new_texts() -> (
+    None
+):
+    from decimal import Decimal
+
+    from apps.fiction.models import Fiction
+    from apps.film.models import Film
+    from apps.vault.models import WorkArc
+
+    prev_vault = ("vault", "0024_story_runs_only")
+    prev_fiction = ("fiction", "0004_chapters_and_progress")
+    prev_film = ("film", "0006_episode_part")
+    call_command("migrate", *prev_fiction, verbosity=0)
+    call_command("migrate", *prev_film, verbosity=0)
+    call_command("migrate", *prev_vault, verbosity=0)
+    executor = MigrationExecutor(connection)
+    targets = [
+        node
+        for node in executor.loader.graph.leaf_nodes()
+        if node[0] not in {"vault", "fiction", "film"}
+    ] + [prev_vault, prev_fiction, prev_film]
+    old_apps = executor.loader.project_state(targets).apps
+    old_fiction = old_apps.get_model("fiction", "Fiction")
+    old_film = old_apps.get_model("film", "Film")
+
+    story = old_fiction.objects.create(
+        kind="fiction.fiction",
+        format="text",
+        chapter_count=120,
+        volume_chapters="40, 80",
+        progress_volume=1,
+        progress_kind="chapter",
+        progress_number=Decimal("15.5"),
+        review="Nhận xét truyện giữ nguyên",
+    )
+    movie = old_film.objects.create(
+        kind="film.film",
+        format="series",
+        style="animation",
+        review="Nhận xét phim giữ nguyên",
+    )
+
+    try:
+        call_command("migrate", verbosity=0)
+        assert "vault_workarc" in set(connection.introspection.table_names())
+        assert {"summary", "ideas"} <= _columns("fiction_fiction")
+        assert {"summary", "ideas"} <= _columns("film_film")
+
+        migrated_story = Fiction.objects.get(pk=story.pk)
+        assert (
+            migrated_story.chapter_count,
+            migrated_story.volume_chapters,
+            migrated_story.progress_volume,
+            migrated_story.progress_kind,
+            migrated_story.progress_number,
+            migrated_story.review,
+            migrated_story.summary,
+            migrated_story.ideas,
+        ) == (
+            120,
+            "40, 80",
+            1,
+            "chapter",
+            Decimal("15.50"),
+            "Nhận xét truyện giữ nguyên",
+            "",
+            "",
+        )
+        migrated_film = Film.objects.get(pk=movie.pk)
+        assert (
+            migrated_film.format,
+            migrated_film.style,
+            migrated_film.review,
+            migrated_film.summary,
+            migrated_film.ideas,
+        ) == ("series", "animation", "Nhận xét phim giữ nguyên", "", "")
+        arc = WorkArc.objects.create(
+            entry=migrated_story,
+            name="Đại hội tông môn",
+            normalized="đại hội tông môn",
+            first_group=0,
+            first=Decimal("40"),
+            last_group=0,
+            last=Decimal("62"),
+            summary="Tóm tắt",
+        )
+        assert WorkArc.objects.filter(pk=arc.pk).exists()
+
+        # Reversing drops vault_workarc and the new columns while keeping both works intact.
+        call_command("migrate", *prev_fiction, verbosity=0)
+        call_command("migrate", *prev_film, verbosity=0)
+        call_command("migrate", *prev_vault, verbosity=0)
+        assert "vault_workarc" not in set(connection.introspection.table_names())
+        assert {"summary", "ideas"}.isdisjoint(_columns("fiction_fiction"))
+        assert {"summary", "ideas"}.isdisjoint(_columns("film_film"))
+        assert old_fiction.objects.get(pk=story.pk).review == "Nhận xét truyện giữ nguyên"
+        assert old_film.objects.get(pk=movie.pk).review == "Nhận xét phim giữ nguyên"
+    finally:
+        call_command("migrate", verbosity=0)
+    assert Fiction.objects.get(pk=story.pk).review == "Nhận xét truyện giữ nguyên"
+    assert Film.objects.get(pk=movie.pk).review == "Nhận xét phim giữ nguyên"

@@ -52,6 +52,8 @@ FILM_FIELDS = {
     "release_status",
     "status",
     "review",
+    "summary",
+    "ideas",
 }
 EPISODE_FIELDS = {"id", "season", "number", "title", "marked", "note", "summary"}
 
@@ -80,10 +82,23 @@ def test_create_read_list_and_change(client_public: Client) -> None:
     assert [item["id"] for item in listed] == [film_id]
     assert set(listed[0]) == FILM_FIELDS
     assert client_public.get("/api/film?style=live_action").json()["count"] == 0
-    changed = send(client_public, "patch", f"/api/film/{film_id}", {"review": "Kết hơi vội"})
+    changed = send(
+        client_public,
+        "patch",
+        f"/api/film/{film_id}",
+        {"review": "Kết hơi vội", "summary": "Tóm tắt cả phim.", "ideas": "Cú ngoặt cuối phim."},
+    )
     assert changed.status_code == 200
     assert set(changed.json()) == FILM_FIELDS
-    assert changed.json()["review"] == "Kết hơi vội"
+    assert (changed.json()["review"], changed.json()["summary"], changed.json()["ideas"]) == (
+        "Kết hơi vội",
+        "Tóm tắt cả phim.",
+        "Cú ngoặt cuối phim.",
+    )
+    assert (
+        send(client_public, "patch", f"/api/film/{film_id}", {"summary": None}).status_code == 400
+    )
+    assert send(client_public, "patch", f"/api/film/{film_id}", {"ideas": None}).status_code == 400
 
 
 @pytest.mark.django_db

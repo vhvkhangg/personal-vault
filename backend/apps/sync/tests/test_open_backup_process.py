@@ -26,7 +26,7 @@ from apps.sync.tests.damage import MACHINE_TABLE, execute, overwrite_pages
 from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import NOW, PRIVATE, SECRET, change_backup, populate
 from apps.sync.tests.test_open_backup import MODULE, STAMP
-from apps.vault.models import Currency, Entry, TagGroup
+from apps.vault.models import Currency, Entry, TagGroup, WorkArc
 from shared.ids import SEED_REV
 from shared.plain_json import encode
 
@@ -103,8 +103,10 @@ def test_an_older_backup_is_brought_up_to_date_first(backup: Path) -> None:
 
 
 def test_a_record_that_a_migration_adds_was_not_in_the_backup(backup: Path) -> None:
-    """`vault` 0019 makes the group "Chủ đề" under a fixed id, and `finance` 0002 the starting
-    categories in a table that is itself new. A seeded row that was there stays."""
+    """`vault` 0019 makes the group "Chủ đề" under a fixed id, `vault` 0025 adds the table of
+    stages (`vault.workarc`) so rewinding to `vault` 0018 drops the sample's stages too, and
+    `finance` 0002 adds the starting categories in a table that is itself new. A seeded row that
+    was there stays."""
 
     def before_the_group(copy: Path) -> None:
         with adapters.restore_connection(copy):
@@ -116,13 +118,18 @@ def test_a_record_that_a_migration_adds_was_not_in_the_backup(backup: Path) -> N
     change_backup(backup, before_the_group)
     here = _here()
     group = TagGroup.objects.get(name="Chủ đề")
+    stages = list(WorkArc.objects.values_list("pk", flat=True))
+    assert stages
     dong = "vault.currency", Currency.objects.get(code="VND").pk
     assert here[dong]["row"]["rev"] == str(SEED_REV)  # never edited
 
     opened = _open()
 
     lost = here.keys() - opened.keys()
-    assert {key for key in lost if key[0].startswith("vault.")} == {("vault.taggroup", group.pk)}
+    expected_lost_vault = {("vault.taggroup", group.pk)} | {
+        ("vault.workarc", stage_id) for stage_id in stages
+    }
+    assert {key for key in lost if key[0].startswith("vault.")} == expected_lost_vault
     assert opened[dong] == here[dong]
     assert not any(entity == "finance.category" for entity, _ in opened)
 

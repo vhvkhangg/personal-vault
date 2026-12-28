@@ -14,7 +14,7 @@ machines hold everything.
   holds only entries of its own kind, normal or NSFW, and an entry that changes its mark leaves those of the other kind (owner, 2026-12-23).
   Clearing it always works, for any kind.
 - **The mark is set, cleared or given at creation only with the PIN**; the service refuses otherwise.
-- What belongs to an entry (names, pictures, chapters, episodes, decisions, history) is hidden with it. A row that
+- What belongs to an entry (names, pictures, chapters, episodes, stages, decisions, history) is hidden with it. A row that
   links two entries (a credit, a collection item, a source story) shows only if both ends do.
 - **The AI reads no NSFW entry**: it has no chunk, and marking one drops its chunks and hides kept answers that cite it.
   Known limit: a question and the words of its limits ("Phải có từ", "Không được có từ") are what the owner typed, so a question

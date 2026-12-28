@@ -41,6 +41,7 @@ from apps.vault.models import (
     SyncChange,
     SyncOperation,
     Tag,
+    WorkArc,
     WorkRun,
 )
 
@@ -68,6 +69,17 @@ def names_of(entry_id: UUID) -> list[str]:
 def run_notes_of(entry_id: UUID) -> list[str]:
     notes = WorkRun.objects.filter(entry_id=entry_id).exclude(note="").order_by("id")
     return list(notes.values_list("note", flat=True))
+
+
+def arc_texts_of(entry_id: UUID) -> list[str]:
+    texts: list[str] = []
+    for name, summary in (
+        WorkArc.objects.filter(entry_id=entry_id).order_by("id").values_list("name", "summary")
+    ):
+        for text in (name, summary):
+            if text:
+                texts.append(text)
+    return texts
 
 
 def tag_names_of(entry_id: UUID) -> list[str]:

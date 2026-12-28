@@ -18,6 +18,7 @@ from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect
 
 from apps.vault import services
+from apps.vault.admin_arcs import WorkArcAdmin
 from apps.vault.admin_filters import RecordTypeFilter
 from apps.vault.admin_kit import FormModeMixin, StaleDeleteMixin, StaleFormMixin
 from apps.vault.admin_runs import WorkRunAdmin
@@ -29,6 +30,7 @@ from apps.vault.models import (
     SyncChange,
     Tag,
     TagGroup,
+    WorkArc,
     WorkRun,
 )
 from apps.vault.selectors import (
@@ -331,4 +333,5 @@ class SyncChangeAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
         return False
 
 
+admin.site.register(WorkArc, WorkArcAdmin)
 admin.site.register(WorkRun, WorkRunAdmin)

@@ -22,6 +22,7 @@ def index_entry(entry_id: UUID) -> None:
     tags = internal.tag_names_of(entry_id)
     texts = list(tags)
     texts.extend(internal.run_notes_of(entry_id))
+    texts.extend(internal.arc_texts_of(entry_id))
     texts.extend(
         text for source in search_sources.sources_for(entry.kind) for text in source(entry)
     )

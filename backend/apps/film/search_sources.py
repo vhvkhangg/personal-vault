@@ -16,9 +16,11 @@ if TYPE_CHECKING:
 
 def film_text(entry: Entry) -> Iterable[str]:
     texts: list[str] = []
-    review = Film.objects.filter(pk=entry.pk).values_list("review", flat=True).first()
-    if review:
-        texts.append(review)
+    row = Film.objects.filter(pk=entry.pk).values_list("review", "summary", "ideas").first()
+    if row is not None:
+        for text in row:
+            if text:
+                texts.append(text)
     for title, note, summary in Episode.objects.filter(film_id=entry.pk).values_list(
         "title", "note", "summary"
     ):

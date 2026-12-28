@@ -29,6 +29,7 @@ def fiction_chunks(entry_id: UUID) -> EntryText | None:
     if story is None:
         return None
     runs = vault.list_runs(entry_id, mode=PrivacyMode.PUBLIC)
+    arcs = vault.list_arcs(entry_id, mode=PrivacyMode.PUBLIC)
     return EntryText(
         (
             ("Định dạng", story.get_format_display()),
@@ -37,4 +38,5 @@ def fiction_chunks(entry_id: UUID) -> EntryText | None:
             *_marked_chapter_lines(entry_id),
         ),
         story.review,
+        tuple(vault.work_sections(story, arcs)),
     )

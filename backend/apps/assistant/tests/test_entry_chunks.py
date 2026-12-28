@@ -42,6 +42,7 @@ from apps.vault.models import (
 )
 from apps.vault.services import RunData
 from shared.ids import new_id
+from shared.privacy import PrivacyMode
 from shared.work_place import Place, PlaceKind
 
 pytestmark = pytest.mark.django_db
@@ -453,4 +454,168 @@ def test_nsfw_film_with_marked_episodes_has_no_chunks() -> None:
         changes={"title": "CANARY-PRIVATE ep", "note": "CANARY-PRIVATE note"},
     )
     assert not chunks(hidden.pk)
+    assert not word_rows()
+
+
+def test_story_and_film_chunks_include_summary_ideas_and_stages_and_update() -> None:
+    from shared.work_place import RangeEnd
+
+    story = entry(STORY, "Kiếm Mây")
+    update_fiction(
+        story.pk,
+        mode=PRIVATE,
+        now=NOW,
+        changes={"summary": "Cả hành trình tu kiếm.", "ideas": "Cách dựng hệ thống cảnh giới."},
+    )
+    arc = services.add_arc(
+        story.pk,
+        mode=PRIVATE,
+        name="Đại hội tông môn",
+        first=RangeEnd(None, Decimal("40")),
+        last=RangeEnd(None, Decimal("62")),
+        summary="Nhân vật chính thắng trận bán kết.",
+    )
+    bare_arc = services.add_arc(story.pk, mode=PRIVATE, name="Hậu truyện")
+    add_chapter(
+        story.pk, mode=PRIVATE, number=Decimal("40"), summary="Tóm tắt riêng chương 40 ở ngoài"
+    )
+
+    by_path = {chunk.path: chunk.body for chunk in chunks(story.pk)}
+    assert by_path["Tóm tắt"] == "Cả hành trình tu kiếm."
+    assert by_path["Ý tưởng để học"] == "Cách dựng hệ thống cảnh giới."
+    arc_path = "Giai đoạn \u203a Đại hội tông môn (chương 40 → 62)"
+    assert by_path[arc_path] == "Nhân vật chính thắng trận bán kết."
+    assert by_path["Giai đoạn \u203a Hậu truyện"] == "Hậu truyện"
+    assert all("Tóm tắt riêng chương 40" not in body for body in by_path.values())
+
+    # Search DOES find the chapter summary, work summary, ideas and stage texts.
+    from apps.vault.selectors import search_module
+
+    def found(text: str) -> list[UUID]:
+        return [
+            item.pk
+            for item in search_module(
+                text, mode=PrivacyMode.PUBLIC, module="fiction", tag_ids=[], limit=10
+            ).items
+        ]
+
+    for query in (
+        "hành trình tu kiếm",
+        "hệ thống cảnh giới",
+        "đại hội tông môn",
+        "thắng trận bán kết",
+        "tóm tắt riêng chương 40",
+    ):
+        assert found(query) == [story.pk], query
+
+    # Changing and removing updates both chunks and search.
+    services.update_arc(arc.pk, mode=PRIVATE, changes={"summary": "Nhân vật chính rút lui."})
+    updated_paths = {chunk.path: chunk.body for chunk in chunks(story.pk)}
+    assert updated_paths[arc_path] == "Nhân vật chính rút lui."
+    assert found("thắng trận bán kết") == []
+    assert found("rút lui") == [story.pk]
+
+    services.remove_arc(arc.pk, mode=PRIVATE)
+    services.remove_arc(bare_arc.pk, mode=PRIVATE)
+    assert arc_path not in {chunk.path for chunk in chunks(story.pk)}
+    assert found("đại hội tông môn") == []
+
+    # Film works the same with mùa / tập.
+    film = entry(FILM, "Phim Mây")
+    update_film(
+        film.pk,
+        mode=PRIVATE,
+        now=NOW,
+        changes={"summary": "Cốt truyện cả phim.", "ideas": "Kỹ thuật dựng cảnh mở màn."},
+    )
+    film_arc = services.add_arc(
+        film.pk,
+        mode=PRIVATE,
+        name="Mùa khởi đầu",
+        first=RangeEnd(1, Decimal("1")),
+        last=RangeEnd(1, Decimal("6")),
+        summary="Giới thiệu nhân vật.",
+    )
+    film_paths = {chunk.path: chunk.body for chunk in chunks(film.pk)}
+    film_arc_path = "Giai đoạn \u203a Mùa khởi đầu (mùa 1, tập 1 → 6)"
+    assert film_paths["Tóm tắt"] == "Cốt truyện cả phim."
+    assert film_paths["Ý tưởng để học"] == "Kỹ thuật dựng cảnh mở màn."
+    assert film_paths[film_arc_path] == "Giới thiệu nhân vật."
+    assert [
+        item.pk
+        for item in search_module(
+            "dựng cảnh mở màn", mode=PrivacyMode.PUBLIC, module="film", tag_ids=[], limit=10
+        ).items
+    ] == [film.pk]
+    assert [
+        item.pk
+        for item in search_module(
+            "giới thiệu nhân vật", mode=PrivacyMode.PUBLIC, module="film", tag_ids=[], limit=10
+        ).items
+    ] == [film.pk]
+
+    services.remove_arc(film_arc.pk, mode=PRIVATE)
+    assert film_arc_path not in {chunk.path for chunk in chunks(film.pk)}
+
+
+def test_nsfw_work_with_summary_ideas_and_stages_has_no_chunks() -> None:
+    from shared.work_place import RangeEnd
+
+    hidden = entry(STORY, "CANARY-PRIVATE Story", nsfw=True)
+    update_fiction(
+        hidden.pk,
+        mode=PRIVATE,
+        now=NOW,
+        changes={"summary": "CANARY-PRIVATE summary", "ideas": "CANARY-PRIVATE ideas"},
+    )
+    services.add_arc(
+        hidden.pk,
+        mode=PRIVATE,
+        name="CANARY-PRIVATE stage",
+        first=RangeEnd(None, Decimal("1")),
+        last=RangeEnd(None, Decimal("2")),
+        summary="CANARY-PRIVATE stage summary",
+    )
+    assert not chunks(hidden.pk)
+    assert not word_rows()
+
+
+@pytest.mark.parametrize("kind", [STORY, FILM])
+def test_marking_work_with_summary_ideas_and_stage_nsfw_drops_all_chunks(kind: str) -> None:
+    from shared.work_place import RangeEnd
+
+    work = entry(kind, "Tác phẩm thường")
+    if kind == STORY:
+        update_fiction(
+            work.pk,
+            mode=PRIVATE,
+            now=NOW,
+            changes={"summary": "Tóm tắt truyện.", "ideas": "Ý tưởng truyện."},
+        )
+        first, last = RangeEnd(None, Decimal("1")), RangeEnd(None, Decimal("10"))
+    else:
+        update_film(
+            work.pk,
+            mode=PRIVATE,
+            now=NOW,
+            changes={"summary": "Tóm tắt phim.", "ideas": "Ý tưởng phim."},
+        )
+        first, last = RangeEnd(1, Decimal("1")), RangeEnd(1, Decimal("6"))
+    services.add_arc(
+        work.pk,
+        mode=PRIVATE,
+        name="Giai đoạn đầu",
+        first=first,
+        last=last,
+        summary="Tóm tắt giai đoạn đầu.",
+    )
+
+    stored = chunks(work.pk)
+    paths = {chunk.path for chunk in stored}
+    assert {"Tóm tắt", "Ý tưởng để học"} <= paths
+    assert any(path.startswith("Giai đoạn \u203a Giai đoạn đầu") for path in paths)
+    assert word_rows() == {chunk.number for chunk in stored}
+
+    services.set_nsfw(work.pk, mode=PRIVATE, now=NOW, nsfw=True)
+    assert not chunks(work.pk)
     assert not word_rows()

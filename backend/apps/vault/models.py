@@ -13,6 +13,13 @@ from django.utils import timezone
 
 from shared.ids import new_id
 from shared.partial_date import PartialDateField
+from shared.work_place import (
+    PLACE_NUMBER_MAX,
+    PLACE_NUMBER_MIN,
+    RangeEnd,
+    WorkRange,
+    clean_place_number,
+)
 
 RATING_MIN = 1
 RATING_MAX = 10
@@ -20,6 +27,8 @@ RATING_MAX = 10
 RATING_MESSAGE = "Điểm là số nguyên từ 1 đến 10, hoặc để trống."
 DUPLICATE_NAME_MESSAGE = "Mục này đã có tên đó (không phân biệt chữ hoa, chữ thường và dấu câu)."
 WORK_YEAR_MESSAGE = "Năm phải từ 1000 đến 2100, hoặc để trống."
+WORK_SUMMARY_HELP = "Cả câu chuyện, kể cả kết."
+WORK_IDEAS_HELP = "Ví dụ: cách dựng thế giới, nhân vật, xung đột, bất ngờ."
 RUN_DATE_HELP = "Ví dụ: 12/05/2019, 05/2019 hoặc 2019. Để trống nếu không nhớ."
 SECOND_OPEN_RUN_MESSAGE = (
     "Truyện này đang có một lần đọc chưa xong. Ghi kết quả cho lần đó trước rồi thêm lần mới."
@@ -337,7 +346,7 @@ class ProgressStatus(models.TextChoices):
 # change may use (`services.works.WORK_FIELDS`). Reference fields take ids.
 WORK_FIELD_ORDER = (
     "status", "release_status", "year", "country", "original_language",
-    "review",
+    "review", "summary", "ideas",
 )  # fmt: skip
 
 
@@ -347,6 +356,8 @@ class Work(models.Model):
     Method): a subclass may add rules, never drop one (coding-principles → Liskov)."""
 
     keeps_runs: ClassVar[bool] = False
+    group_word: ClassVar[str] = ""
+    part_word: ClassVar[str] = ""
 
     # "+": no reverse relation from a country to every work; lists come from selectors.
     country = models.ForeignKey(
@@ -393,6 +404,18 @@ class Work(models.Model):
     review = models.TextField(
         verbose_name="nhận xét",
         help_text="Ví dụ: Cốt truyện chậm nhưng nhân vật thú vị.",
+        blank=True,
+        default="",
+    )
+    summary = models.TextField(
+        verbose_name="tóm tắt",
+        help_text=WORK_SUMMARY_HELP,
+        blank=True,
+        default="",
+    )
+    ideas = models.TextField(
+        verbose_name="ý tưởng để học",
+        help_text=WORK_IDEAS_HELP,
         blank=True,
         default="",
     )
@@ -465,6 +488,14 @@ PART_TITLE_MAX_LENGTH = 200
 PART_TITLE_MESSAGE = "Tên tối đa 200 ký tự."
 PART_NOTE_NEEDS_MARK_MESSAGE = "Mục này đang có ghi chú. Xóa ghi chú trước rồi bỏ tick."
 
+ARC_NAME_MAX_LENGTH = 200
+ARC_NAME_HELP = "Một sự kiện hoặc một chặng, ví dụ: Đại hội tông môn."
+ARC_NAME_MESSAGE = "Tên giai đoạn cần có chữ hoặc số, tối đa 200 ký tự."
+DUPLICATE_ARC_MESSAGE = "Đã có giai đoạn tên này."
+ARC_RANGE_CONSTRAINT_MESSAGE = (
+    "Khoảng của giai đoạn cần ghi cả Từ và Đến, cùng một kiểu, và chỗ đầu không sau chỗ cuối."
+)
+
 
 class EntryPiece(models.Model):
     """A synced record of its own that belongs to one entry (chapters, episodes, stages).
@@ -481,6 +512,11 @@ class EntryPiece(models.Model):
 
     def __str__(self) -> str:
         return str(self.id)
+
+    @classmethod
+    def place_from_row(cls, row: Mapping[str, Any]) -> str:
+        """How this piece names its place from a synced row dict (for 'Bản cũ')."""
+        return ""
 
 
 class WorkPart(EntryPiece):
@@ -506,10 +542,97 @@ class WorkPart(EntryPiece):
             ),
         ]
 
+
+_ARC_NO_RANGE = models.Q(first_group=0, first__isnull=True, last_group=0, last__isnull=True)
+_ARC_WHOLE_GROUPS = models.Q(
+    first_group__gte=1,
+    first__isnull=True,
+    last_group__gte=models.F("first_group"),
+    last__isnull=True,
+)
+_ARC_NUMBERED = models.Q(
+    first_group__gte=0,
+    last_group__gte=0,
+    first__isnull=False,
+    last__isnull=False,
+    first__gte=PLACE_NUMBER_MIN,
+    first__lte=PLACE_NUMBER_MAX,
+    last__gte=PLACE_NUMBER_MIN,
+    last__lte=PLACE_NUMBER_MAX,
+) & (
+    models.Q(first_group__lt=models.F("last_group"))
+    | models.Q(first_group=models.F("last_group"), first__lte=models.F("last"))
+)
+
+
+class WorkArc(EntryPiece):
+    """One named stage of a story or film (docs/modules/work-parts.md → Data).
+
+    A synced record of its own: editing one never stamps its work, and writes rebuild
+    the work's search document and assistant chunks.
+    """
+
+    entry = models.ForeignKey(
+        Entry, on_delete=models.CASCADE, related_name="arcs", verbose_name="tác phẩm"
+    )
+    name = models.CharField(
+        verbose_name="tên giai đoạn",
+        help_text=ARC_NAME_HELP,
+        max_length=ARC_NAME_MAX_LENGTH,
+    )
+    normalized = models.CharField(max_length=ARC_NAME_MAX_LENGTH, editable=False)
+    first_group = models.PositiveSmallIntegerField(verbose_name="từ quyển / mùa", default=0)
+    first = models.DecimalField(
+        verbose_name="từ số",
+        max_digits=7,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+    last_group = models.PositiveSmallIntegerField(verbose_name="đến quyển / mùa", default=0)
+    last = models.DecimalField(
+        verbose_name="đến số",
+        max_digits=7,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+    summary = models.TextField(verbose_name="tóm tắt", blank=True, default="")
+
+    class Meta:
+        verbose_name = "giai đoạn"
+        verbose_name_plural = "giai đoạn"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["entry", "normalized"],
+                name="vault_workarc_unique_name",
+                violation_error_message=DUPLICATE_ARC_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=_ARC_NO_RANGE | _ARC_WHOLE_GROUPS | _ARC_NUMBERED,
+                name="vault_workarc_valid_range",
+                violation_error_message=ARC_RANGE_CONSTRAINT_MESSAGE,
+            ),
+        ]
+
+    @property
+    def work_range(self) -> WorkRange | None:
+        if self.first_group == 0 and self.first is None:
+            return None
+        return WorkRange(
+            RangeEnd(
+                None if self.first_group == 0 else self.first_group,
+                None if self.first is None else clean_place_number(self.first),
+            ),
+            RangeEnd(
+                None if self.last_group == 0 else self.last_group,
+                None if self.last is None else clean_place_number(self.last),
+            ),
+        )
+
     @classmethod
     def place_from_row(cls, row: Mapping[str, Any]) -> str:
-        """How this piece names its place from a synced row dict (for 'Bản cũ')."""
-        return ""
+        return str(row.get("name") or "")
 
 
 # --- the outbox (docs/modules/sync.md → Slice 1) ----------------------------------------

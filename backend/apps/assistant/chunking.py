@@ -28,6 +28,10 @@ class ChunkText:
     body: str
 
 
+def _clean_section(text: str) -> str:
+    return "\n".join(line.rstrip() for line in clean_multiline(text).split("\n"))
+
+
 def entry_sections(entry: IndexedEntry, kind_label: str, text: EntryText) -> tuple[Section, ...]:
     lines = (
         ("Loại mục", kind_label),
@@ -35,9 +39,15 @@ def entry_sections(entry: IndexedEntry, kind_label: str, text: EntryText) -> tup
         ("Tag", ", ".join(entry.tags)),
         *text.lines,
     )
-    main = Section(None, (), "\n".join(f"{label}: {value}" for label, value in lines if value))
-    review = "\n".join(line.rstrip() for line in clean_multiline(text.review).split("\n"))
-    return (main, Section(None, ("Nhận xét",), review)) if review else (main,)
+    sections = [
+        Section(None, (), "\n".join(f"{label}: {value}" for label, value in lines if value))
+    ]
+    if review := _clean_section(text.review):
+        sections.append(Section(None, ("Nhận xét",), review))
+    for path, body in text.sections:
+        if cleaned := _clean_section(body):
+            sections.append(Section(None, path, cleaned))
+    return tuple(sections)
 
 
 def _pieces(text: str) -> Iterator[str]:

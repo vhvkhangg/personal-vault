@@ -56,7 +56,7 @@ from apps.vault.models import ENTRY_ENTITY, Entry, EntryName, NameLanguage, RunS
 from apps.vault.selectors import ReferenceList
 from apps.vault.services import NewName, RunData, WorkData
 from shared.privacy import PrivacyMode
-from shared.work_place import Place, PlaceKind
+from shared.work_place import Place, PlaceKind, RangeEnd
 
 PRIVATE = PrivacyMode.PRIVATE
 ENTRY, RECORD, NOT_SYNCED = "entry", "record", "not synced"
@@ -97,7 +97,8 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "collection.collection": ENTRY, "collection.collectionitem": RECORD,
     "media.media": RECORD,
     "vault.taggroup": RECORD, "vault.tag": RECORD, "vault.country": RECORD,
-    "vault.language": RECORD, "vault.currency": RECORD, "people.platform": RECORD,
+    "vault.language": RECORD, "vault.currency": RECORD, "vault.workarc": RECORD,
+    "people.platform": RECORD,
     "people.credit": RECORD,
     "vault.entryname": ("child", "entry_id"), "vault.entrytag": ("child", "entry_id"),
     "vault.workrun": ("child", "entry_id"),
@@ -187,6 +188,8 @@ NOT_WRITES = {
     "seal_secret": "encryption", "open_secret": "decryption",
     "check_upload_size": "a check", "check_nsfw": "a check",
     "check_run": "a check", "check_open_run": "a check",
+    "clean_arc_name": "a check", "parse_arc_range": "a value parser",
+    "check_arc_unique": "a check",
     "clean_part": "a check",
     "index_piece": "rebuilds the local search index and assistant chunks, not a record",
     "parse_volume_chapters": "a value parser",
@@ -510,6 +513,13 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
         ("update_run", lambda: vault.update_run(
             ctx["run"].pk, mode=PRIVATE, now=T0, changes={"note": "Lần đổi"})),
         ("remove_run", lambda: vault.remove_run(ctx["run"].pk, mode=PRIVATE, now=T0)),
+        ("add_arc", lambda: put("arc", vault.add_arc(
+            ctx["story"].pk, mode=PRIVATE, name="Giai đoạn thử",
+            first=RangeEnd(None, Decimal("1")), last=RangeEnd(None, Decimal("10")),
+            summary="Tóm tắt giai đoạn thử"))),
+        ("update_arc", lambda: vault.update_arc(
+            ctx["arc"].pk, mode=PRIVATE, changes={"summary": "Tóm tắt đổi"})),
+        ("remove_arc", lambda: vault.remove_arc(ctx["arc"].pk, mode=PRIVATE)),
         ("create_group", lambda: put("group", vault.create_group(mode=PRIVATE, name="Nhóm thử"))),
         ("update_group", lambda: vault.update_group(
             ctx["group"].pk, mode=PRIVATE, name="Nhóm đổi", single_choice=True, position=9)),

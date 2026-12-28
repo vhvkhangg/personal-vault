@@ -3,6 +3,7 @@
 **Goal**: on a story's or film's page the link "Tóm tắt bằng AI" opens one page: a text to give an AI chat, a box for its answer with a preview, and a file with every summary written so far.
 Spec, read first: `docs/modules/work-parts.md` → "Summaries with an AI" (all of it: both texts, the reading rules, the preview, every message), Rules → stages and volumes, Where it all goes, Privacy; `docs/modules/portability.md` → the messages it points to. The app sends nothing anywhere: the owner copies.
 Patterns: `portability/admin_views.py` (upload, preview, confirm, the waiting file in the session, 30 minutes), `portability/services.run_import` (fingerprint, one transaction), `portability/importers.py` (Registry).
+Reuse, never a second copy: `shared.work_place` (`read_place`, `show_place`, `read_range`, `read_range_ends`, `show_range` with " - ", `show_episode`), `vault.selectors` (`list_arcs`, `arc_style_of`), `vault.services` (`clean_part`, `clean_arc_name`, `parse_arc_range`), `fiction.selectors.chapter_choices` and what is behind it, `shared.text.clean_multiline`.
 Approved by the owner (2026-12-28): the spec. No new dependency, no migration, no change of the sync content.
 
 ## Code

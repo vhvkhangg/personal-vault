@@ -53,7 +53,7 @@ from apps.sync.models import Conflict, ConflictKind
 from apps.sync.services.open_backup import LastOpened
 from apps.sync.tests.conftest import SerializeCopy
 from apps.sync.tests.laptop import NOW, item, record_now, with_rev
-from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, Tag, TagGroup, WorkRun
+from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, Tag, TagGroup, WorkArc, WorkRun
 from apps.vault.selectors import NSFW_EXACT_MESSAGE
 from shared.clock import SystemClock
 from shared.ids import new_id
@@ -275,11 +275,14 @@ def _old_records(fixtures: Fixtures) -> list[Ask]:
     )
     assert hidden_episodes
     episodes = [f"film.episode/{pk}/" for pk in (*hidden_episodes, fixtures.missing_id)]
+    hidden_arcs = WorkArc.objects.filter(pk__in=fixtures.private_ids).values_list("pk", flat=True)
+    assert hidden_arcs
+    arcs = [f"vault.workarc/{pk}/" for pk in (*hidden_arcs, fixtures.missing_id)]
     post = {"here_rev": str(fixtures.missing_id), "pick-fiction.fiction.review": "there"}
     return [
         (f"{OLD}{stamp}/{record}", form)
         for stamp in (BACKUP, NO_BACKUP)
-        for record in (*entries, *credits, *chapters, *episodes)
+        for record in (*entries, *credits, *chapters, *episodes, *arcs)
         for form in (None, post)
     ]
 
@@ -622,6 +625,14 @@ def _posts_naming(owner: Client, fixtures: Fixtures, entry_id: UUID) -> list[Ask
         "first": "1",
         "last": "2",
     }
+    arc_add = f"{_list_url(WorkArc)}add/"
+    arc_form = {
+        **_form_of(owner, arc_add),
+        "entry": str(entry_id),
+        "name": "Giai đoạn thử",
+        "first_text": "1",
+        "last_text": "5",
+    }
     return [
         (account, {**_form_of(owner, account), "holder": str(entry_id)}),
         (film, {**_form_of(owner, film), "adapted_from": str(entry_id)}),
@@ -630,6 +641,9 @@ def _posts_naming(owner: Client, fixtures: Fixtures, entry_id: UUID) -> list[Ask
         (chapter_add, chapter_form),
         (f"{episode_add}?film={entry_id}", None),
         (episode_add, episode_form),
+        (f"{arc_add}?entry={entry_id}", None),
+        (f"{arc_add}?entry={entry_id}", None),
+        (arc_add, arc_form),
     ]
 
 
@@ -645,9 +659,13 @@ def test_a_post_that_names_a_hidden_entry_is_answered_like_an_unknown_one(
         story=story, volume=0, kind="chapter", number=Decimal("2")
     ).exists()
     assert Episode.objects.filter(film=hidden_film, season=1, number=1).exists()
+    assert WorkArc.objects.filter(entry=story).exists()
+    assert WorkArc.objects.filter(entry=hidden_film).exists()
     asks: list[Ask] = []
     answers = []
-    for index, hidden in enumerate((person, story, story, story, story, hidden_film, hidden_film)):
+    for index, hidden in enumerate(
+        (person, story, story, story, story, hidden_film, hidden_film, story, hidden_film, story)
+    ):
         ask = _posts_naming(owner, fixtures, hidden.pk)[index]
         unknown = _posts_naming(owner, fixtures, fixtures.missing_id)[index]
         status, text = _send(owner, ask)
@@ -719,7 +737,7 @@ def test_with_the_pin_the_lists_show_the_canary(fixtures: Fixtures, owner: Clien
     with_hidden = {m for m in MODELS if m is not Chunk and _hidden_rows(m, fixtures)}
     assert with_hidden >= {
         Fiction, Chapter, Film, Episode, Person, Account, Credit, FollowDecision, Media, Tag,
-        TagGroup, WorkRun, Conflict, Collection,
+        TagGroup, WorkArc, WorkRun, Conflict, Collection,
     }  # fmt: skip
     for model in with_hidden:
         _, text = _send(owner, (_list_url(model), None))

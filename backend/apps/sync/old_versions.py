@@ -35,7 +35,7 @@ from apps.sync.comparison import (
 from apps.sync.comparison import WhyNot as WhyNot
 from apps.sync.models import Tombstone, is_nsfw_entry, took_map
 from apps.vault import selectors as vault
-from apps.vault.models import EntryName, WorkPart
+from apps.vault.models import EntryName, EntryPiece
 from apps.vault.selectors import ENTRY_ENTITY
 from apps.vault.services import SyncOperation
 from shared.privacy import PrivacyMode
@@ -271,9 +271,10 @@ def _name(record: Record, name_of: NameOfEntry) -> str:
     if "entry" in record:
         return _primary_name(record) or EMPTY
     model, row = django_apps.get_model(record["model"]), record["row"]
-    own = next((row[name] for name in comparison.name_fields(model) if row[name]), None)
-    if own is not None:
-        return str(own)
+    if not issubclass(model, EntryPiece):
+        own = next((row[name] for name in comparison.name_fields(model) if row[name]), None)
+        if own is not None:
+            return str(own)
     columns = model._meta.local_concrete_fields
     linked = [
         name_of(found)
@@ -291,7 +292,7 @@ def _name(record: Record, name_of: NameOfEntry) -> str:
 
 
 def _part_place(model: type[Any], row: Mapping[str, Any]) -> str:
-    return model.place_from_row(row) if issubclass(model, WorkPart) else ""
+    return model.place_from_row(row) if issubclass(model, EntryPiece) else ""
 
 
 @sensitive_variables()

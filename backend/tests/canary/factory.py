@@ -73,11 +73,13 @@ from apps.vault.models import (
     RunStatus,
     Tag,
     TagGroup,
+    WorkArc,
 )
 from apps.vault.services import (
     NewName,
     RunData,
     WorkData,
+    add_arc,
     add_name,
     add_run,
     create_group,
@@ -89,7 +91,7 @@ from apps.vault.services import (
 from shared.clock import SystemClock
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
-from shared.work_place import Place, PlaceKind
+from shared.work_place import Place, PlaceKind, RangeEnd
 from tests.canary.testapp.apps import MARKABLE_KIND, PLAIN_KIND, UNKNOWN_KIND
 from tests.canary.testapp.models import CanaryLine, CanaryNote
 
@@ -436,6 +438,8 @@ def _stories(fixtures: Fixtures) -> list[UUID]:
             work=WorkData(
                 review=f"synthetic review{marker} "
                 + ("reticentreview" if private else NORMAL_MARKER),
+                summary=f"synthetic story summary{marker}",
+                ideas=f"synthetic story ideas{marker}",
                 status=ProgressStatus.IN_PROGRESS if comic else None,
                 country_id=vietnam.pk if comic else None,
             ),
@@ -456,6 +460,14 @@ def _stories(fixtures: Fixtures) -> list[UUID]:
             note=f"synthetic chapter note{marker}",
             summary=f"synthetic chapter summary{marker}",
         )
+        arc = add_arc(
+            story.pk,
+            mode=PrivacyMode.PRIVATE,
+            name=f"synthetic story arc{marker}",
+            first=RangeEnd(None, Decimal("1")),
+            last=RangeEnd(None, Decimal("5")),
+            summary=f"synthetic story arc summary{marker}",
+        )
         run = add_run(
             story.pk,
             mode=PrivacyMode.PRIVATE,
@@ -470,6 +482,7 @@ def _stories(fixtures: Fixtures) -> list[UUID]:
             story.pk,
             *Entry.objects.get(pk=story.pk).names.values_list("pk", flat=True),
             chapter.pk,
+            arc.pk,
             run.pk,
         ]
         (fixtures.private_ids if private else fixtures.public_ids).extend(ids)
@@ -504,6 +517,8 @@ def _films(fixtures: Fixtures) -> list[UUID]:
             work=WorkData(
                 review=f"synthetic film review{marker} "
                 + ("reticentreview" if private else NORMAL_MARKER),
+                summary=f"synthetic film summary{marker}",
+                ideas=f"synthetic film ideas{marker}",
                 status=ProgressStatus.IN_PROGRESS if anime else None,
                 country_id=japan.pk if anime else None,
             ),
@@ -526,12 +541,20 @@ def _films(fixtures: Fixtures) -> list[UUID]:
                     "summary": f"synthetic episode summary{marker}",
                 },
             )
+        arc = add_arc(
+            film.pk,
+            mode=private_mode,
+            name=f"synthetic film arc{marker}",
+            first=RangeEnd(1, Decimal("1")),
+            last=RangeEnd(1, Decimal("2")),
+            summary=f"synthetic film arc summary{marker}",
+        )
         if trashed:
             to_trash.append(film.pk)
         names = Entry.objects.get(pk=film.pk).names.values_list("pk", flat=True)
         episode_ids = Episode.objects.filter(film=film).values_list("pk", flat=True)
         (fixtures.private_ids if private else fixtures.public_ids).extend(
-            [film.pk, *names, *episode_ids]
+            [film.pk, *names, *episode_ids, arc.pk]
         )
         if private:
             fixtures.private_names.append(title)
@@ -871,6 +894,7 @@ def delete_private(fixtures: Fixtures) -> None:
     Credit.objects.filter(pk__in=fixtures.private_ids).delete()
     Chapter.objects.filter(pk__in=fixtures.private_ids).delete()
     Episode.objects.filter(pk__in=fixtures.private_ids).delete()
+    WorkArc.objects.filter(pk__in=fixtures.private_ids).delete()
     Entry.objects.filter(pk__in=fixtures.private_ids).delete()
     Tag.objects.filter(pk__in=fixtures.private_ids).delete()
     TagGroup.objects.filter(pk__in=fixtures.private_ids).delete()

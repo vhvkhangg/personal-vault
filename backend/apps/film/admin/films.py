@@ -19,6 +19,7 @@ from apps.film import selectors, services
 from apps.film.models import STATUS_LABELS, Episode, Film
 from apps.people import selectors as selectors_people
 from apps.vault import services as vault
+from apps.vault.admin_arcs import ArcsAdminMixin
 from apps.vault.admin_kit import EntryAdminMixin, EntryChoiceField, NamedEntryForm
 from apps.vault.admin_parts import marked_part_line
 from apps.vault.models import WORK_FIELD_ORDER, NameLanguage
@@ -34,6 +35,7 @@ else:
 
 FILM_FIELDS = ("format", "style", "adapted_from")
 FORM_FIELDS = [*FILM_FIELDS, *WORK_FIELD_ORDER]
+_AFTER_REVIEW = FORM_FIELDS.index("review") + 1
 MARKED_EPISODES_ATTR = "pv_marked_episodes"  # set by `get_object`, read by `marked_episodes`
 SEASONS_ATTR = "pv_seasons"  # set by `get_object`, read by `episodes`
 CREDITS_ATTR = "pv_credits"  # set by `get_object`, read by `credits`
@@ -119,7 +121,7 @@ class FilmForm(NamedEntryForm):
 
 
 @admin.register(Film)
-class FilmAdmin(EntryAdminMixin, AdminBase):
+class FilmAdmin(ArcsAdminMixin, EntryAdminMixin, AdminBase):
     form = FilmForm
     list_display = ["primary_name", "format", "style", "status_label", "year"]
     list_filter = ["format", "style", StatusFilter, AdaptedFilter, SourceFilter]
@@ -204,7 +206,14 @@ class FilmAdmin(EntryAdminMixin, AdminBase):
     def get_fields(self, request: HttpRequest, obj: Film | None = None) -> tuple[str, ...]:
         if obj is None:
             return ("name", *FORM_FIELDS)
-        return (*FORM_FIELDS, "marked_episodes", "episodes", "credits")
+        return (
+            *FORM_FIELDS[:_AFTER_REVIEW],
+            "marked_episodes",
+            *FORM_FIELDS[_AFTER_REVIEW:],
+            "arcs",
+            "episodes",
+            "credits",
+        )
 
     def save_model(self, request: HttpRequest, obj: Film, form: Any, change: bool) -> None:
         data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()

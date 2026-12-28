@@ -15,9 +15,13 @@ from ninja import Query, Router, Status
 from ninja.pagination import LimitOffsetPagination, paginate
 
 from apps.vault import selectors, services
-from apps.vault.models import Entry, EntryName, ReferenceItem, Tag, WorkRun
+from apps.vault.models import Entry, EntryName, ReferenceItem, Tag, WorkArc, WorkRun
 from apps.vault.schemas import (
     MAX_TAG_FILTER,
+    ArcEndIn,
+    ArcIn,
+    ArcOut,
+    ArcPatch,
     CountryOut,
     CurrencyOut,
     DedupIn,
@@ -45,6 +49,7 @@ from apps.vault.schemas import (
 )
 from apps.vault.selectors import ReferenceList
 from shared.privacy import nsfw_only, request_mode
+from shared.work_place import RangeEnd
 
 router = Router(tags=["entries"])
 
@@ -337,4 +342,54 @@ def update_run(request: HttpRequest, run_id: UUID, payload: RunPatch) -> WorkRun
 @runs_router.delete("/{run_id}", response={204: None, 404: ErrorOut}, summary="Remove a run")
 def remove_run(request: HttpRequest, run_id: UUID) -> Status[None]:
     services.remove_run(run_id, mode=request_mode(request), now=services.clock.now())
+    return Status(204, None)
+
+
+# --- stages of a story or film (docs/modules/work-parts.md → Services, reads, API) -----
+
+
+def _arc_end_in(end: ArcEndIn | None) -> RangeEnd | None:
+    return None if end is None else RangeEnd(end.group, end.number)
+
+
+@router.get("/{entry_id}/arcs", response={200: list[ArcOut], 404: ErrorOut}, summary="Stages")
+def list_arcs(request: HttpRequest, entry_id: UUID) -> list[WorkArc]:
+    return selectors.list_arcs(entry_id, mode=request_mode(request))
+
+
+@router.post(
+    "/{entry_id}/arcs",
+    response={201: ArcOut, 400: ErrorOut, 404: ErrorOut},
+    summary="Add a stage",
+)
+def add_arc(request: HttpRequest, entry_id: UUID, payload: ArcIn) -> Status[WorkArc]:
+    arc = services.add_arc(
+        entry_id,
+        mode=request_mode(request),
+        name=payload.name,
+        first=_arc_end_in(payload.first),
+        last=_arc_end_in(payload.last),
+        summary=payload.summary,
+    )
+    return Status(201, arc)
+
+
+arcs_router = Router(tags=["arcs"])
+
+
+@arcs_router.patch(
+    "/{arc_id}", response={200: ArcOut, 400: ErrorOut, 404: ErrorOut}, summary="Change a stage"
+)
+def update_arc(request: HttpRequest, arc_id: UUID, payload: ArcPatch) -> WorkArc:
+    changes: dict[str, object] = payload.dict(exclude_unset=True)
+    if "first" in payload.model_fields_set:
+        changes["first"] = _arc_end_in(payload.first)
+    if "last" in payload.model_fields_set:
+        changes["last"] = _arc_end_in(payload.last)
+    return services.update_arc(arc_id, mode=request_mode(request), changes=changes)
+
+
+@arcs_router.delete("/{arc_id}", response={204: None, 404: ErrorOut}, summary="Remove a stage")
+def remove_arc(request: HttpRequest, arc_id: UUID) -> Status[None]:
+    services.remove_arc(arc_id, mode=request_mode(request))
     return Status(204, None)

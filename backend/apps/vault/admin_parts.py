@@ -131,13 +131,16 @@ class WorkPartAdminMixin(StaleDeleteMixin, StaleFormMixin, FormModeMixin, _Admin
     def work_change_url(self, work_id: UUID) -> str:
         return reverse(self.work_change_url_name, args=[work_id])
 
+    def work_change_url_of(self, obj: Any) -> str:
+        return self.work_change_url(self.work_id_of(obj))
+
     def work_name(self, obj: Any) -> str:
         return getattr(obj, self.work_name_attr, None) or "—"
 
     def work_link_html(self, obj: Any) -> SafeString:
         return format_html(
             '<a href="{}">{}</a>',
-            self.work_change_url(self.work_id_of(obj)),
+            self.work_change_url_of(obj),
             self.work_name(obj),
         )
 
@@ -151,7 +154,7 @@ class WorkPartAdminMixin(StaleDeleteMixin, StaleFormMixin, FormModeMixin, _Admin
             )
         if "_continue" in request.POST or "_popup" in request.POST:
             return response
-        return HttpResponseRedirect(self.work_change_url(work_id))
+        return HttpResponseRedirect(self.work_change_url_of(obj))
 
     def response_add(
         self, request: HttpRequest, obj: Any, post_url_continue: str | None = None
@@ -175,7 +178,7 @@ class WorkPartAdminMixin(StaleDeleteMixin, StaleFormMixin, FormModeMixin, _Admin
         return [self.describe_part(part) for part in objs], {}, set(), []
 
     def delete_model(self, request: HttpRequest, obj: Any) -> None:
-        setattr(request, _DELETE_BACK_ATTR, self.work_change_url(self.work_id_of(obj)))
+        setattr(request, _DELETE_BACK_ATTR, self.work_change_url_of(obj))
         self.remove_part(obj.pk, mode=request_mode(request))
 
     def response_delete(self, request: HttpRequest, obj_display: str, obj_id: Any) -> HttpResponse:

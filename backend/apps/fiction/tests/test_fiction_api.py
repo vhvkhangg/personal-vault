@@ -55,10 +55,23 @@ def test_create_read_list_and_change(client_public: Client) -> None:
         client_public,
         "patch",
         f"/api/fiction/{story_id}",
-        {"progress": {"kind": "chapter", "number": 3}},
+        {
+            "progress": {"kind": "chapter", "number": 3},
+            "summary": "Tóm tắt cả truyện.",
+            "ideas": "Cách dựng thế giới.",
+        },
     )
     assert changed.status_code == 200
     assert changed.json()["progress_text"] == "Chương 3"
+    assert changed.json()["summary"] == "Tóm tắt cả truyện."
+    assert changed.json()["ideas"] == "Cách dựng thế giới."
+    assert (
+        send(client_public, "patch", f"/api/fiction/{story_id}", {"summary": None}).status_code
+        == 400
+    )
+    assert (
+        send(client_public, "patch", f"/api/fiction/{story_id}", {"ideas": None}).status_code == 400
+    )
 
 
 @pytest.mark.django_db

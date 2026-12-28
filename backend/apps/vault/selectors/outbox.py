@@ -29,6 +29,7 @@ from shared.privacy import PrivacyMode
 RECORD_LABELS = {
     ENTRY_ENTITY: "Bản ghi chính", TAG_GROUP_ENTITY: "Nhóm tag", TAG_ENTITY: "Tag",
     "vault.country": "Quốc gia", "vault.language": "Ngôn ngữ", "vault.currency": "Tiền tệ",
+    "vault.workarc": "Giai đoạn",
     "fiction.chapter": "Chương", "film.episode": "Tập",
     "people.platform": "Nền tảng",
     "people.credit": "Người tham gia", "finance.category": "Danh mục",

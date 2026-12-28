@@ -7,7 +7,6 @@ then calls `create_work` / `update_work`, which check the shared ones and write 
 
 from __future__ import annotations
 
-import unicodedata
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, fields
 from datetime import datetime
@@ -28,6 +27,7 @@ from apps.vault.selectors import EntryNotFound, ReferenceList, VaultError, entry
 from apps.vault.services.core import check_nsfw, save_with_stamp
 from apps.vault.services.names import NewName, create_named_entry
 from shared.privacy import PrivacyMode
+from shared.text import clean_multiline
 
 
 class InvalidWorkValue(VaultError, ValueError):
@@ -48,6 +48,8 @@ class WorkData:
     release_status: str | None = None
     status: str | None = None
     review: str = ""
+    summary: str = ""
+    ideas: str = ""
 
     def as_changes(self) -> dict[str, object]:
         values = {f.name: getattr(self, f.name) for f in fields(self)}
@@ -70,6 +72,8 @@ def work_data(values: Mapping[str, Any]) -> WorkData:
         release_status=values.get("release_status") or None,
         status=values.get("status") or None,
         review=values.get("review") or "",
+        summary=values.get("summary") or "",
+        ideas=values.get("ideas") or "",
     )
 
 
@@ -86,7 +90,7 @@ def _refuse_reserved(keys: Collection[str]) -> None:
 def _text(value: object) -> str:
     if not isinstance(value, str):
         raise InvalidWorkValue
-    return unicodedata.normalize("NFC", value).strip()
+    return clean_multiline(value)
 
 
 def _choice(value: object, choices: type[ReleaseStatus] | type[ProgressStatus]) -> str:
@@ -114,7 +118,7 @@ def _work_values(changes: Mapping[str, object], *, mode: PrivacyMode) -> dict[st
             values[key] = _choice(value, ReleaseStatus)
         elif key == "status":
             values[key] = _choice(value, ProgressStatus)
-        elif key == "review":
+        elif key in ("review", "summary", "ideas"):
             values[key] = _text(value)
         else:
             raise InvalidWorkValue

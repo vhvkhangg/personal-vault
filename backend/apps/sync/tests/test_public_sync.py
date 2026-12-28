@@ -150,6 +150,18 @@ def _episode_of_an_nsfw_film() -> Conflict:
     return _hold("film.episode", episode.pk, record)
 
 
+def _arc_of_an_nsfw_work() -> Conflict:
+    arc = vault.add_arc(
+        _hidden_story().pk,
+        mode=PRIVATE,
+        name="Giai đoạn CANARY-PRIVATE",
+        summary="Tóm tắt CANARY-PRIVATE",
+    )
+    record = _record("vault.workarc", arc.pk)
+    record["row"]["summary"] = "Tóm tắt mới CANARY-PRIVATE"
+    return _hold("vault.workarc", arc.pk, record)
+
+
 def _link_to_an_nsfw_entry_here() -> Conflict:
     credit = people.add_credit(
         make_fiction().pk, mode=PRIVATE, person_id=make_person("CANARY-PRIVATE", nsfw=True).pk,
@@ -368,7 +380,7 @@ def _kind_this_app_does_not_know() -> Conflict:
 HIDDEN: list[Callable[[], Conflict]] = [
     _nsfw_here, _nsfw_there, _mark_not_readable_there, _nsfw_there_never_here,
     _nsfw_here_deleted_there, _picture_of_an_nsfw_entry,
-    _chapter_of_an_nsfw_story, _episode_of_an_nsfw_film,
+    _chapter_of_an_nsfw_story, _episode_of_an_nsfw_film, _arc_of_an_nsfw_work,
     _link_to_an_nsfw_entry_here,
     _link_to_an_nsfw_entry_there, _hidden_person_named_by_a_number,
     _source_story_is_nsfw_here, _source_story_is_nsfw_there,

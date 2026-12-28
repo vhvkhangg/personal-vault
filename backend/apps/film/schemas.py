@@ -24,6 +24,8 @@ class FilmIn(Schema):
     release_status: ReleaseStatus | None = None
     status: ProgressStatus | None = None
     review: str = ""
+    summary: str = ""
+    ideas: str = ""
 
 
 class FilmPatch(Schema):
@@ -40,6 +42,8 @@ class FilmPatch(Schema):
     release_status: ReleaseStatus | None = None
     status: ProgressStatus | None = None
     review: str | None = None
+    summary: str | None = None
+    ideas: str | None = None
 
 
 class AdaptedFromOut(Schema):
@@ -60,6 +64,8 @@ class FilmOut(EntryOut):
     release_status: str
     status: str
     review: str
+    summary: str
+    ideas: str
 
     @staticmethod
     def resolve_country(film: Film) -> UUID | None:

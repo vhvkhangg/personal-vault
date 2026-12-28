@@ -79,6 +79,8 @@ class ChapterKind(models.TextChoices):
 
 class Fiction(Entry, Work):
     keeps_runs: ClassVar[bool] = True
+    group_word: ClassVar[str] = "quyển"
+    part_word: ClassVar[str] = "chương"
 
     format = models.CharField(
         verbose_name="định dạng", max_length=10, choices=FictionFormat.choices

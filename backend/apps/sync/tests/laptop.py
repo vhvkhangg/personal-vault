@@ -48,6 +48,7 @@ from apps.vault import services as vault
 from apps.vault.models import Country, Entry, NameLanguage, RunStatus, SyncChange
 from apps.vault.selectors import ReferenceList
 from shared.privacy import PrivacyMode
+from shared.work_place import RangeEnd
 
 PRIVATE = PrivacyMode.PRIVATE
 SECRET = key_at(0)
@@ -131,6 +132,14 @@ def populate() -> UUID:
         title="Chương CANARY-PRIVATE",
         note="Ghi chú CANARY-PRIVATE",
         summary="Tóm tắt CANARY-PRIVATE",
+    )
+    vault.add_arc(
+        story.pk,
+        mode=PRIVATE,
+        name="Giai đoạn CANARY-PRIVATE",
+        first=RangeEnd(None, Decimal("1")),
+        last=RangeEnd(None, Decimal("20")),
+        summary="Tóm tắt giai đoạn CANARY-PRIVATE",
     )
     [picture] = add_media(story.pk, mode=PRIVATE, files=[upload(data=private_picture())], now=T0)
     vault.add_name(story.pk, mode=PRIVATE, text="Alias", language=NameLanguage.EN,

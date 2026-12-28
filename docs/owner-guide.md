@@ -132,6 +132,14 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 - **Thêm chương** (ở dòng **Các chương**) khi muốn ghi tên, ghi chú hay tóm tắt cho một chương, hoặc cần chọn một
   chương lẻ như 15.5. Có ghi chú thì chương tự được đánh dấu **Có đoạn hay** và hiện ngay dưới Nhận xét.
 
+### Truyện, phim: tóm tắt, ý tưởng và giai đoạn
+
+- Trang của truyện và phim có ô **Tóm tắt** (cả câu chuyện, kể cả kết) và **Ý tưởng để học** (cách dựng thế giới,
+  nhân vật, xung đột…). Ô **Nhận xét** vẫn để ghi ý kiến của anh.
+- **Thêm giai đoạn** để ghi một sự kiện hay một chặng, ví dụ tên "Đại hội tông môn", Từ `40`, Đến `62`, kèm tóm tắt.
+  Truyện chia quyển thì ghi `Quyển 3 chương 2` hay cả `Quyển 3`; phim thì ghi `Mùa 1 tập 4`. Không rõ thì để trống cả hai.
+- Tìm kiếm ra được mọi chữ trong các ô này. Xóa một giai đoạn là mất hẳn, không vào Thùng rác.
+
 ### Truyện: từng lần đọc
 
 - Mở một truyện, xuống ô **Thêm một lần đọc** ở cuối trang. Chọn **Kết quả**, điền

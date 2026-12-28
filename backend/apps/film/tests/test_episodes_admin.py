@@ -51,6 +51,9 @@ def test_walkthrough_3_film_range_of_12_marked_episode_links_and_back_to_film(
     assert change_fields[change_fields.index("review") : change_fields.index("credits") + 1] == [
         "review",
         "marked_episodes",
+        "summary",
+        "ideas",
+        "arcs",
         "episodes",
         "credits",
     ]
