@@ -2,7 +2,7 @@
 
 Status of each slice: [PROGRESS.md](../PROGRESS.md). Phase 6 builds this module in
 slices ([roadmap.md](../roadmap.md) → Phase 6): wallets and categories (1), ledger
-entries (2), the monthly report (3).
+entries (2), the report (3).
 
 ## Purpose
 The owner's money: the wallets it sits in (cash, bank accounts, e-wallets, cards), in
@@ -684,6 +684,7 @@ changes; `CategoryHasEntries` names the trash (its entries may sit in a trashed 
 entries; the canary export probes come from the exporter registry.
 
 ## Slice 3 — Monthly report
+Since 2026-12-28 the same page also reports a week, several months or a year, and its names are "Báo cáo", "Đầu kỳ", "Cuối kỳ": [budgets-repeats-mail.md](budgets-repeats-mail.md) → Slice 1. What a block holds, below, is true for every kind of period ("month" reads "period").
 
 ### What the owner gets
 In admin: **Tài chính → Giao dịch → Báo cáo tháng** for any month up to
@@ -694,7 +695,7 @@ ledger every time.
 
 ### What the report holds (one month, per currency)
 Wallets of different currencies are never added together: each currency that has a
-wallet row in the month (below) gets its own block, even with no entry that month, VND first, then by code (converting would need a rate the owner
+wallet row in the month (below) or an entry in the last table gets its own block, even with no entry that month, VND first, then by code (converting would need a rate the owner
 types every month).
 - **Tổng quan**: Thu, Chi and Chênh lệch (Thu − Chi) of the month. Transfers are neither
   Thu nor Chi (the owner's money only moves), so a cross-currency transfer changes no
@@ -720,23 +721,21 @@ the trash count nowhere), shown grouped by spaces with the currency code ("1 455
 VND"); a share rounds half up ("33%"; a share under 0.5% reads "< 1%").
 
 ### Reads (selectors)
-- `monthly_report(*, mode, month: date)` (the month's first day) → `MonthlyReport`, plain
-  frozen dataclasses (`CurrencyBlock`, `CategoryLine`, `WalletLine`, `MonthTotals`), no
+- `reports.report(*, mode, period, today)` → `Report`, plain
+  frozen dataclasses (`CurrencyBlock`, `CategoryLine`, `WalletLine`, `PeriodTotals`), no
   model instances; database sums grouped by currency, flow and category (no Python loop
-  over entries).
-- A month after this one (Asia/Ho_Chi_Minh) or outside 01/1900–12/2100 is refused
-  (`InvalidReportMonth`, "Chọn một tháng từ 01/1900 đến tháng này."). Reads only: no
-  write, no outbox, nothing to sync.
+  over entries), all in one transaction, so a sync in between cannot make them disagree.
+- `finance/periods.py`: the kinds, their limits and refusals. Reads only: no write, no outbox, nothing to sync.
 
 ### API
 | Method | Path | Purpose |
 |:---|:---|:---|
-| GET | `/api/ledger/report?month=2026-12` | The report (default: this month); 400 for a bad month |
+| GET | `/api/ledger/report?kind=month&month=2026-12` | The report (default: this month); 400 for a refused period, 422 for an unknown kind |
 
-It reads `{month, currencies: [{currency, totals: {income, expense, net}, expense,
-income, wallets, wallet_total, months}]}`, amounts as decimal text, shares as the text
-shown ("33%", "< 1%"), wallet and category ids with their names. The month goes in the query string
-(a date, not a name).
+It reads `{kind, first, last, currencies: [{currency, totals: {income, expense, net}, expense,
+income, wallets, wallet_total, rows}]}`, amounts as decimal text, shares as the text
+shown ("33%", "< 1%"), wallet and category ids with their names. The period goes in the query string
+(dates, not a name).
 
 ### Admin
 - **Báo cáo tháng**: a page of the ledger admin (`ledger/report/`), linked from the
@@ -778,14 +777,8 @@ months; trashed wallets counted nowhere; month bounds and the refusal; the API s
 empty states; the query count stays flat as entries grow; canary.
 
 ### Deferred
-- Totals converted to one currency, budgets per category, charts (Phase 9 UI dashboard),
-  a markdown export of the report, a yearly report: when the owner asks.
-- Nits left by review (for the next slice that touches finance): `monthly_report` opens
-  `transaction.atomic` (with `IMMEDIATE`, a write lock for a read, which no other read takes);
-  a second `"VND"` literal (`admin/wallets.py`); the report's label tests match substrings; the canary's last-month probe has no data to find and
-  its months are computed at import (a run across a month's end could fail); a currency
-  whose only wallets are closed at zero and idle that month loses its block, its
-  12-month history too.
+- Totals converted to one currency, charts (Phase 9 UI dashboard), a markdown export of the report: when the owner asks.
+- Known limits: an entry dated after today (only a clock set back makes one) counts in the year but in no month row.
 
 Decisions (owner, 2026-12-13): totals per currency, never converted; the 12-month table.
 Settled by Claude (technical): computed on every view, nothing stored or synced;

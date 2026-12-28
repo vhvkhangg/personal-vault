@@ -1,6 +1,6 @@
 # Report periods, budgets, repeats and bank e-mails
 
-The second part of `finance`, built on wallets, categories, transactions, the monthly report, possible duplicates and wallet checks
+The second part of `finance`, built on wallets, categories, transactions, the report, possible duplicates and wallet checks
 ([finance.md](finance.md)). Status: [PROGRESS.md](../PROGRESS.md).
 
 ## Purpose
@@ -47,7 +47,7 @@ Less typing and no surprises: most payments come in by themselves from the bank'
 | Năm | Chọn một năm từ 1900 đến năm nay. |
 
 `GET /api/ledger/report?kind=week|month|months|year` with `date`, `month`, `from` and `to`, or `year`; no `kind`: month. It answers `kind`, `first`, `last` in place of `month`, and `rows` (`{first, last, income, expense, net}`) in place of `months`.
-With this slice go the notes left in `finance.md` → Slice 3 → Deferred that touch the same lines, a currency that loses its block when its only wallets are closed at zero included.
+A currency keeps its block when its only wallets are closed at zero but it has entries in the last table. The form has `novalidate` (a box of another kind, hidden or not, must never stop "Xem"): the server refuses, in Vietnamese.
 
 ## Slice 2: Budgets
 **What it is.** An amount in one currency for one Chi category, from a month on, until another amount takes over. A month's budget is the newest one that starts in that month or before. An empty box means no budget; that too holds from its month on.

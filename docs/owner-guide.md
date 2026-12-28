@@ -96,24 +96,25 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 - **Lệch** thì app cho biết lệch bao nhiêu, liệt kê các giao dịch kể từ lần khớp trước, và ở phần **Gợi ý** chỉ ra giao dịch nào
   có thể ghi thừa, ghi ngược chiều (Chi thành Thu) hay đang nằm ở ví khác. Gợi ý chỉ là khả năng, nhìn lại rồi hãy sửa.
 - Quên ghi một khoản: bấm **Ghi khoản còn thiếu**. App điền sẵn ví, ngày và số tiền; chọn danh mục rồi lưu. Chưa bấm lưu thì
-  chưa có gì được ghi. Khoản này tính vào báo cáo tháng như mọi giao dịch.
+  chưa có gì được ghi. Khoản này tính vào báo cáo như mọi giao dịch.
 - Sửa hay xóa xong app quay lại lần đối chiếu và tự tính lại, không phải nhập lại số dư.
 - Nhập nhầm số dư: bấm **Xóa lần đối chiếu này** rồi nhập lại.
 - Sau này sửa một giao dịch cũ thì cột **Đối chiếu** có thể đổi từ "Khớp" thành "Lệch". Đó là dấu hiệu nên xem lại.
 - Dùng hai máy: đồng bộ cả hai trước khi đối chiếu, vì máy kia có thể còn giao dịch chưa gửi.
 
-### Báo cáo tháng
+### Báo cáo thu chi
 
-- Vào **Tài chính → Giao dịch → Báo cáo tháng** (có cả nút ở danh sách Ví). Chọn
-  **Tháng** rồi bấm **Xem**; mặc định là tháng này.
-- Mỗi tiền tệ một khối riêng (VND trước), không cộng chung: **Tổng quan** (Thu, Chi,
-  Chênh lệch), **Chi theo danh mục** và **Thu theo danh mục** (danh mục cha kèm phần
-  trăm, danh mục con bên dưới; "Chung" là phần ghi thẳng vào danh mục cha), bảng **Ví**
-  (Đầu tháng · Thu · Chi · Chuyển vào · Chuyển ra · Cuối tháng, để đối chiếu với app ngân
-  hàng) và **12 tháng gần đây**.
-- Chuyển tiền giữa các ví của anh không tính là Thu hay Chi. Bấm một danh mục hay một ví
-  để xem các giao dịch đó trong tháng; bấm một tháng trong bảng 12 tháng để mở báo cáo
-  tháng đó.
+- Vào **Tài chính → Giao dịch → Báo cáo** (có cả nút ở danh sách Ví). Chọn **Kiểu**, điền ô hiện ra rồi bấm **Xem**. Mở lên là tháng này.
+  - **Tuần**: chọn một ngày bất kỳ, app lấy cả tuần đó, từ thứ Hai đến Chủ nhật.
+  - **Tháng**: chọn tháng.
+  - **Nhiều tháng**: từ tháng nào đến tháng nào, tối đa 60 tháng.
+  - **Năm**: gõ năm, ví dụ 2026.
+- **Kỳ trước** và **Kỳ sau** chuyển sang tuần, tháng hay năm liền kề.
+- Mỗi tiền tệ một khối riêng (VND trước), không cộng chung: **Tổng quan** (Thu, Chi, Chênh lệch), **Chi theo danh mục** và
+  **Thu theo danh mục** (danh mục cha kèm phần trăm, danh mục con bên dưới; "Chung" là phần ghi thẳng vào danh mục cha), bảng
+  **Ví** (Đầu kỳ · Thu · Chi · Chuyển vào · Chuyển ra · Cuối kỳ, để so với app ngân hàng).
+- Bảng cuối để so sánh: 12 tuần gần đây, 12 tháng gần đây, hoặc từng tháng trong kỳ. Bấm một dòng để mở báo cáo của tuần hay tháng đó.
+- Chuyển tiền giữa các ví của bạn không tính là Thu hay Chi. Bấm một danh mục hay một ví để xem đúng các giao dịch đó trong kỳ.
 
 ### Phim: danh sách tập
 
