@@ -34,8 +34,8 @@ Less typing and no surprises: most payments come in by themselves from the bank'
 | Năm | "Năm" | January to December | "Từng tháng": the months up to this one |
 
 - The page shows only the boxes of the chosen kind (a small script; without it all show, and only those of the kind count). First filled in: today, this month, the last 6 months with this one, this year.
-- The current week, month or year counts up to today. A period that starts after today is refused.
-- Titles: "Báo cáo tuần 21/12/2026 – 27/12/2026", "Báo cáo tháng 12/2026", "Báo cáo từ 07/2026 đến 12/2026", "Báo cáo năm 2026". Links "Kỳ trước" and "Kỳ sau": the period of the same length before and after; left out where it would be refused.
+- A period is always the whole week, month or year of the calendar, in titles, links and the API; no transaction can lie after today, so nothing is cut off. One that starts after today, or that has a month after this one, is refused.
+- Titles: "Báo cáo tuần 21/12/2026 – 27/12/2026", "Báo cáo tháng 12/2026", "Báo cáo từ 07/2026 đến 12/2026", "Báo cáo năm 2026". Links "Kỳ trước" and "Kỳ sau": the week, month or year before and after, for several months as many months; left out where it would be refused.
 - The wallet table reads "Đầu kỳ" and "Cuối kỳ" for every kind. The last table is newest first; its rows open the report of that week or month, a row before 01/01/1900 stays text. Empty: "Kỳ này chưa có giao dịch."
 - Links to the ledger carry the period: a new filter "khoảng ngày" there reads "21/12/2026 – 27/12/2026" and shows only while used.
 
@@ -55,14 +55,15 @@ What is left at the end of a month is not added to the next one.
 
 - **Spent** = the Chi transactions of that month and currency in the category, its children included, as in the report. Money that comes back as Thu does not lower it; transfers never count.
 - A top category and its children may each have one; they are compared on their own, and no rule ties the sums. "Tổng" adds the top categories that have a budget and the children whose top category has none, and what was spent in just those.
-- **Which months**: this month and the 12 after it can be changed. Earlier ones are only shown, so an old month never changes.
+- **Which months**: this month and the 12 after it can be changed. Earlier ones are only shown, and a change counts from its own month on, so what an old month had does not move. (It can still change by what the other machine set in time but sent late, by taking a budget back out of a backup, and what was spent follows a category that moves.)
 - **"Áp dụng"**: "Từ tháng này trở đi" (default) or "Chỉ tháng này". It counts for the boxes that were changed. A month set alone is skipped by the months after it, which go on with the amount before it; its box reads "chỉ tháng này".
+  A box that was not changed is never touched, whatever is chosen: to keep the amount of a month set alone, type it again in the month after it.
   A change "từ tháng này trở đi" does not touch a later month that was set itself: "Tháng 02/2027 đã có ngân sách riêng cho Quà tặng nên giữ nguyên." (each such category, its first such month).
 - **Words**: less than 80% "Còn 1 800 000"; from 80% "Sắp hết, còn 300 000"; exactly all "Vừa hết"; more "Vượt 150 000".
 
-**Page "Ngân sách"** (`ledgerentry/budgets/`), title "Ngân sách tháng 12/2026": a month box with "Xem", "Tháng trước", "Tháng sau"; "Tiền tệ" only when an open wallet has another one than VND; then every Chi category as a tree: Danh mục · Ngân sách (a box) · Đã chi · Còn lại · Tháng trước đã chi.
+**Page "Ngân sách"** (`ledgerentry/budgets/`), title "Ngân sách tháng 12/2026": a month box with "Xem", "Tháng trước", "Tháng sau"; "Tiền tệ" only when an open wallet or a budget has another one than VND; then every Chi category as a tree: Danh mục · Ngân sách (a box) · Đã chi · Còn lại · Tháng trước đã chi.
 Below: Tổng, "Áp dụng", "Lưu". Help above: "Đặt một lần, các tháng sau tự dùng lại. Ví dụ: 3000000. Để trống: không đặt ngân sách."
-**Report of a month**: "Chi theo danh mục" gains "Ngân sách" and "Còn lại" ("—" without one). **After saving a Chi** in the admin, one line for the category and one for its top category, each only when it is at 80% or more:
+**Report of a month**: "Chi theo danh mục" gains "Ngân sách" and "Còn lại" ("—" without one); as before it lists only categories with spending. **After saving a Chi** in the admin, one line for the category and one for its top category, each only when it is at 80% or more:
 "Ăn uống tháng 12/2026: đã chi 2 700 000 trên 3 000 000 VND, còn 300 000." or as in walk-through 5; on 100% "…, vừa hết.". A transaction of another month speaks of its own month.
 
 | Case | Text |
@@ -81,8 +82,9 @@ Slice 3 adds "3 khoản cần xem lại.", Slice 4 the line of a broken Gmail co
 
 An amount that is refused: nothing is saved at all, the text stands at that amount and everything typed stays.
 
-**Model** `Budget` ("ngân sách"), a synced record: `category` (FK, CASCADE), `currency` (FK, PROTECT), `month` (its first day), `amount` (minor units, > 0, or null = none), `only_this_month`, `rev`. Unique by category, currency and month: when a month that starts an amount is then set alone, that amount moves to the next month without a row that is set alone, unless one starts there. Its id is worked out from those three, so both machines
-setting the same month is one record: one version when the amounts are equal, else a conflict to choose in. A row is never deleted, only emptied; deleting a category takes its budgets with it.
+**Model** `Budget` ("ngân sách"), a synced record: `category` (FK, CASCADE), `currency` (FK, PROTECT), `month` (its first day), `amount` and `month_amount` (minor units, null or ≥ 0, not both null), `rev`. Unique by category, currency and month. `amount` is what holds **from** this month on, `month_amount` what holds **in** this month only; 0 is "no budget", null is "nothing set here".
+A month has its `month_amount`, else the newest `amount` at or before it. So a month set alone leaves the amount it sits on where it was, and both travel and conflict as one choice: whoever wins February also wins the months that follow from it.
+The id is worked out from category, currency and month, so both machines setting the same month is one record: no conflict when they made the same change to the same version, else a conflict to choose in. A row is never deleted, only emptied; deleting a category takes its budgets with it, and its confirmation page is refused when a budget changed meanwhile.
 `GET /api/budgets?month=&currency=` · `PUT /api/budgets` `{month, currency, only_this_month, budgets: [{category, amount}]}`: only the categories named change, all or none.
 
 ## Slice 3: Repeats
@@ -101,11 +103,13 @@ setting the same month is one record: one version when the amounts are equal, el
 - **The days** are always counted from the first one: 31/01, 28/02, 31/03; 29/02 yearly is 28/02 in other years.
 - **Due**: every such day from the day the repeat was added up to today that was neither entered nor skipped. Weeks without opening the app: all of them wait, oldest first. When Lặp lại, Cách mấy kỳ or Ngày đầu tiên change, counting starts again from today; other changes hold for every one not entered yet.
 - **Coming**: the page lists the next 7 days under "Sắp tới", to read only.
-- **Looks the same**: a visible transaction of the same type and wallets, at most 3 days from the due day, with the same amount (without an amount: the same category), that no other due day has taken; the nearest day first, one per row.
+- **Looks the same**: a visible transaction of the same type and wallets, at most 3 days from the due day, with the same amount (without an amount: the same category), that no other due day has taken; the nearest day first, one per row. When two days name one transaction all the same (each machine took it for another repeat), it settles the older one and the other day waits again.
+- "Bỏ qua" always works, whatever is wrong with the wallet or the day, so nothing blocks the list.
 - **Deleting** a repeat stops the reminders; its transactions stay. Deleting a transaction does not bring its reminder back; "Nhắc lại" on the repeat's page does, and that day then waits until it is entered or skipped, whatever the schedule says by then.
 
 **Page "Cần xem lại"** (`ledgerentry/review/`): button on the ledger list with the number, "Cần xem lại (3)", and the section "Khoản đến hạn": Ngày · Khoản · Ví · Danh mục · Số tiền (a box, filled in) · "Ghi" · "Sửa rồi ghi" · "Bỏ qua".
-"Ghi" enters it on its due day; "Sửa rồi ghi" opens the add form filled in; saved, it settles the row and comes back here. At most 100 rows. A repeat's page lists its last 12 days: "Đã ghi" (a link to the transaction), "Bỏ qua" (each with "Nhắc lại") or "Đang chờ".
+"Ghi" enters it on its due day; "Sửa rồi ghi" opens the add form filled in; saved, it settles the row and comes back here. At most 100 rows. A repeat's page lists its last 12 days, with "Xem tất cả" for the older ones: "Đã ghi" (a link to the transaction, or "giao dịch đã xóa"), "Bỏ qua" (each with "Nhắc lại") or "Đang chờ".
+The ledger gains the filter "nguồn": "Tự nhập", "Khoản lặp lại". It says how a transaction was entered and never changes: not when it is edited, not when its repeat is deleted, not when a due day is attached to it.
 
 | Case | Text |
 |:---|:---|
@@ -113,15 +117,16 @@ setting the same month is one record: one version when the amounts are equal, el
 | Entered, skipped, taken | Đã ghi “Tiền nhà” ngày 05/01/2027. · Đã bỏ qua lần này. · Đã gắn với giao dịch có sẵn. |
 | No amount in the row | the amount text of a transaction |
 | Closed wallet | Ví đã đóng: sửa khoản lặp lại để chọn ví khác, hoặc xóa khoản đó. |
-| Settled meanwhile | Khoản này đã được xử lý ở nơi khác (đồng bộ hoặc tab khác) nên chưa ghi gì. |
+| Settled or changed meanwhile | Khoản này đã thay đổi hoặc được xử lý ở nơi khác (đồng bộ hoặc tab khác) nên chưa ghi gì. Đây là danh sách mới nhất. |
 | The suggested transaction changed | Giao dịch đó đã thay đổi hoặc bị xóa nên chưa gắn. Xem lại danh sách mới. |
 | Other currency | Khoản lặp lại chỉ chuyển được giữa hai ví cùng tiền tệ. |
 | Tên · Cách mấy kỳ · days | Tên cần có chữ hoặc số, tối đa 200 ký tự. · Cách mấy kỳ là số từ 1 đến 12. · Ngày cuối không được trước ngày đầu tiên. |
-| Deleting its category | Danh mục đang dùng cho một khoản lặp lại: đổi danh mục ở khoản đó trước. |
+| Deleting its category | Danh mục đang dùng cho một khoản lặp lại: đổi danh mục ở khoản đó trước. Không thấy khoản đó thì ví của nó đang trong thùng rác: khôi phục ví trước. |
 | More than 100 | Đang hiện 100 khoản cũ nhất trong 140. |
 
-**Models**, both synced records with a `rev`: `Recurring` ("khoản lặp lại": the fields above, `remind_from`; `wallet`, `to_wallet` CASCADE, `category` PROTECT) and `RecurringTurn` ("lần đến hạn": `recurring` CASCADE, `due_on`, `state` open, recorded or skipped, `entry` SET_NULL). A turn is written as
-a mail is (Slice 4, Two machines): first as open, with an id and `rev` worked out from the repeat and the day, then what was decided; the id of its transaction comes from the open version. So "Ghi" pressed on both machines before they sync is one transaction, or one conflict when the amounts differ. A repeat with a wallet in the trash shows nowhere. A wallet named only by repeats can be deleted, and they go with it.
+**Models**, both synced records with a `rev`: `Recurring` ("khoản lặp lại": the fields above, `remind_from`; `wallet`, `to_wallet` CASCADE, `category` PROTECT) and `RecurringTurn` ("lần đến hạn": `recurring` CASCADE, `due_on`, `state` open, recorded or skipped, `entry` SET_NULL; recorded without an entry: it was deleted, the day stays settled). `LedgerEntry` gains `source` (manual, repeat). The id of a turn is worked out from the repeat and the day, so one day is one record on both machines: the same decision on both is no conflict, another one is a conflict to choose in.
+The transaction is an ordinary one with an id of its own, because its id says when it was entered and the wallet checks count on that. So "Ghi" pressed on both machines before they sync makes two transactions and a conflict on the turn, which shows both (day, amount, wallet); the owner deletes the one too many, and "Có thể trùng" points at it when the amounts are equal. The same holds for entered here and skipped there.
+A payment that was entered stays valid whatever happens to its repeat. A repeat with a wallet in the trash shows nowhere. A wallet named only by repeats can be deleted, and they go with it.
 `/api/recurring` (GET, POST), `/api/recurring/{id}` (GET, PATCH, DELETE), `GET /api/ledger/review`, `POST /api/recurring/{id}/turns/{date}` `{action: record|skip|take|reopen, amount, entry}`.
 
 ## Slice 4: Bank e-mails
@@ -132,24 +137,25 @@ Done once, by the owner, on one machine; the other gets the transactions by sync
 4. "Chọn file vừa tải ở đây, bấm “Kết nối với Gmail” và cho phép đọc thư. Google sẽ đưa bạn về lại trang này." Then: "Kết nối xong thì xóa file đó trong thư mục Tải xuống được rồi."
 5. **"Xem thử"**: what the app understood of the newest 20 e-mails (Ngày · Loại thư · Nơi nhận · Số tiền · Số cuối · Đọc được không). Nothing is saved. Then "Đọc thư từ ngày" (today; at most 12 months back) and "Bắt đầu đọc".
 
-"Quyền Google cấp là đọc cả hộp thư, vì Google không có quyền hẹp hơn. App chỉ hỏi thư của ba địa chỉ: mbebanking@mbbank.com.vn, mbcard@mbbank.com.vn, no-reply@momo.vn." stands above step 4. "Ngắt kết nối" takes the permission back at Google and removes the key from this machine; transactions stay.
+"Quyền Google cấp là đọc cả hộp thư, vì Google không có quyền hẹp hơn. App chỉ hỏi thư của ba địa chỉ: mbebanking@mbbank.com.vn, mbcard@mbbank.com.vn, no-reply@momo.vn." stands above step 4. "Ngắt kết nối" removes the key from this machine only; transactions stay. Under it: "Máy kia vẫn đọc thư. Muốn thôi hẳn trên cả hai máy: gỡ quyền của app ở trang tài khoản Google." with the link (Google takes a permission back for the whole project, so for both machines at once). The page names the mailbox it reads; one that is another than the mailbox of the mails already here is refused: "Đây là hộp thư khác với hộp thư đang dùng: đăng nhập đúng Gmail nhận thư ngân hàng."
 
 ### Reading
-- After every automatic sync (at the start, then every 15 minutes) and with "Đọc thư ngay". Only the three senders, from the chosen day on, trash and spam included, since the owner may have deleted one before it was read. At most 200 e-mails a run, oldest first; the rest in the next.
+- After every automatic sync (at the start, then every 15 minutes) and with "Đọc thư ngay". Only the three senders, from the chosen day on, trash and spam included, since the owner may have deleted one before it was read. What was read is known by its record, not by a time: a run lists every page of ids since the chosen day (Vietnam time; after a complete run, since a week before it), drops those already here, and reads the rest oldest first, at most 200; the next run goes on. One run at a time, and "Xem thử" starts none. A failed sync does not stop the reading.
 - **Fixed rules, one reader per kind of mail** (Strategy in a registry). Taken: the day (Vietnam time), the amount, who gets it, the content, the reference, the last 4 digits of the account or card. The text of the mail itself is never kept.
   | Mail | Amount | Nơi nhận |
   |:---|:---|:---|
   | MB transfer | Số tiền giao dịch | Người thụ hưởng; the content goes into the note |
   | MB card | Giao dịch gần nhất, only below zero | Nội dung (the shop) |
   | MoMo | the total: after discounts, with the fee | the service |
-- Every field in exactly the expected form, or the mail counts as not read: nothing is guessed. So does a "Tình trạng" that is not success.
-- **Is it really from the bank?** The sender's address must match and Google's own check of the mail (`Authentication-Results`, written by `mx.google.com`) must have passed for that domain; a mail without it is never entered by itself.
+- Every field in exactly the expected form, or the mail counts as not read: nothing is guessed, its fields stay empty and the reason is kept with it, so the other machine can explain it too. So does a "Tình trạng" that is not success.
+- **Is it really from the bank?** Exactly one From address, one of the three; and in the topmost `Authentication-Results`, which must be by `mx.google.com`, exactly one DMARC result, "pass", for that address's domain. Anything else (none, two, another domain, a form that cannot be read) waits for the owner, and what is entered from such a mail never teaches the app anything.
+- **Two notices of one payment**: the same kind of mail with a reference that another mail here has already waits: "Ngân hàng đã báo khoản này ở thư ngày 25/12/2026. Trùng thì bấm “Bỏ qua”."
 - Another subject from these senders (advertising, notices) is no transaction: it stands under "Thư khác" on the page with its day and subject, the newest 50, so that a changed subject line does not go unseen.
 
 ### What is entered at once
-A mail whose amount is in the wallet's currency, whose last digits belong to one open wallet, and whose Nơi nhận was entered before with "Lần sau tự ghi". It takes Loại, category or receiving wallet of the newest such transaction **as it is now**: the owner corrects
-one transaction and the next follows. Unticking the box on that newest one makes the app ask again. Note: "Nơi nhận · nội dung", at most 200 characters.
-Names are compared as everywhere (upper and lower case, accents and punctuation do not matter), within one kind of mail.
+A mail whose amount is in the wallet's currency, whose last digits belong to one open wallet, and whose Nơi nhận was entered before with "Lần sau tự ghi". It takes Loại, category or receiving wallet of the newest transaction from that Nơi nhận **as it is now**: the owner corrects
+one transaction and the next follows. The newest one decides alone, by the time of its mail: without the tick, deleted, or in a conflict that waits for the owner, the app asks again and does not look at older ones. Everything is checked as for a transaction typed by hand (open wallets, not the same one twice, dates). Note: "Nơi nhận · nội dung", at most 200 characters.
+Names are compared whole, as everywhere in the app (upper and lower case and spaces do not matter, accents do), within one kind of mail.
 
 **Everything else waits** in "Cần xem lại" and is **not a transaction yet**: no balance, report or budget counts it. The wallet list and the wallet's checks say so: "3 thư của ví này đang chờ xem lại."
 
@@ -160,13 +166,13 @@ Names are compared as everywhere (upper and lower case, accents and punctuation 
   with a choice. A row that is refused stays, with its reason; the others go through: "Đã ghi 5 khoản." and, when some stay, " 1 dòng chưa ghi được: xem lý do ở dòng đó." "Bỏ qua": "Đã bỏ qua thư này."
   A row settled on the other machine or in another tab meanwhile gives the text of Slice 3.
 - "Lần sau tự ghi" starts ticked for card and MoMo mails (a shop) and empty for transfers (a person). A Nơi nhận known without the tick has its last choice filled in.
-- **Foreign amounts** always wait: the foreign figure is shown, and Số tiền is a box filled in with foreign amount × (VND ÷ foreign) of the last payment entered for that shop in that currency, rounded to whole VND, else empty. No rate is fetched.
+- **Foreign amounts** (a currency that is not the wallet's) always wait: the foreign figure is shown, and Số tiền is a box filled in with foreign amount × (paid ÷ foreign) of the last payment entered for that shop in the same two currencies, rounded to the wallet's smallest unit, else empty. No rate is fetched.
 
 | Why it waits | Text in the row |
 |:---|:---|
 | New Nơi nhận, or no tick | (none) |
 | Foreign amount, filled in · empty | Ước tính từ lần trước: sửa theo số ngân hàng đã trừ. · Nhập số tiền ngân hàng đã trừ. |
-| Number unknown · on two wallets | Chọn ví cho số cuối 4321 ở trên trước. · Hai ví cùng ghi số cuối này: sửa ở một ví. |
+| Number unknown · on two wallets | Chọn ví cho số cuối 4321 ở trên trước. · Hai ví cùng ghi số cuối này: sửa ở một ví, hoặc bấm “Sửa rồi ghi” để chọn ví. |
 | Closed wallet | `WalletClosed` |
 | Before the wallet's start | Trước ngày bắt đầu của ví: số dư đầu có thể đã tính khoản này. Đúng vậy thì bấm “Bỏ qua”. |
 | Google's check failed | Không chắc thư này do ngân hàng gửi. Mở thư kiểm tra trước khi ghi. |
@@ -174,14 +180,19 @@ Names are compared as everywhere (upper and lower case, accents and punctuation 
 
 ### A transaction that came from a mail
 - Its page shows "Nguồn: thư MB ngày 25/12/2026" and the box "Lần sau tự ghi"; the ledger gets the filter "nguồn" (Thư ngân hàng, Khoản lặp lại, Tự nhập). It can be changed like any other.
-- Deleted, it does not come back: its mail becomes "Bỏ qua". "Thư ngân hàng" lists what was skipped in the last 90 days with "Đưa lại".
+- Deleted, it does not come back: its mail then counts as "Bỏ qua". "Thư ngân hàng" lists the mails of the last 90 days without a transaction, with "Đưa lại".
 - Typed by hand as well: "Có thể trùng" shows both, as for anything entered twice.
 
 ### Two machines, one mail
-`BankMail` ("thư ngân hàng"), a synced record: `kind`, `message_id` (Gmail's, unique), `sent_at`, what was read (above), `state` (waiting, entered, skipped, other), `remember`, `entry` (SET_NULL), `rev`. Its id and first `rev` are worked out from the message id and from what was read; what is decided is always a **second** change on top.
+`BankMail` ("thư ngân hàng"), a synced record: `kind`, `message_id` (Gmail's, unique), `sent_at`, what was read (above, each may be empty), `subject` (only of "Thư khác"), `problem` (none, not read, check failed), `state` (waiting, settled, other), `round`, `rev`. It does not say what was decided: **a settled mail with a transaction is entered, one without is skipped.** So nothing can contradict the ledger, whatever is deleted or brought back, here or there.
+`LedgerEntry` gains `mail` (SET_NULL) and `remember` ("Lần sau tự ghi"); `source` gains "Thư ngân hàng". Amount, wallet, type, category and `remember` are one choice in a conflict.
+- The mail's id is worked out from the message id alone, its first `rev` from what was read; settling it has a `rev` worked out from the one before.
+- The transaction's id is worked out from the message id and `round`, with the time of the mail in it (the wallet checks read it as the moment of entry, and that is when the money left); its `rev` from all it holds. "Đưa lại" adds one to `round`, so what was deleted never comes back under its old id; it is refused while the transaction is there.
 So by the rules of [sync.md](sync.md) (Each record's history):
-- both read it, one enters it: the other follows; both enter it the same way, by hand or by itself: one transaction, no conflict (its id comes from the waiting version of the mail, its `rev` from what it holds; brought back after a delete, the mail has a new version, so the new transaction has an id of its own);
-- entered in two different ways: one transaction and one conflict to choose in, never two transactions.
+- both machines read and enter it the same way: one transaction, no conflict;
+- entered in two different ways, the tick included: one transaction, one conflict with everything in it;
+- entered here, skipped there: the transaction stays, since it is the one that says something; the owner deletes it if it was wrong;
+- two versions of the app read it differently: one mail and one transaction, each with a conflict to choose in.
 
 ### When something is wrong
 
@@ -199,22 +210,22 @@ So by the rules of [sync.md](sync.md) (Each record's history):
 API: `/api/wallets` gains `mail_tails`; `GET /api/bank-mail` (state and list), `POST /api/bank-mail/{id}` `{action: record|skip|reopen, …}`, `POST /api/bank-mail/read`. Connecting is only in the admin.
 
 ### How it talks to Google
-Standard library only (`urllib`, `email`, `html.parser`), behind an adapter with a fake for tests; Google's client library would bring several packages for four requests. OAuth for desktop apps with PKCE and `state`; the answer comes back to the app's own address on `127.0.0.1` with a code that works once; it is used at once and the page leads on to a clean address. Scope `gmail.readonly`.
+Standard library only (`urllib`, `email`, `html.parser`), behind an adapter with a fake for tests; Google's client library would bring several packages for four requests. OAuth for desktop apps with PKCE (S256) and a `state` that belongs to the session, works once and ends after 10 minutes; the attempt lives in memory only. It starts and comes back on `127.0.0.1`, never `localhost`. The page it comes back to always leads on to a clean address, whatever happened, and never through the login page (which would carry the code along in its address); without a login nothing is exchanged and the owner starts again. Nothing of it is logged, by the development server either. Scope `gmail.readonly`; Google's addresses are fixed in the code.
 The client file's two values and the refresh token live in Windows Credential Manager of that machine: never in the database, a log, a URL of ours, a backup or a bundle. Kept only on this machine, not synced: from which day to read, the last run and its problem.
 
 **Checked in Google's pages (2026-12-28)**: a Personal-mode project serves only the account that made it, needs no verification, shows no warning and is free of the 7-day limit; the kind cannot be changed later; a refresh token ends when the password changes (Gmail scopes) or after six months unused.
-**Not said there, so tried first, before the code is written**: that Personal mode gives `gmail.readonly`, and that the way back may have a path. If the first fails: an "External" project set "In production", where Google shows a warning once. The layout of the three mails is taken from real ones, with made-up values in the tests.
+**Not said there, so tried first, before the code is written**: that Personal mode gives `gmail.readonly`, and that the way back may have a path. If the first fails: a **new** project of the kind "External" set "In production", where Google shows a warning once (a Personal one cannot be changed). The layout of the three mails is taken from real ones, with made-up values in the tests.
 
 ## Where it all goes
 - **Sync**: `finance.budget`, `finance.recurring`, `finance.recurringturn`, `finance.bankmail` ("Ngân sách", "Khoản lặp lại", "Lần đến hạn", "Thư ngân hàng") travel as transactions do; the bundle format stays, the other machine updates the app first. In a conflict amount, wallet, type and category are one choice, as they are for a transaction.
-- **Migrations** only add tables and one wallet column. No new dependency. **Export**: `wallets.md` and `ledger.md` as today; the new records join the full export (step 8 of the list).
+- **Migrations** only add tables, the wallet's column and the transaction's "nguồn". No new dependency. **Export**: `wallets.md` and `ledger.md` as today; the new records join the full export (step 8 of the list).
 - **Privacy**: finance is never NSFW, so everything answers the same with and without the PIN. Addresses hold ids, dates and fixed words only; logs ids and counts. Google learns only that the app asks for the mails of three senders. The canary gains each new record, page and endpoint.
 - Every write goes through a service with the outbox; one that changes nothing writes nothing.
 
 ## Tests (written first)
 Reports: week bounds over a year's end, 60 and 61 months, this period up to today, the row tables, wallet start and end against the balance, links with the period. Budgets: the amount that holds for a month (property test against a list by hand), only this month, past and far months, spent with children, 79, 80, 100
-and 101%, all or none, both machines. Repeats: days that do not exist, every 2 weeks and 3 months, long absence, a changed schedule, the look-alike and its near misses, each action twice, both machines. Mails: each kind from made-up mails, every wrong form is "not read", forged and unchecked senders, foreign amounts, what is remembered and forgotten, deleted and brought back,
-trash and spam, 201 mails, a lost permission, no key or token in logs, pages, database and bundles; two machines in every order of reading, entering and syncing. The walk-throughs, every text, canary, migrations both ways.
+and 101%, all or none, both machines. Repeats: days that do not exist, every 2 weeks and 3 months, long absence, a changed schedule, the look-alike and its near misses, each action twice, both machines. Mails: each kind from made-up mails, every wrong form is "not read", forged, doubled and unchecked senders, a wrong or used `state`, a logout meanwhile, another mailbox, one reference twice, foreign amounts, what is remembered and forgotten, deleted and brought back,
+trash and spam, 201 mails, a run cut off in the middle, a mail of 00:30 on the first day, a lost permission, no key or token in logs, pages, database and bundles; two machines in every order of reading, entering and syncing. The walk-throughs, every text, canary, migrations both ways.
 
 ## Looked at (2026-12-28)
 - **Actual** lists what is expected and links a real transaction to it when the day is within 2 days and the amount about the same; its schedules can also enter by themselves. Taken: expected and real are two things that get linked. Not taken: linking or entering without a press (owner: repeats only remind).

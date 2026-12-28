@@ -1,0 +1,30 @@
+# Plan: the report for a week, a month, several months or a year
+
+**Goal**: "Báo cáo tháng" becomes "Báo cáo" with four kinds of period; the ledger can be filtered on a stretch of days.
+Spec, read first: `docs/modules/budgets-repeats-mail.md` → Slice 1; `docs/modules/finance.md` → Slice 3 (its rules hold for every kind, and its Deferred notes). Written after `finance-0-split.md`: the files are packages now.
+Approved by the owner (2026-12-28): the spec. No model, migration or dependency.
+
+## Code
+- `finance/periods.py` (new, pure, no ORM): `PeriodKind` (`StrEnum` week, month, months, year); frozen `Period(kind, first, last)`, always whole calendar weeks, months or years (a week of today ends after today; nothing is cut, since no entry lies after today), with `previous(*, today)` and `next(*, today)` (whole weeks, months, years; N months for several months; None where the period would be refused), and `rows(*, today)` (the periods of the last table, newest first). One parser per kind in a registry (Pattern: Strategy), called by
+  `parse_period(kind, params, *, today)`; each kind has its own error with the text of the spec's table (`InvalidReportMonth` stays the one of Tháng). A missing box takes its default (today, this month, the last 6 months, this year); `months` with only one of its two ends is refused. Dates are `YYYY-MM-DD`, months `YYYY-MM`, years four digits, nothing else. Upper bound: `min(today, LAST_OPENED_ON)`, for the defaults too. A link to a week carries its Monday, a day that is always accepted.
+- `finance/reports.py`: `monthly_report(mode, month)` → `report(*, mode, period, today)`, `MonthlyReport` → `Report(period, currencies)`, `MonthTotals` → `PeriodTotals(first, last, income, expense, net)`, `CurrencyBlock.months` → `rows`. The totals of the period and the sums of the last table are database sums (`TruncMonth`; weeks by `TruncWeek`, Monday first); the period's own totals never depend on the table.
+  A currency has a block when it has a wallet row **or** anything in its last table (today such a currency disappears); without wallet rows the table "Ví" is left out (its `minor_units` then come with the sums). The `transaction.atomic` stays: the queries must see one ledger. The second `"VND"` literal goes to one constant.
+- API `get_ledger_report`: `kind` as an enum (another word: 422), `date`, `month`, `from`, `to`, `year` as text; boxes of another kind are ignored; refused: 400 with the text. Answer: `{kind, first, last, currencies: [… rows]}`.
+- Admin `report_view` and its templates: a form with "Kiểu" and all boxes, each with its label; `static/finance/report-form.js` shows those of the chosen kind (no inline script). Titles, "Kỳ trước", "Kỳ sau", "Đầu kỳ", "Cuối kỳ", the names of the last table and the refusals exactly as in the spec; a refusal shows this month with kind Tháng.
+  The two links "Báo cáo tháng" become "Báo cáo". First column of the last table: "Tuần" (`21/12/2026 – 27/12/2026`) or "Tháng" (`12/2026`).
+- `LedgerPeriodFilter` ("khoảng ngày", `?period=2026-12-21..2026-12-27`): in the filter list only while used, reads `21/12/2026 – 27/12/2026`; a value it cannot read, or the wrong way round, gives an empty list and shows as "không đọc được": `lookups` must return a row whenever the parameter is there, or Django drops the filter and shows everything. Every report link to the ledger uses it in place of `occurred_on__year` and `__month`; wallet links stay wallet + period, without the currency (that filter reads the paying wallet and would lose transfers from another currency); "Chung" stays text.
+
+## Tests first
+- `periods`: weeks over a year's end (31/12/2026 is in 28/12/2026 – 03/01/2027), a Monday and a Sunday, 01/01/1900, today, tomorrow refused though its week has begun; months: 60 kept, 61 refused, one month, the wrong way round, one end missing, a month to come; year 1899, 1900, this one, the next; every badly formed text; today in 2101 (every default and link still works). `previous` and `next` for each kind at both limits; `previous` of `next` is the period (property test).
+- Defaults of each kind; the rows of each kind (12 weeks, 12 months, all months of 5 years, a year up to this month, a past year whole).
+- Report: for each kind, totals, categories, shares and wallet rows against entries added by hand; an entry on the first and on the last day counts, the day before and after not; Cuối kỳ of a period with today equals the balance in the wallet list; Đầu kỳ equals Cuối kỳ of the period before for a wallet that is in both, and is the opening balance for one opened inside the period; the sum of a year's rows is the year (property test over random entries). Transfers in no total. The closed-at-zero currency keeps its block and table. The number of queries does not grow with entries or months.
+- Page: walk-throughs 1 and 2; every title, refusal, label and empty state with exact text (`<th>` and `<h3>` compared whole, not as substrings); without the script all boxes are there; the links of the last table and of both sides; a row before 1900 is text; each ledger link opens exactly the entries of the period, for a wallet, a category and a child, per currency.
+- Filter: absent when not used; kept together with the others; a bad value and the wrong way round against a ledger with entries; the change page returns to it.
+- API: each kind, the defaults, 422 and 400, the shape; `test_api.py` names all parameters as a set instead of the first one.
+- Canary: `probes.py` and `test_admin_canary.py` for every kind, with data in the previous month too, and dates worked out when the test runs, not at import; the filter.
+
+## Checks to run
+`uv run pytest backend/apps/finance backend/tests/test_api.py backend/tests/test_architecture.py backend/tests/test_owner_text.py`; the canary scan with `-k "ledger or finance or report"`; the light `check.py` steps.
+
+## Done when
+Every rule and text above has a passing test, the old tests of the monthly report hold for kind Tháng (only names and labels changed), and nothing says "Báo cáo tháng" but the title of a month.
