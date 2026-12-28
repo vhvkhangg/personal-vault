@@ -149,19 +149,19 @@ Done once, by the owner, on one machine; the other gets the transactions by sync
   | MB transfer: mbebanking@, "Thong bao giao dich thanh cong" | Ngày, giờ giao dịch `DD-MM-YYYY hh:mm:ss` | Số tiền giao dịch `(VND) 9,999,999.00` | Người thụ hưởng `NAME - account`, sometimes with ` (bank)`; Nội dung chuyển tiền is the content, Số tham chiếu the reference | Tài khoản trích nợ `BANK - 9999999999 (VND)` |
   | MB card: mbcard@, "Thông báo thông tin giao dịch thẻ" | the same label, `YYYY-MM-DD hh:mm:ss` | Giao dịch gần nhất `-999,999 VND`, `-12.34 USD`: only below zero | Nội dung (the shop); no reference, no status | Thông tin thẻ `999999....9999` |
   | MoMo: no-reply@, "Giao dịch thành công" | Thời gian `YYYY-MM-DD hh:mm:ss` | Tổng cộng `999.999`, always VND: after discounts, with the fee | Dịch vụ; Mã giao dịch is the reference | Nguồn tiền: "Ví MoMo" gives `momo` |
-- The page of a mail is read as its pieces of text in order (one per cell, `div` or line): a label must stand there exactly once, as a whole piece, and the piece after it is its value; an empty cell is an empty piece, so a missing value is never replaced by the text after it. So two cells and two `div`s read the same.
+- The page of a mail is read as its pieces of text in order (one per cell, `div` or line): a label must stand there exactly once, as a whole piece, and the piece after it is its value; an empty cell is an empty piece, so a missing value is never replaced by the text after it. A value broken by a line break inside its cell is not read (only the content may have one): `65<br>.000` must not become 65. So two cells and two `div`s read the same.
 - **Nguồn tiền** other than "Ví MoMo" (Claude, 2026-12-29): the money left another account, and MB may announce the same payment. It always waits, with its source shown.
 - **A MoMo transfer to a person** (assumption, no sample yet: "Dịch vụ" then says "Chuyển tiền…" and not to whom): a Dịch vụ with the words "chuyển tiền" always waits, its tick starts empty and cannot teach the app.
 - For a transfer the whole of "Người thụ hưởng" is compared, account included, since two people can have one name; the row and the note show only the name.
-- Every field in exactly the expected form, or the mail counts as not read: nothing is guessed, its fields stay empty and the reason is kept with it, so the other machine can explain it too. So does a "Tình trạng" that is not success.
-- **Is it really from the bank?** Exactly one From address, one of the three; and in the topmost `Authentication-Results`, which must be by `mx.google.com`, exactly one DMARC result, "pass", for that address's domain. Both headers are read as they came, before any decoding, since a decoded one can be made to say anything. Anything else (none, two, another domain, a form that cannot be read, a mail built to hold the reader up: over 5 MB, a header over 8 KB, more than 200 parts) waits for the owner, and what is entered from such a mail never teaches the app anything.
-- **Two notices of one payment**: the same kind of mail with a reference that another mail here has already waits: "Ngân hàng đã báo khoản này ở thư ngày 25/12/2026. Trùng thì bấm “Bỏ qua”."
+- Every field in exactly the expected form, or the mail counts as not read: nothing is guessed, its fields stay empty and the reason is kept with it, so the other machine can explain it too. So does a "Tình trạng" that is not success, in any of the three kinds, and a transfer whose account is in another currency than its amount.
+- **Is it really from the bank?** Exactly one From address, one of the three; and in the topmost `Authentication-Results`, which must be by `mx.google.com`, exactly one DMARC result, "pass", for that address's domain. Both headers are read as they came, before any decoding, since a decoded one can be made to say anything. Anything else (none, two, another domain, a form that cannot be read, a mail built to hold the reader up: over 5 MB, one of the headers it reads over 8 KB, more than 200 parts) waits for the owner, and what is entered from such a mail never teaches the app anything, and its number is not asked about. The check trusts what Gmail writes about a mail it received; it proves the sender's domain, not that a payment is new.
+- **Two notices of one payment** wait: "Có thể khoản này đã được báo ở thư ngày 25/12/2026. Trùng thì bấm “Bỏ qua”." That is a mail of the same kind with the same reference; or, for the card mails, which have none, with the same card, time to the second, amount and Nơi nhận; or an MB mail of the same day, amount and wallet as a MoMo payment "paid from elsewhere" that is entered already.
 - Another subject from these senders (advertising, notices) is no transaction: it stands under "Thư khác" on the page with its day and subject, the newest 50, so that a changed subject line does not go unseen.
 
 ### What is entered at once
 A mail whose amount is in the wallet's currency, whose last digits belong to one open wallet, and whose Nơi nhận was entered before with "Lần sau tự ghi". It takes Loại, category or receiving wallet of the newest transaction from that Nơi nhận **as it is now**: the owner corrects
-one transaction and the next follows. The newest settled mail from it decides alone (by its time, then its id): skipped, its transaction deleted, turned into a Thu, without the tick, or in a conflict that waits for the owner, the app asks again and does not look at older ones. Everything is checked as for a transaction typed by hand (open wallets, not the same one twice, dates). Note: "Nơi nhận · nội dung", at most 200 characters.
-Names are compared whole, as everywhere in the app (upper and lower case and spaces do not matter, accents do), within one kind of mail.
+one transaction and the next follows. The newest settled mail from it decides alone (by its time, then its id): skipped, its transaction deleted, turned into a Thu, without the tick, or in a conflict that waits for the owner, the app asks again and does not look at older ones. A mail teaches only when Google's check passed and it was read. Everything is checked as for a transaction typed by hand (open wallets, not the same one twice, dates). Note: "Nơi nhận · nội dung", at most 200 characters.
+Names are compared whole (upper and lower case and spaces do not matter; accents and signs do, "C++" is not "C"), within one kind of mail.
 
 **Everything else waits** in "Cần xem lại" and is **not a transaction yet**: no balance, report or budget counts it. The wallet list and the wallet's checks say so: "3 thư của ví này đang chờ xem lại."
 
@@ -178,8 +178,10 @@ Names are compared whole, as everywhere in the app (upper and lower case and spa
 |:---|:---|
 | New Nơi nhận, or no tick | (none) |
 | Foreign amount, filled in · empty | Ước tính từ lần trước: sửa theo số ngân hàng đã trừ. · Nhập số tiền ngân hàng đã trừ. |
+| Announced before | the text of "Two notices" |
 | MoMo paid from elsewhere | Trả bằng “MB Bank”, không phải Ví MoMo: chọn ví. MB cũng báo khoản này thì chỉ ghi một thư. (with a list of the open wallets) |
-| Number unknown · on two wallets | Chọn ví cho số cuối 4321 ở trên trước. · Hai ví cùng số cuối này: chọn ví. (the row then has a list of those wallets) |
+| Number unknown · on two wallets | Chọn ví cho số cuối 4321 ở trên trước. · Hai ví cùng số cuối này: chọn ví. (the row then has a list of those wallets; a closed one counts as one of the two, but is not in the list) |
+| A wallet of another currency was chosen in such a list | Ví này dùng USD, còn thư ghi VND: bấm “Sửa rồi ghi” để nhập số tiền ví đã trừ. |
 | Closed wallet (no open one has the number) | `WalletClosed` |
 | Before the wallet's start | Trước ngày bắt đầu của ví: số dư đầu có thể đã tính khoản này. Đúng vậy thì bấm “Bỏ qua”. |
 | Google's check failed | Không chắc thư này do ngân hàng gửi. Mở thư kiểm tra trước khi ghi. |
@@ -197,13 +199,15 @@ One reason is shown, the first that holds: check failed, not read, same referenc
 `LedgerEntry` gains `mail` (SET_NULL, at most one transaction each: a second one that comes by sync is held as a conflict, as for a name used twice) and `remember` ("Lần sau tự ghi"); `source` gains "Thư ngân hàng". Amount, wallet, type, category and `remember` are one choice in a conflict.
 - The mail's id is worked out from the message id alone, its first `rev` from what was read; settling it has a `rev` worked out from the one before and `round`, the same for entered and skipped. In a conflict a mail is one choice as a whole.
 - A machine once restored from a backup works these out too, unlike for budgets and repeats: else every mail read on both machines would be asked about from then on. It is safe here because a mail is never deleted and a transaction brought back gets another id: an old version sent again is an old one there, and the newer one comes back.
-- The transaction's id is worked out from the message id and `round`, with the time of the mail in it (the wallet checks read it as the moment of entry, and that is when the money left); its `rev` from all it holds. "Đưa lại" adds one to `round`, so what was deleted never comes back under its old id; it is refused while the transaction is there.
+- The transaction's id is worked out from the message id and `round`, with the time of the payment in it (the wallet checks read it as the moment of entry, and that is when the money left; the time of the mail when it is earlier or nothing was read); its `rev` from all it holds. "Đưa lại" adds one to `round`, so what was deleted never comes back under its old id; it is refused while the transaction is there.
 So by the rules of [sync.md](sync.md) (Each record's history):
 - both machines read and enter it the same way: one transaction, no conflict;
 - entered in two different ways, the tick included: one transaction, one conflict with everything in it;
 - entered here, skipped there: the transaction stays, since it is the one that says something; the owner deletes it if it was wrong;
 - one payment announced by two mails, each read by another machine: both are entered, and "Có thể trùng" shows them after the sync;
-- two versions of the app read it differently: one mail and one transaction, each with a conflict to choose in.
+- two versions of the app read it differently: a conflict on the mail, and one on the transaction when both entered it; until the owner chose, that mail teaches nothing.
+
+Known limits (three or more unusual events each, seen by the owner, nothing lost): entered here while the other machine skipped the mail and brought it back: after deleting the transaction the mail is asked about once more; and entered there too, the two transactions are a clash that ends when the owner deletes one. A transaction entered and deleted before the first sync, then a restore without the last bundles: it can come back.
 
 ### When something is wrong
 
