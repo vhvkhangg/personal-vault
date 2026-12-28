@@ -523,6 +523,9 @@ def close_took_conflicts(
         )
 
 
+_HELD_PEER_DELETE = frozenset({ConflictKind.DELETED_THERE, ConflictKind.DELETED_WITH_NEW})
+
+
 @sensitive_variables()
 def _record_outcome(
     item: _Item, *, machine: str, sequence: int, now: datetime, own: str | None,
@@ -547,7 +550,17 @@ def _record_outcome(
                     entity=item.entity, entity_id=item.entity_id, detected_at=now, **fields
                 )
             else:
+                previous_kind = ConflictKind(item.conflict.kind)
                 Conflict.objects.filter(pk=item.conflict.pk).update(**fields)
+                if (
+                    machine != own
+                    and previous_kind in _HELD_PEER_DELETE
+                    and item.operation == UPSERT
+                ):
+                    # The other machine deleted it, then brought it back while we edited
+                    # again: replacing the held delete drops that history, so resend what
+                    # its delete removed by the cascade alone.
+                    resend_dependents(item.entity, item.entity_id, now=now)
         return
     predecessors = {
         rev for rev in (item.base, *item.earlier) if rev is not None and rev != item.rev
@@ -616,7 +629,8 @@ def _record_outcome(
             how = _CLOSED_WHEN_APPLIED.get(kind, applied_as)  # the held version itself
         Conflict.objects.filter(pk=item.conflict.pk).update(closed_at=now, closed_how=how)
         if (
-            kind in (ConflictKind.DELETED_THERE, ConflictKind.DELETED_WITH_NEW)
+            machine != own
+            and kind in _HELD_PEER_DELETE
             and item.outcome == _Outcome.APPLY
             and item.operation == UPSERT
         ):

@@ -8,6 +8,7 @@ import json
 import logging
 import sqlite3
 from contextlib import closing
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -18,6 +19,8 @@ from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from pytest_django.fixtures import Settings
 
+from apps.fiction import services as fiction_services
+from apps.fiction.models import Chapter, Fiction
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.film.tests.factories import make_film
 from apps.location.models import Ward
@@ -37,6 +40,7 @@ from apps.sync.models import (
     ConflictKind,
     Machine,
     ProblemKind,
+    ReceivedBundle,
     SyncProblem,
     Tombstone,
 )
@@ -46,9 +50,11 @@ from apps.sync.tests.laptop import (
     NOW,
     PRIVATE,
     SECRET,
+    TwoMachines,
     deliver,
     item,
     record_now,
+    snapshot,
     with_rev,
 )
 from apps.vault import selectors as vault_selectors
@@ -1885,3 +1891,206 @@ def test_taking_story_whose_deleted_tag_has_no_waiting_version_drops_the_tag(
     assert not Tag.objects.filter(pk=tag.pk).exists()
     assert not EntryTag.objects.filter(entry_id=story.pk, tag_id=tag.pk).exists()
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("first", ["desktop", "laptop"])
+@pytest.mark.parametrize("resolver", ["desktop", "laptop"])
+@pytest.mark.parametrize("answer", ["keep_here", "take_there", "by_field"])
+def test_held_delete_overwritten_by_peer_restore_resends_story_image_and_chapter(
+    keys: FakeKeys,
+    drive: Path,
+    tmp_path: Path,
+    settings: Settings,
+    first: str,
+    resolver: str,
+    answer: str,
+) -> None:
+    """Overwriting a held peer delete on an Entry with BOTH_EDITED still resends its
+    image (`Media`) and chapter (`Chapter`, own rev) so nothing vanishes on the peer."""
+    del drive
+    from apps.sync.services.resolve import Side, resolve_by_field
+
+    settings.DATA_DIR = tmp_path / "data"
+    settings.DATA_DIR.mkdir(exist_ok=True)
+    keys.set(SECRET)
+    machines = TwoMachines(settings.DATA_DIR)
+
+    machines.on("desktop")
+    story = make_fiction("Truyện gửi lại ảnh và chương")
+    fiction_services.update_fiction(
+        story.pk, mode=PRIVATE, now=NOW, changes={"review": "Nhận xét gốc"}
+    )
+    [photo] = media_services.add_media(
+        story.pk, mode=PRIVATE, files=[upload(data=private_picture())]
+    )
+    chapter = fiction_services.add_chapter(
+        story.pk,
+        mode=PRIVATE,
+        number=Decimal("1"),
+        title="Chương 1",
+        summary="Tóm tắt chương 1",
+    )
+    machines.sync_both()
+
+    # Desktop edits #1 and pushes; laptop trashes & purges the story (cascading photo & chapter).
+    machines.on("desktop")
+    vault.set_rating(story.pk, mode=PRIVATE, rating=8, now=NOW)
+    services.push(now=NOW)
+    machines.on("laptop")
+    vault.trash_entry(story.pk, mode=PRIVATE, now=NOW)
+    vault.purge_entry(story.pk, mode=PRIVATE)
+    services.push(now=NOW)
+
+    # Pull & apply in `first` order -> desktop holds DELETED_THERE, laptop holds DELETED_HERE.
+    second = "laptop" if first == "desktop" else "desktop"
+    for name in (first, second):
+        machines.on(name)
+        services.pull(now=NOW)
+        services.apply_received(now=NOW)
+
+    machines.on("desktop")
+    assert _open_conflict(story.pk).kind == ConflictKind.DELETED_THERE
+    # Desktop edits #2 (review) while DELETED_THERE is open.
+    fiction_services.update_fiction(
+        story.pk, mode=PRIVATE, now=NOW, changes={"review": "Nhận xét desktop"}
+    )
+
+    # Laptop chooses "Lấy bản máy kia" and edits rating=9 so both review & rating differ.
+    machines.on("laptop")
+    lap_del = _open_conflict(story.pk)
+    assert lap_del.kind == ConflictKind.DELETED_HERE
+    services.take_there(lap_del.pk, mode=PRIVATE, seen=_seen(lap_del), now=NOW)
+    vault.set_rating(story.pk, mode=PRIVATE, rating=9, now=NOW)
+
+    # Sync in `first` order: desktop's DELETED_THERE is overwritten by BOTH_EDITED.
+    for name in (first, second, first):
+        machines.on(name)
+        services.sync_now(now=NOW)
+
+    machines.on(resolver)
+    both = _open_conflict(story.pk)
+    assert both.kind == ConflictKind.BOTH_EDITED
+    if answer == "keep_here":
+        services.keep_here(both.pk, mode=PRIVATE, seen=_seen(both), now=NOW)
+    elif answer == "take_there":
+        services.take_there(both.pk, mode=PRIVATE, seen=_seen(both), now=NOW)
+    else:
+        resolve_by_field(
+            both.pk,
+            mode=PRIVATE,
+            seen=_seen(both),
+            picks={"fiction.fiction.review": Side.HERE, "vault.entry.rating": Side.THERE},
+            now=NOW,
+        )
+
+    machines.sync_both()
+    machines.sync_both()
+
+    desk_vals = ("Nhận xét desktop", 8)
+    lap_vals = ("Nhận xét gốc", 9)
+    here_vals, there_vals = (
+        (desk_vals, lap_vals) if resolver == "desktop" else (lap_vals, desk_vals)
+    )
+    expected = (
+        here_vals
+        if answer == "keep_here"
+        else there_vals
+        if answer == "take_there"
+        else (here_vals[0], there_vals[1])
+    )
+
+    machines.on("desktop")
+    desk_snap = snapshot()
+    for name in ("desktop", "laptop"):
+        machines.on(name)
+        assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+        got_story = Fiction.objects.get(pk=story.pk)
+        assert (got_story.review, got_story.rating) == expected
+        assert Media.objects.filter(pk=photo.pk, entry_id=story.pk).exists()
+        got_chapter = Chapter.objects.get(pk=chapter.pk)
+        assert got_chapter.summary == "Tóm tắt chương 1"
+        assert snapshot() == desk_snap
+
+
+@pytest.mark.django_db
+def test_own_bundle_replayed_after_restore_replacing_held_delete_sends_nothing_extra(
+    desktop: Path,
+) -> None:
+    """Replaying own bundles after a restore must never trigger `resend_dependents`."""
+    story = make_fiction("Truyện khôi phục không gửi thừa")
+    r0 = story.rev
+    [photo] = media_services.add_media(
+        story.pk, mode=PRIVATE, files=[upload(data=private_picture())]
+    )
+    chapter = fiction_services.add_chapter(
+        story.pk,
+        mode=PRIVATE,
+        number=Decimal("1"),
+        title="Chương 1",
+        summary="Tóm tắt",
+    )
+    saved = record_now(ENTRY_ENTITY, story.pk)
+    assert saved is not None
+
+    # Local edit after restore; everything already sent.
+    vault.set_rating(story.pk, mode=PRIVATE, rating=7, now=NOW)
+    SyncChange.objects.update(sent_at=NOW)
+    Machine.objects.update(fresh_from=1)
+    own_id = Machine.objects.get().machine_id
+
+    # Own bundle seq 1: an earlier own delete of `story` (base=r0) -> held as DELETED_THERE.
+    desktop.mkdir(parents=True, exist_ok=True)
+    (desktop / "desktop.machine.age").write_bytes(
+        bundle.make_machine_file(machine="desktop", machine_id=own_id, secret=SECRET)
+    )
+    own_del_rev = new_id()
+    (desktop / bundle.bundle_file_name("desktop", 1)).write_bytes(
+        bundle.make_bundle(
+            [
+                item(
+                    ENTRY_ENTITY,
+                    story.pk,
+                    base=r0,
+                    rev=own_del_rev,
+                    record=None,
+                    operation="tombstone",
+                    took=[],
+                )
+            ],
+            machine="desktop",
+            sequence=1,
+            now=NOW,
+            secret=SECRET,
+        )
+    )
+    ReceivedBundle.objects.create(machine="desktop", sequence=1, received_at=NOW)
+    assert services.apply_received(now=NOW) == 1
+    assert _open_conflict(story.pk).kind == ConflictKind.DELETED_THERE
+
+    # Own bundle seq 2: an own upsert continuing that held delete -> overwrites with BOTH_EDITED.
+    own_back_rev = new_id()
+    saved["entry"]["rating"] = 6
+    (desktop / bundle.bundle_file_name("desktop", 2)).write_bytes(
+        bundle.make_bundle(
+            [
+                item(
+                    ENTRY_ENTITY,
+                    story.pk,
+                    base=own_del_rev,
+                    rev=own_back_rev,
+                    record=with_rev(saved, own_back_rev),
+                )
+            ],
+            machine="desktop",
+            sequence=2,
+            now=NOW,
+            secret=SECRET,
+        )
+    )
+    ReceivedBundle.objects.create(machine="desktop", sequence=2, received_at=NOW)
+    assert services.apply_received(now=NOW) == 1
+    assert _open_conflict(story.pk).kind == ConflictKind.BOTH_EDITED
+    assert not SyncChange.objects.filter(
+        entity_id__in=[photo.pk, chapter.pk], sent_at__isnull=True
+    ).exists()
