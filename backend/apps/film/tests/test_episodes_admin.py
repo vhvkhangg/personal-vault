@@ -54,6 +54,7 @@ def test_walkthrough_3_film_range_of_12_marked_episode_links_and_back_to_film(
         "summary",
         "ideas",
         "arcs",
+        "ai_summaries",
         "episodes",
         "credits",
     ]

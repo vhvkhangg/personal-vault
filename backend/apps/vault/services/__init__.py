@@ -77,6 +77,7 @@ from apps.vault.services.parts import (
     MarkOffWithNote,
     PartTitleTooLong,
     clean_part,
+    defer_index,
     index_piece,
 )
 from apps.vault.services.reference import (
@@ -195,6 +196,7 @@ __all__ = [
     "create_named_entry",
     "create_tag",
     "create_work",
+    "defer_index",
     "delete_group",
     "delete_record",
     "delete_tag",

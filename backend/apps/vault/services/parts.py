@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import unicodedata
 from collections.abc import Mapping
+from contextlib import AbstractContextManager
+from uuid import UUID
 
 from apps.vault import indexing
 from apps.vault.models import (
@@ -94,3 +96,8 @@ def clean_part(
 def index_piece(piece: EntryPiece) -> None:
     """Rebuild the search document and assistant chunks of the entry this piece belongs to."""
     indexing.index_piece(piece)
+
+
+def defer_index(entry_id: UUID) -> AbstractContextManager[None]:
+    """Defer index rebuilds for `entry_id` until exiting the block cleanly, then rebuild once."""
+    return indexing.defer_index(entry_id)

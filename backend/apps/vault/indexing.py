@@ -7,14 +7,32 @@ document of an NSFW or trashed entry exists too, and searches filter it out.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from uuid import UUID
 
 from apps.vault import adapters, index_hooks, internal, search_sources
 from apps.vault.models import EntryPiece
 from shared.text import normalize_name
 
+_deferred: ContextVar[UUID | None] = ContextVar("vault_deferred_index", default=None)
+
+
+@contextmanager
+def defer_index(entry_id: UUID) -> Iterator[None]:
+    """Defer index rebuilds for `entry_id` until this block exits cleanly, then run once."""
+    token = _deferred.set(entry_id)
+    try:
+        yield
+    finally:
+        _deferred.reset(token)
+    index_entry(entry_id)
+
 
 def index_entry(entry_id: UUID) -> None:
+    if _deferred.get() == entry_id:
+        return
     entry = internal.entry_or_none(entry_id)
     if entry is None:  # purged: the database trigger already removed its rows
         return

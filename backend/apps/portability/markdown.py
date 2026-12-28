@@ -33,7 +33,7 @@ from apps.portability.parse import (
 from apps.portability.render import has_export_summary
 from shared.text import normalize_name, vietnamese_sort_key
 
-_NO_UTF8 = "File không phải UTF-8. Lưu lại file bằng UTF-8 rồi tải lên lại."
+NO_UTF8 = "File không phải UTF-8. Lưu lại file bằng UTF-8 rồi tải lên lại."
 _OWN_EXPORT = (
     "File này do app xuất ra để đọc (nhiều mục trong một bảng) nên không nhập lại được. "
     "Để thêm mục, dùng mỗi mục một file .md; để chuyển dữ liệu sang máy kia, dùng đồng bộ."
@@ -183,7 +183,7 @@ def _row(
             return RawRow(number, {}, file.name, reference, problems=(_OWN_EXPORT,))
         pairs = _pairs(text)
     except UnicodeDecodeError:
-        return RawRow(number, {}, file.name, reference, problems=(_NO_UTF8,))
+        return RawRow(number, {}, file.name, reference, problems=(NO_UTF8,))
     except FileError as error:
         return RawRow(number, {}, file.name, reference, problems=(error.message,))
 

@@ -73,6 +73,7 @@ def test_story_and_film_pages_show_fields_in_spec_order_and_add_hides_readonly_s
         "summary",
         "ideas",
         "arcs",
+        "ai_summaries",
         "chapters",
     ]
 
@@ -84,6 +85,7 @@ def test_story_and_film_pages_show_fields_in_spec_order_and_add_hides_readonly_s
         "summary",
         "ideas",
         "arcs",
+        "ai_summaries",
         "episodes",
     ]
 

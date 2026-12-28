@@ -227,7 +227,7 @@ class FictionAdmin(ArcsAdminMixin, RunsAdminMixin, EntryAdminMixin, AdminBase):
     change_form_template = "fiction/change_form.html"
     list_display = ["primary_name", "format", "status_label", "year"]
     list_filter = ["format", StatusFilter]
-    readonly_fields = ["marked_chapters", "chapters", "credits", "adaptations"]
+    readonly_fields = ["marked_chapters", "ai_summaries", "chapters", "credits", "adaptations"]
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Fiction]:
         # Live stories with their primary name in one query; trashed ones are in the trash.
@@ -261,6 +261,12 @@ class FictionAdmin(ArcsAdminMixin, RunsAdminMixin, EntryAdminMixin, AdminBase):
             for chapter in items
         )
         return format_html_join("", '<p><a href="{}">{}</a></p>', lines)
+
+    @admin.display(description="Tóm tắt bằng AI")
+    def ai_summaries(self, obj: Fiction) -> SafeString:
+        return format_html(
+            '<a href="{}">Tóm tắt bằng AI</a>', reverse("summaries:page", args=[obj.pk])
+        )
 
     @admin.display(description="Các chương")
     def chapters(self, obj: Fiction) -> SafeString:
@@ -300,6 +306,7 @@ class FictionAdmin(ArcsAdminMixin, RunsAdminMixin, EntryAdminMixin, AdminBase):
             "marked_chapters",
             *FORM_FIELDS[_AFTER_REVIEW:],
             "arcs",
+            "ai_summaries",
             "chapters",
             "runs",
             "credits",

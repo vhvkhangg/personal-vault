@@ -5,13 +5,6 @@ This is a work list, not a plan for the implementer: each step below gets its ow
 Every question is answered (2026-12-27), so work may start. An item leaves this file when its spec holds it; the file goes when it is empty.
 
 ## Decided by the owner (2026-12-27; "ok" to a proposal counts)
-**Stories and films**
-- A story has a list of its chapters, as a film has its episodes: number, name, mark, note, summary. **Never the text of a chapter or an episode itself.** Today only the number of chapters is kept.
-- A marked chapter or episode means "something good happens here" and has its own note. "Nhận xét" is the general note; the notes of the marked ones show right below it.
-- Three kinds of summary: the whole work; an arc (a named event or stage, from–to chapters or episodes); one chapter or episode. An AI outside the app writes them into a
-  template the app gives, filled in with the name; import shows a preview before it overwrites; export too.
-- The template also asks for "Ý tưởng để học" (world, characters, conflict, twist), kept on the story. The app never writes to Ideaverse.
-
 **Finance**
 - Reports for a week, several months and a year too. A budget per category per month. Repeats remind, the owner confirms. Gold and crypto: left out for now.
 - **Transactions come from bank e-mails, not statements.** MBBank first; MoMo is used little and mails only payments to outside.
@@ -49,7 +42,7 @@ Every question is answered (2026-12-27), so work may start. An item leaves this 
 
 ## Order (accepted)
 1. **Remove first**: done (2026-12-28; `film.md`, `people.md` → Slice 1).
-2. **Stories and films** ([work-parts.md](../modules/work-parts.md); chapters, progress, episodes, summaries and stages done 2026-12-28): chosen progress, marked chapters and episodes with notes, summaries, the template, an import that changes an entry that exists.
+2. **Stories and films**: done (2026-12-28; [work-parts.md](../modules/work-parts.md)).
 3. **Finance**: report periods, budgets, repeats; then bank e-mails.
 4. **Small gaps**: places (visits, opening hours, price, nearby, import), notes (links, pictures in the text), collections (which ones hold an
    entry, filled by a filter), pictures (captions, check for missing or damaged ones), feeds (read marks, article pictures), dates only as `YYYY-MM-DD` in the API.

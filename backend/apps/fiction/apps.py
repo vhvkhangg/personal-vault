@@ -13,8 +13,10 @@ class FictionConfig(AppConfig):
         from apps.fiction.imports import IMPORTER
         from apps.fiction.models import Fiction
         from apps.fiction.search_sources import fiction_text
+        from apps.fiction.summaries import WORK_TEXT
         from apps.portability.exporters import register as register_export
         from apps.portability.importers import register as register_import
+        from apps.portability.summaries.works import register as register_summary
         from apps.sync.hooks import register_together
         from apps.vault.kinds import register as register_kind
         from apps.vault.search_sources import register as register_source
@@ -24,6 +26,7 @@ class FictionConfig(AppConfig):
         register_chunks(Fiction.entry_kind(), fiction_chunks)
         register_export(EXPORTER)
         register_import(IMPORTER)
+        register_summary(WORK_TEXT)
         register_together(
             ("fiction.fiction.volume_chapters", "fiction.fiction.chapter_count"),
             (

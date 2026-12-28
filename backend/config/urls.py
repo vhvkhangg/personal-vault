@@ -8,6 +8,7 @@ api_patterns, api_app_name, api_namespace = api.urls
 
 urlpatterns = [
     path("admin/import/", include("apps.portability.admin_urls")),
+    path("admin/summaries/", include("apps.portability.summaries.admin_urls")),
     path("admin/", admin.site.urls),
     # The NSFW section: the same routes, and `PrivacyModeMiddleware` tells them apart by path.
     path("api/nsfw/", (api_patterns, api_app_name, "api-nsfw")),

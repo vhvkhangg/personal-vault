@@ -132,7 +132,7 @@ A story answers `volume_chapters` as a list of numbers, `progress` as `{volume, 
 
 ## Summaries with an AI
 **One page per work**, "Tóm tắt bằng AI" (link on its page), three boxes:
-1. *Đưa cho AI*, one of two, and the text to copy, also "Tải file" (`tom-tat.md`, never a title in the name):
+1. *Đưa cho AI*, one of two, and the text to copy with "Chép" (then "Đã chép"; when the browser refuses, the whole text is selected and the button says "Bấm Ctrl+C để chép"), also "Tải file" (`tom-tat.md`, never a title in the name; `tom-tat-nsfw.md` for an NSFW work, box 3 `tom-tat-da-co.md` and `tom-tat-da-co-nsfw.md`):
    - "Từng chương" ("Từng tập"): "Từ", "Đến", typed like a progress (`1`, `Quyển 3 chương 2`, `Mùa 1 tập 4`), first filled from the first one without a summary to the 20th from there (films: the first season with such episodes, up to 200 of them from the first without a summary). At most 200 at once.
      Everything of the list between the two, side stories too; where the number of chapters is not known, every whole number between them (then first filled with 20 from the first number without a summary: 1 to 20, later 21 to 40). A film: the episodes it has.
      Help: "Chương dài khoảng 10.000 từ thì nên 10 chương một lần; chương ngắn khoảng 1.000 từ thì 50 cũng được." (the owner's chapters have 1,000 to 10,000 words, 2026-12-28.)
@@ -143,7 +143,7 @@ A story answers `volume_chapters` as a list of numbers, `progress` as `{volume, 
 **Two texts, because a part cannot tell the whole**: an AI given chapters 21 to 40 would write a "whole" summary of those and replace the right one. So "Từng chương" has the sections "Giai đoạn" and "Từng chương" only, and
 "Cả truyện" has "Tóm tắt toàn bộ", "Ý tưởng để học" and "Giai đoạn". Reading takes any section from either.
 
-**The text**, both together (a story; a film says "phim", its last section is "## Từng tập" with "### Mùa 1 tập 3: Tên", left out when it has no episodes, and a stage reads "(mùa 1, tập 4 - 9)"):
+**The text**, both together (a story; a film says "phim", its last section is "## Từng tập" with "### Mùa 1 tập 3: Tên", left out when it has no episodes, and a stage reads "(mùa 1, tập 4 - 9)"; the example stage of a story in volumes "(quyển 1, chương 1 - 20)"):
 ```markdown
 Bạn hãy tóm tắt truyện dưới đây bằng tiếng Việt, theo đúng các tiêu đề có sẵn.
 - Kể cả tình tiết quan trọng và kết truyện. Chỉ viết điều có trong truyện; không biết thì để trống mục đó.
@@ -171,16 +171,17 @@ Tên khác: 剑梦江湖 · Tác giả: Lâm Vân
 ```
 
 **Reading it**
-- Everything above the first line starting with `# ` or `## ` is skipped (the summaries given for "Cả truyện" stand there, as "Chương 1: …" lines). So is the line right below the `# ` one when it starts with "Tên khác:", "Tác giả:" or "Đạo diễn:", and a closing ``` at the very end when an opening one stood in the part above. Section names in any case; sections in any order; a section may be missing.
+- Everything above the first line starting with `# ` or `## ` is skipped (the summaries given for "Cả truyện" stand there, as "Chương 1: …" lines). So is the first line with text below the `# ` one when it starts with "Tên khác:", "Tác giả:" or "Đạo diễn:", and a closing ``` at the very end when an opening one stood in the part above. Section names in any case; sections in any order; a section may be missing.
 - **Nothing written is lost without a word**: text outside an item, a `# ` line further down, a heading that could mean two things: an error with its line. An item is the same twice by what it means ("Chương 1" and "chương 01"; stage names as names are compared).
-- **The app's own texts come back as they went out**: a line of a summary or of the ideas that would read as a heading (`# `, `## `, `### `; in the ideas the first two, and a `### ` with no text under it) is written with a `\` before it, one that already has `\` there gets one more, and reading takes one off. The same in the part above. A stage without a range whose name ends in brackets is written with `()` after it, and an empty `()` reads as no range.
+- **The app's own texts come back as they went out**: a line of a summary or of the ideas that would read as a heading (`# `, `## `, `### `; in the ideas the first two, and a `### ` with no text under it) is written with a `\` before it, one that already has `\` there gets one more, and reading takes one off. The same in the part above. A stage without a range whose name ends in brackets or looks like a chapter is written with `()` after it, and an empty `()` reads as no range.
 - **What is empty or missing changes nothing**: an import only adds and replaces, never clears. So a long story comes in several answers.
 - "Ý tưởng để học" is one text; its `###` headings stay in it, those without text left out. Deeper headings (`####`) are text everywhere.
+  In "Tóm tắt toàn bộ" and "Giai đoạn" a `### ` line that looks like a chapter or an episode ("Chương 1: …", "Tập 3"; not a bare number) is an error: its section line was left out. Any other is text there, a stage here.
 - With volumes the lines read "### Quyển 3, chương 2: Tên". "### Chương 12: Tên" gives chapter 12 a summary, and its name when one is written. A chapter without a row, or an episode the film does not have, is added. The untouched example "Tên giai đoạn (chương 1 - 20)" has no text, so it changes nothing.
-  In a story in volumes a chapter without one is refused, unless it has a row (side stories need no volume).
+  In a story in volumes a chapter without one is refused, unless it has a row (side stories need no volume); so is an episode without its season ("### Tập 3"), never taken as season 1.
 - A stage is matched by name (as names are compared): the same name replaces its text, and its range when one is written; another name adds a stage. Marks and notes are the owner's and never in the text.
 
-**Preview**: one line per item that has text, "Thay" first, then "Mới", then "Giống" (nothing to do, no box): Nhập (tick) · Mục · Đang có · Trong file. A line compares and shows everything the text says of the item, a chapter's name and a stage's range too: what the text leaves out stays. "Giống": nothing would change; "Mới": the item is not there yet, or all it would write is empty now (an episode without a summary); else "Thay". "Mới" and "Thay" start ticked. Above: "{n} mới · {n} thay · {n} giống."
+**Preview**: one line per item that has text, "Thay" first, then "Mới", then "Giống" (nothing to do, no box): Nhập (tick) · Mục · Tình trạng · Đang có · Trong file. A line compares and shows everything the text says of the item, a chapter's name and a stage's range too: what the text leaves out stays. "Giống": nothing would change; "Mới": the item is not there yet, or every field that would change is empty now (an episode without a summary); else "Thay". "Mới" and "Thay" start ticked. Above: "{n} mới · {n} thay · {n} giống."
 A name in the `#` line that is none of the work's names: "Bài này ghi tên “{X}”. Kiểm tra lại có đúng truyện không." ("phim"; does not block). "Nhập" checks everything again; what changed meanwhile shows a new preview and writes nothing. One transaction, and the work's index is rebuilt once.
 The waiting text belongs to one work and to the mode it was read in: under another work's address, or once the PIN has run out (for any work), there is no waiting text and nothing of it shows; what a line would replace is checked by its `rev`.
 
@@ -196,6 +197,8 @@ The waiting text belongs to one work and to the mode it was read in: under anoth
 | More than 1,000 items | Bài có quá 1.000 mục. Chia thành nhiều phần, mỗi phần giữ dòng “# …” ở đầu. |
 | Text outside an item | Dòng {n}: đoạn này chưa thuộc mục nào. Đặt nó dưới một dòng “## …” hoặc “### …”. |
 | A `# ` line further down | Dòng {n}: dòng tên “# …” chỉ ở đầu bài. Mỗi lần nhập một truyện. ("phim") |
+| A chapter under "Tóm tắt toàn bộ" or "Giai đoạn" | Dòng {n}: “### {X}” phải nằm dưới dòng “## Từng chương”. (film: “## Từng tập”) |
+| Errors that came after the preview | Bài có lỗi. Sửa lỗi rồi xem trước lại. |
 | Chapter without its volume | Dòng {n}: truyện đang chia quyển, ghi cả quyển, ví dụ “### Quyển 3, chương 2”. |
 | No section found | Không thấy mục nào của mẫu. Bài cần giữ các dòng như “## Tóm tắt toàn bộ”. |
 | Unknown `##` line | Dòng {n}: không có mục “{X}”. Các mục: Tóm tắt toàn bộ, Ý tưởng để học, Giai đoạn, Từng chương (film: Từng tập). |
@@ -217,7 +220,7 @@ Any error: nothing can be imported until the text is corrected; the pasted text 
 ## Privacy
 Every piece is hidden with its story or film (`visible_children`): in PUBLIC mode one of an NSFW work answers 404 like a missing one, in every read, write, search, count, list, export and import page. The AI page of an NSFW work needs the PIN; nothing is sent anywhere by the app, the owner copies.
 Known limit, as for pictures and credits: a note written there while the work was NSFW, and the mark taken off here before the two sync, shows with the work, which is what taking the mark off means.
-Addresses hold ids only; the pasted text is a POST body and waits in the session as an import file does (30 minutes); logs carry ids and counts. An author who is NSFW is left out of the text in PUBLIC mode. The canary gains a chapter, an episode and a stage of each kind of work, with the canary in every text.
+Addresses hold ids only; the pasted text is a POST body and waits in the session as an import file does (30 minutes); logs carry ids and counts. An NSFW author or director of a normal work is left out of the text and the files in both modes, as in every normal export ([privacy.md](../privacy.md)). The canary gains a chapter, an episode and a stage of each kind of work, with the canary in every text.
 
 ## Slices
 1. **Chapters, episodes, progress**: volumes, `WorkPart`, `Chapter`, `Episode` as its own record, marks and notes, `summary` of a piece, progress, next. 2. **Summaries and stages** on the work. 3. **Summaries with an AI.**

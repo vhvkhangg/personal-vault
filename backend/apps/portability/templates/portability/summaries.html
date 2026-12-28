@@ -1,0 +1,131 @@
+{% extends "admin/base_site.html" %}
+{% load i18n static %}
+{% block title %}Tóm tắt bằng AI{% endblock %}
+{% block extrahead %}{{ block.super }}<script src="{% static 'portability/copy.js' %}" defer></script>{% endblock %}
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+  &rsaquo; <a href="{{ work_url }}">{{ work.primary_name }}</a>
+  &rsaquo; Tóm tắt bằng AI
+</div>
+{% endblock %}
+{% block content_title %}<h1>Tóm tắt bằng AI — {{ work.primary_name }}</h1>{% endblock %}
+{% block content %}
+{% if message %}
+  <ul class="messagelist"><li{% if success %} class="success"{% endif %}>{{ message }}</li></ul>
+{% endif %}
+
+<section class="module">
+  <h2>1. Đưa cho AI</h2>
+  <form method="post" action="{% url 'summaries:page' work.entry_id %}" style="padding: 12px;">
+    {% csrf_token %}
+    <input type="hidden" name="pv_mode" value="{{ request.privacy_mode }}">
+    <p>
+      <label><input type="radio" name="scope" value="parts"{% if scope == "parts" %} checked{% endif %}> {{ words.parts_label }}</label>
+      &nbsp;&nbsp;
+      <label><input type="radio" name="scope" value="whole"{% if scope == "whole" %} checked{% endif %}> {{ words.whole_label }}</label>
+    </p>
+    <p>
+      <label for="id_from_place">Từ</label>
+      <input type="text" id="id_from_place" name="from_place" value="{{ first_text }}" autocomplete="off">
+      <label for="id_to_place">Đến</label>
+      <input type="text" id="id_to_place" name="to_place" value="{{ last_text }}" autocomplete="off">
+    </p>
+    <p class="help">{{ words.range_help }}</p>
+    {% if prompt_error %}
+      <p class="errornote">{{ prompt_error }}</p>
+    {% endif %}
+    <p>
+      <button type="submit" name="action" value="prompt">Cập nhật nội dung</button>
+      {% if prompt_text %}
+        <button type="button" data-copy-target="id_prompt_text" data-copied-label="Đã chép">Chép</button>
+      {% endif %}
+      <button type="submit" formaction="{% url 'summaries:text' work.entry_id %}">Tải file</button>
+    </p>
+    {% if prompt_text %}
+      <p><label for="id_prompt_text">Nội dung gửi cho AI</label></p>
+      <textarea id="id_prompt_text" readonly rows="18" style="width: 100%; font-family: monospace;">{{ prompt_text }}</textarea>
+    {% endif %}
+  </form>
+</section>
+
+<section class="module">
+  <h2>2. Nhập</h2>
+  <form method="post" action="{% url 'summaries:page' work.entry_id %}" enctype="multipart/form-data" style="padding: 12px;">
+    {% csrf_token %}
+    <input type="hidden" name="pv_mode" value="{{ request.privacy_mode }}">
+    <p><label for="id_pasted">Dán câu trả lời của AI</label></p>
+    <p><textarea id="id_pasted" name="pasted" rows="12" style="width: 100%; font-family: monospace;" autocomplete="off">{{ pasted }}</textarea></p>
+    <p>
+      <label for="id_summary_file">Hoặc chọn một file .md</label>
+      <input type="file" id="id_summary_file" name="file" accept=".md">
+    </p>
+    <p><button type="submit" name="action" value="preview">Xem trước</button></p>
+    {% if import_error %}
+      <p class="errornote">{{ import_error }}</p>
+    {% endif %}
+  </form>
+
+  {% if preview %}
+    <div style="padding: 0 12px 12px;">
+      {% if preview.errors %}
+        <ul class="errorlist">
+          {% for error in preview.errors %}<li>{{ error.message }}</li>{% endfor %}
+        </ul>
+      {% else %}
+        <p><strong>{{ preview.summary_line }}</strong></p>
+        {% if preview.name_warning %}
+          <p class="errornote">{{ preview.name_warning }}</p>
+        {% endif %}
+        {% if not preview.has_changes %}
+          <p>{{ everything_same }}</p>
+        {% endif %}
+        <form method="post" action="{% url 'summaries:page' work.entry_id %}">
+          {% csrf_token %}
+          <input type="hidden" name="pv_mode" value="{{ request.privacy_mode }}">
+          <input type="hidden" name="fingerprint" value="{{ preview.fingerprint }}">
+          <div class="results">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Nhập</th>
+                  <th scope="col">Mục</th>
+                  <th scope="col">Tình trạng</th>
+                  <th scope="col">Đang có</th>
+                  <th scope="col">Trong file</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for row in preview.rows %}
+                  <tr>
+                    <td>
+                      {% if row.selectable %}
+                        <input type="checkbox" name="chosen" value="{{ row.key }}" aria-label="Nhập {{ row.label }}"{% if row.ticked %} checked{% endif %}>
+                      {% endif %}
+                    </td>
+                    <th scope="row">{{ row.label }}</th>
+                    <td>{{ row.state_label }}</td>
+                    <td style="white-space: pre-wrap;">{{ row.current_text }}</td>
+                    <td style="white-space: pre-wrap;">{{ row.incoming_text }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <div class="submit-row">
+            <button type="submit" name="action" value="import"{% if not preview.has_changes %} disabled{% endif %}>Nhập</button>
+            <button type="submit" name="action" value="cancel">Hủy</button>
+          </div>
+        </form>
+      {% endif %}
+    </div>
+  {% endif %}
+</section>
+
+<section class="module">
+  <h2>3. Xuất</h2>
+  <p style="padding: 12px;">
+    <a class="button" href="{% url 'summaries:export' work.entry_id %}">Tải tóm tắt đang có</a>
+  </p>
+</section>
+{% endblock %}

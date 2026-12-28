@@ -747,7 +747,9 @@ def _credits(fixtures: Fixtures) -> None:
     for work, person, role, private in (
         (story, creator, CreditRole.AUTHOR, False),
         (film, star, CreditRole.ACTOR, False),
+        (story, friend, CreditRole.AUTHOR, True),
         (story, friend, CreditRole.ARTIST, True),
+        (film, friend, CreditRole.DIRECTOR, True),
         (film, friend, CreditRole.ACTOR, True),
         (hidden_story, creator, CreditRole.AUTHOR, True),
         (hidden_film, creator, CreditRole.DIRECTOR, True),

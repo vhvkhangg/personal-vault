@@ -19,6 +19,9 @@ ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 # before the upload handler can silently drop their files.
 FILE_UPLOAD_HANDLERS = ["django.core.files.uploadhandler.MemoryFileUploadHandler"]
 FILE_UPLOAD_MAX_MEMORY_SIZE = 200 * 1024 * 1024
+# Pasting an oversized AI summary (> 2 MB) must reach the view's own Vietnamese error
+# instead of Django's bare 400 RequestDataTooBig (default is 2.5 MB).
+DATA_UPLOAD_MAX_MEMORY_SIZE = 8 * 1024 * 1024
 # A full confirmation posts up to 1,000 checkboxes, CSRF, action, confirmation and pv_state
 # (one field more than Django's for 1,000 rows).
 DATA_UPLOAD_MAX_NUMBER_FIELDS = 1004

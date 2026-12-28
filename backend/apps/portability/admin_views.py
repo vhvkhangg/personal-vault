@@ -40,6 +40,7 @@ from shared.privacy import request_mode
 SESSION_KEY = "portability_import"
 WAIT = timedelta(minutes=30)
 GONE = "Hết thời gian chờ (30 phút) hoặc file đã được nhập. Tải file lên lại."
+CANCELLED = "Đã hủy, chưa ghi gì."
 FILE_TYPE = "Chỉ nhận file .csv, .json hoặc .md."
 
 
@@ -224,7 +225,7 @@ def import_view(request: HttpRequest, module: str) -> HttpResponse:
             return _confirm(request, importer)
         case "cancel":
             request.session.pop(SESSION_KEY, None)
-            return _page(request, importer, message="Đã hủy, chưa ghi gì.")
+            return _page(request, importer, message=CANCELLED)
         case _:
             return _page(request, importer)
 

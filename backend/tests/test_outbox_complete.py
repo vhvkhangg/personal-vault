@@ -191,6 +191,7 @@ NOT_WRITES = {
     "clean_arc_name": "a check", "parse_arc_range": "a value parser",
     "check_arc_unique": "a check",
     "clean_part": "a check",
+    "defer_index": "defers local index rebuilds within one write transaction, not a record",
     "index_piece": "rebuilds the local search index and assistant chunks, not a record",
     "parse_volume_chapters": "a value parser",
     "format_volume_chapters": "formats a value",
@@ -450,6 +451,9 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
             ctx["place"].pk, mode=PRIVATE, now=T0, changes={"street": "Đường A"})),
         ("add_episodes", lambda: film.add_episodes(
             ctx["film"].pk, mode=PRIVATE, season=1, first=1, last=2)),
+        ("add_episode", lambda: film.add_episode(
+            ctx["film"].pk, mode=PRIVATE, season=1, number=3,
+            changes={"title": "Tập ba", "summary": "Tóm tắt."})),
         ("update_episode", lambda: film.update_episode(
             Episode.objects.filter(film_id=ctx["film"].pk).first().pk,  # type: ignore[union-attr]
             mode=PRIVATE, changes={"title": "Tập một"})),

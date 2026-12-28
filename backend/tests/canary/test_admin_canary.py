@@ -46,6 +46,7 @@ from apps.people.models import (
 )
 from apps.portability import admin_urls as import_urls
 from apps.portability.importers import IMPORTERS
+from apps.portability.summaries import admin_urls as summary_urls
 from apps.reader.models import Page
 from apps.sync import adapters as sync_adapters
 from apps.sync import services as sync
@@ -226,7 +227,11 @@ def _page_names(patterns: Iterable[object], prefix: str = "") -> Iterator[str]:
 
 
 def _all_page_names() -> set[str]:
-    return {*_page_names(admin.site.get_urls()), *_page_names(import_urls.urlpatterns, "import:")}
+    return {
+        *_page_names(admin.site.get_urls()),
+        *_page_names(import_urls.urlpatterns, "import:"),
+        *_page_names(summary_urls.urlpatterns, "summaries:"),
+    }
 
 
 def _standard_names() -> set[str]:
@@ -285,6 +290,64 @@ def _old_records(fixtures: Fixtures) -> list[Ask]:
         for record in (*entries, *credits, *chapters, *episodes, *arcs)
         for form in (None, post)
     ]
+
+
+def _summary_ids(fixtures: Fixtures) -> tuple[list[UUID], list[UUID]]:
+    public = [
+        *Fiction.objects.filter(pk__in=fixtures.public_ids, deleted_at__isnull=True)
+        .order_by("pk")
+        .values_list("pk", flat=True)[:1],
+        *Film.objects.filter(pk__in=fixtures.public_ids, deleted_at__isnull=True)
+        .order_by("pk")
+        .values_list("pk", flat=True)[:1],
+    ]
+    hidden = [
+        *Fiction.objects.filter(pk__in=fixtures.private_ids)
+        .order_by("pk")
+        .values_list("pk", flat=True),
+        *Film.objects.filter(pk__in=fixtures.private_ids)
+        .order_by("pk")
+        .values_list("pk", flat=True),
+        fixtures.missing_id,
+    ]
+    return public, hidden
+
+
+def _summary_page_asks(fixtures: Fixtures) -> list[Ask]:
+    public, hidden = _summary_ids(fixtures)
+    asks: list[Ask] = []
+    for pk in (*public, *hidden):
+        url = f"/admin/summaries/{pk}/"
+        asks += [
+            (url, None),
+            (url, {"action": "prompt", "pv_mode": "PUBLIC", "scope": "whole"}),
+            (url, {"action": "preview", "pv_mode": "PUBLIC", "pasted": "## Tóm tắt toàn bộ\nThử"}),
+            (
+                url,
+                {
+                    "action": "import",
+                    "pv_mode": "PUBLIC",
+                    "fingerprint": "stale",
+                    "chosen": ["summary"],
+                },
+            ),
+            (url, {"action": "cancel", "pv_mode": "PUBLIC"}),
+        ]
+    return asks
+
+
+def _summary_text_asks(fixtures: Fixtures) -> list[Ask]:
+    public, hidden = _summary_ids(fixtures)
+    return [
+        (f"/admin/summaries/{pk}/text/", form)
+        for pk in (*public, *hidden)
+        for form in (None, {"pv_mode": "PUBLIC", "scope": "whole"})
+    ]
+
+
+def _summary_export_asks(fixtures: Fixtures) -> list[Ask]:
+    public, hidden = _summary_ids(fixtures)
+    return [(f"/admin/summaries/{pk}/export/", None) for pk in (*public, *hidden)]
 
 
 # Every admin page besides the standard ones of a model, with the requests to send.
@@ -357,6 +420,9 @@ CUSTOM_PAGES: dict[str, Callable[[Fixtures], list[Ask]]] = {
     "import:template": lambda _: [
         (f"/admin/import/{importer.module}/template.csv", None) for importer in IMPORTERS.all()
     ],
+    "summaries:page": _summary_page_asks,
+    "summaries:text": _summary_text_asks,
+    "summaries:export": _summary_export_asks,
 }  # fmt: skip
 
 _ANSWER = "shows the answers of /api/assistant/answers, which test_canary probes"
@@ -517,12 +583,13 @@ def test_a_custom_admin_page_hides_nsfw_without_the_pin(
     ] == []
     unknown = str(fixtures.missing_id)
     by_request = {
-        (ask[0], ask[1] is not None): answer for ask, answer in zip(asks, answers, strict=True)
+        (ask[0], None if ask[1] is None else ask[1].get("action", "")): answer
+        for ask, answer in zip(asks, answers, strict=True)
     }
-    for (path, is_post), (status, text) in by_request.items():
+    for (path, action), (status, text) in by_request.items():
         for pk in fixtures.private_ids:
             if str(pk) in path:
-                expected_status, expected = by_request[(path.replace(str(pk), unknown), is_post)]
+                expected_status, expected = by_request[(path.replace(str(pk), unknown), action)]
                 assert (status, text.replace(str(pk), unknown)) == (expected_status, expected)
     same = [
         (ask, answer)
@@ -944,3 +1011,38 @@ def test_ledger_currency_filter_hides_nsfw_and_unknown_code_shows_nothing(
     assert "Synthetic expense repeat" not in answers[2][1]
     assert "0 giao dịch" in answers[2][1]
     _check_same_without_hidden(owner, asks, answers, fixtures)
+
+
+@pytest.mark.django_db
+def test_with_the_pin_summaries_show_the_canary(fixtures: Fixtures, owner: Client) -> None:
+    """Positive control: with the PIN, GET and POST summary addresses show NSFW work text."""
+    unlock(owner)
+    story = Fiction.objects.filter(nsfw=True, deleted_at__isnull=True).order_by("pk")[0]
+    film = Film.objects.filter(nsfw=True, deleted_at__isnull=True).order_by("pk")[0]
+    for work in (story, film):
+        page = f"/admin/summaries/{work.pk}/"
+        asks: list[Ask] = [
+            (page, None),
+            (f"{page}text/", None),
+            (f"{page}export/", None),
+            (page, {"action": "prompt", "pv_mode": "PRIVATE", "scope": "whole"}),
+            (
+                page,
+                {"action": "preview", "pv_mode": "PRIVATE", "pasted": "## Tóm tắt toàn bộ\nThử"},
+            ),
+            (
+                page,
+                {
+                    "action": "import",
+                    "pv_mode": "PRIVATE",
+                    "fingerprint": "stale",
+                    "chosen": ["summary"],
+                },
+            ),
+            (page, {"action": "cancel", "pv_mode": "PRIVATE"}),
+            (f"{page}text/", {"pv_mode": "PRIVATE", "scope": "whole"}),
+        ]
+        for ask in asks:
+            status, text = _send(owner, ask)
+            assert status == 200, (work.pk, ask)
+            assert CANARY in text, (work.pk, ask)

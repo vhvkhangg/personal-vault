@@ -125,7 +125,7 @@ class FilmAdmin(ArcsAdminMixin, EntryAdminMixin, AdminBase):
     form = FilmForm
     list_display = ["primary_name", "format", "style", "status_label", "year"]
     list_filter = ["format", "style", StatusFilter, AdaptedFilter, SourceFilter]
-    readonly_fields = ["marked_episodes", "episodes", "credits"]
+    readonly_fields = ["marked_episodes", "ai_summaries", "episodes", "credits"]
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Film]:
         # Live films with their primary name in one query; trashed ones are in the trash.
@@ -159,6 +159,12 @@ class FilmAdmin(ArcsAdminMixin, EntryAdminMixin, AdminBase):
             for episode in items
         )
         return format_html_join("", '<p><a href="{}">{}</a></p>', lines)
+
+    @admin.display(description="Tóm tắt bằng AI")
+    def ai_summaries(self, obj: Film) -> SafeString:
+        return format_html(
+            '<a href="{}">Tóm tắt bằng AI</a>', reverse("summaries:page", args=[obj.pk])
+        )
 
     @admin.display(description="Tập")
     def episodes(self, obj: Film) -> SafeString:
@@ -211,6 +217,7 @@ class FilmAdmin(ArcsAdminMixin, EntryAdminMixin, AdminBase):
             "marked_episodes",
             *FORM_FIELDS[_AFTER_REVIEW:],
             "arcs",
+            "ai_summaries",
             "episodes",
             "credits",
         )

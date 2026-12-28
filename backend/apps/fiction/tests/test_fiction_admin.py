@@ -91,6 +91,7 @@ def test_admin_form_keeps_story_fields_and_progress_after_status(admin_client: C
         "summary",
         "ideas",
         "arcs",
+        "ai_summaries",
         "chapters",
         "runs",
         "credits",

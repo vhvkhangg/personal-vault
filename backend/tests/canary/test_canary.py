@@ -624,6 +624,47 @@ def test_import_preview_and_template_hide_nsfw_without_the_pin(
 
 
 @pytest.mark.django_db
+def test_summaries_pages_and_downloads_hide_nsfw_without_the_pin(
+    owner: Client,
+    fixtures: Fixtures,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from apps.fiction.models import Fiction
+    from apps.film.models import Film
+    from tests.canary.probes import ID
+    from tests.canary.scan import SESSION_STATES
+
+    caplog.set_level(logging.DEBUG)
+    token = (r'name="csrfmiddlewaretoken" value="\w+"',)
+    probes: list[Probe] = [
+        Probe(
+            endpoint=("GET", f"/admin/summaries/{{id}}/{suffix}"),
+            path=f"/admin/summaries/{ID}/{suffix}",
+            returns_data=True,
+            targets=(Fiction, Film),
+            differential_masks=token,
+        )
+        for suffix in ("", "text/", "export/")
+    ]
+    # Anonymous redirects to /admin/login/?next=<path> (echoing the requested URL).
+    logged_in_public = [state for state in SESSION_STATES if state != "anonymous"]
+    assert scan_public(probes, fixtures, owner, states=logged_in_public) == []
+    assert positive_control(probes, fixtures, owner) == []
+    with_private = snapshot_public(probes, fixtures, owner)
+    delete_private(fixtures)
+    assert snapshot_public(probes, fixtures, owner) == with_private
+    assert CANARY not in caplog.text
+    assert normalize_name(CANARY) not in caplog.text
+
+    anon = Client()
+    for suffix in ("", "text/", "export/"):
+        res = anon.get(f"/admin/summaries/{fixtures.missing_id}/{suffix}")
+        assert res.status_code == 302
+        assert res["Location"].startswith("/admin/login/?next=")
+        assert CANARY not in res.content.decode()
+
+
+@pytest.mark.django_db
 @each(REAL_PROBES)
 def test_public_mode_never_shows_private_data(
     probe: Probe, owner: Client, fixtures: Fixtures, caplog: pytest.LogCaptureFixture

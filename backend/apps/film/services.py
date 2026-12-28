@@ -193,6 +193,37 @@ def _unique_episode() -> Iterator[None]:
 
 
 @transaction.atomic
+def add_episode(
+    film_id: UUID,
+    *,
+    mode: PrivacyMode,
+    season: int,
+    number: int,
+    changes: Mapping[str, object],
+) -> Episode:
+    """Insert one episode with title/summary/mark/note without stamping its film."""
+    film = selectors.get_film(film_id, mode=mode)
+    cleaned_season = _clean_number(season)
+    cleaned_number = _clean_number(number)
+    if set(changes) - vault.PART_FIELDS:
+        raise InvalidEpisodeValue
+    part = vault.clean_part(changes, current=None, mark_off_error=EpisodeNoteNeedsMark)
+    episode = Episode(
+        film=film,
+        season=cleaned_season,
+        number=cleaned_number,
+        title=str(part.get("title", "")),
+        marked=bool(part.get("marked", False)),
+        note=str(part.get("note", "")),
+        summary=str(part.get("summary", "")),
+    )
+    with _unique_episode():
+        vault.insert_record(episode)
+    vault.index_piece(episode)
+    return episode
+
+
+@transaction.atomic
 def add_episodes(
     film_id: UUID, *, mode: PrivacyMode, season: int, first: int, last: int
 ) -> list[Episode]:

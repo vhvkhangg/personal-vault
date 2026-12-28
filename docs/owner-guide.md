@@ -140,6 +140,18 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
   Truyện chia quyển thì ghi `Quyển 3 chương 2` hay cả `Quyển 3`; phim thì ghi `Mùa 1 tập 4`. Không rõ thì để trống cả hai.
 - Tìm kiếm ra được mọi chữ trong các ô này. Xóa một giai đoạn là mất hẳn, không vào Thùng rác.
 
+### Truyện, phim: nhờ AI viết tóm tắt
+
+- Trên trang của truyện hay phim, bấm **Tóm tắt bằng AI**. App không gửi gì đi đâu: anh tự chép sang AI rồi dán câu trả lời về.
+- **Đưa cho AI**: app soạn sẵn đoạn chữ cho 20 chương đầu tiên chưa có tóm tắt. Muốn chọn khác thì sửa **Từ**, **Đến** rồi bấm
+  **Cập nhật nội dung**. Bấm **Chép**, dán vào AI cùng với truyện. Chương dài khoảng 10.000 từ thì nên 10 chương một lần.
+- **Nhập**: dán câu trả lời, bấm **Xem trước**. "Mới" là chưa có gì, "Thay" là sẽ đè lên chữ đang có (xem cột **Đang có**), "Giống" là
+  không đổi. Bỏ tick dòng không muốn, rồi bấm **Nhập**. App tự đề nghị 20 chương kế tiếp.
+- Đủ tóm tắt mọi chương thì app chọn sẵn **Cả truyện**, để AI viết tóm tắt toàn bộ, ý tưởng để học và các giai đoạn từ các tóm tắt đó.
+  Truyện chưa ghi số chương thì anh tự chọn **Cả truyện**.
+- Nhập không bao giờ xóa: mục nào AI bỏ trống thì app giữ nguyên. Chỗ nào AI ghi sai mẫu, app báo đúng dòng đó và chưa ghi gì.
+- **Tải tóm tắt đang có** cho ra một file `.md` gồm mọi thứ đã ghi, sửa xong nhập lại được.
+
 ### Truyện: từng lần đọc
 
 - Mở một truyện, xuống ô **Thêm một lần đọc** ở cuối trang. Chọn **Kết quả**, điền

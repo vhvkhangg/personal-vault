@@ -7,6 +7,7 @@ Status of each slice: [PROGRESS.md](../PROGRESS.md). Phase 3 slice 3 builds the
 Give the owner a compact markdown file per module (stories, films, later people and the
 rest) to paste into an AI chat or keep as a readable copy: one table, the main fields,
 one row per entry (brief §6 → Export markdown cho AI).
+Summaries written by an AI for one story or film (`portability/summaries/`) have their own page and rules: [work-parts.md](work-parts.md) → Summaries with an AI.
 
 ## NSFW
 A normal export never holds an NSFW entry, with or without the PIN. The NSFW section has its own files (2026-12-23): only with the PIN, only NSFW

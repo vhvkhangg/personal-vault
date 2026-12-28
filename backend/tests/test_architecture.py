@@ -169,6 +169,21 @@ ALLOWED_NAMES = {
         "work_columns",
         "write_work_extras",
     },
+    # A work module registers its AI summary strategy (docs/modules/work-parts.md).
+    "apps.portability.summaries.works": {
+        "InvalidPartRange",
+        "MAX_PROMPT_PARTS",
+        "ParsedPart",
+        "PartLine",
+        "PromptScope",
+        "StoredPart",
+        "StoredWork",
+        "TooManyPromptParts",
+        "WorkText",
+        "WorkWords",
+        "build_meta_line",
+        "register",
+    },
     "apps.people.imports": {"CreditValue", "check_credits", "write_credits"},
 }
 
@@ -605,23 +620,29 @@ def _mode_strings() -> set[str]:
 MODE_STRINGS = _mode_strings()  # `getattr(request, "session")` and the like
 
 
-def mode_deciders(source: str, *, wait_file_session: bool = False) -> list[str]:
+WAIT_SESSION_KEYS = {
+    "apps/portability/admin_views.py": "portability_import",
+    "apps/portability/summaries/admin_views.py": "portability_summaries",
+}
+
+
+def mode_deciders(source: str, *, wait_file_session: str | None = None) -> list[str]:
     """What in `source` could decide the privacy mode or the scope of the NSFW section: the
     session, the mode function, the session keys or the request attributes that carry them."""
     tree = ast.parse(source)
     allowed_sessions: set[ast.AST] = set()
-    # The import view stores only its waiting file in the session. Limit the
-    # exception to exact get, pop and bracket accesses to that one key.
-    key_definition = any(
+    # The import and summary views store only their waiting upload/text in the session.
+    # Limit each exception to exact get, pop and bracket accesses to its one key.
+    key_definition = wait_file_session is not None and any(
         isinstance(node, ast.Assign)
         and any(
             isinstance(target, ast.Name) and target.id == "SESSION_KEY" for target in node.targets
         )
         and isinstance(node.value, ast.Constant)
-        and node.value.value == "portability_import"
+        and node.value.value == wait_file_session
         for node in tree.body
     )
-    if wait_file_session and key_definition:
+    if key_definition:
         for node in ast.walk(tree):
             if (
                 isinstance(node, ast.Call)
@@ -701,14 +722,16 @@ def test_checker_finds_mode_deciders() -> None:
 
 
 def test_checker_only_allows_the_import_file_session_key() -> None:
-    source = (
-        'SESSION_KEY = "portability_import"\n'
-        "request.session[SESSION_KEY] = {}\n"
-        "request.session.pop(SESSION_KEY, None)\n"
-        "request.session.get(SESSION_KEY)\n"
-        "request.session.get(some_other_key)\n"
-    )
-    assert mode_deciders(source, wait_file_session=True) == ["session"]
+    for key in ("portability_import", "portability_summaries"):
+        source = (
+            f'SESSION_KEY = "{key}"\n'
+            "request.session[SESSION_KEY] = {}\n"
+            "request.session.pop(SESSION_KEY, None)\n"
+            "request.session.get(SESSION_KEY)\n"
+            "request.session.get(some_other_key)\n"
+        )
+        assert mode_deciders(source, wait_file_session=key) == ["session"]
+        assert len(mode_deciders(source, wait_file_session="other_key")) == 4
 
 
 def test_only_users_decides_the_privacy_mode() -> None:
@@ -730,7 +753,7 @@ def test_only_users_decides_the_privacy_mode() -> None:
         for found in [
             mode_deciders(
                 path.read_text(encoding="utf-8"),
-                wait_file_session=rel == "apps/portability/admin_views.py",
+                wait_file_session=WAIT_SESSION_KEYS.get(rel),
             )
         ]
         if found
