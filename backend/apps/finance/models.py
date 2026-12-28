@@ -94,6 +94,19 @@ class TurnState(models.TextChoices):
     SKIPPED = "skipped", "Bỏ qua"
 
 
+class BankMailKind(models.TextChoices):
+    MB_TRANSFER = "mb_transfer", "Thư chuyển khoản MB"
+    MB_CARD = "mb_card", "Thư thẻ MB"
+    MOMO = "momo", "Thư MoMo"
+    UNKNOWN = "unknown", "Không rõ"
+
+
+class MailProblem(models.TextChoices):
+    NONE = "none", "Không"
+    NOT_READ = "not_read", "Không đọc được"
+    CHECK_FAILED = "check_failed", "Không chắc do ngân hàng gửi"
+
+
 class Wallet(Entry):
     if TYPE_CHECKING:
         balance: int
