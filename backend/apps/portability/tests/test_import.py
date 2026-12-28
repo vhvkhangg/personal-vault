@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from datetime import UTC, datetime
+from decimal import Decimal
 from inspect import signature
 from typing import Any
 from uuid import UUID
@@ -41,6 +42,7 @@ from apps.vault import selectors as reads
 from apps.vault import services as vault
 from apps.vault.models import Entry, EntryName, NameLanguage, RunStatus, SyncChange, Tag, WorkRun
 from shared.privacy import PrivacyMode
+from shared.work_place import Place, PlaceKind
 from tests.helpers import FakeClock
 
 pytestmark = pytest.mark.django_db
@@ -250,8 +252,8 @@ def test_rows_report_all_errors_including_bad_types_and_whole_numbers() -> None:
         "Tên khác: tên cần có chữ hoặc số, tối đa 500 ký tự.",
         "Năm: cần là số nguyên từ 1000 đến 2100 (đang là “20l5”).",
         "Điểm: cần là số nguyên từ 1 đến 10 (đang là “11”).",
-        "Số chương: cần là số nguyên từ 0 trở lên (đang là “-1”).",
-        "Tiến độ: tối đa 50 ký tự.",
+        "Số chương: cần là số nguyên từ 0 đến 20000 (đang là “-1”).",
+        f"Tiến độ: ghi như 15, 15.5, Ngoại truyện 2 hoặc Quyển 3 chương 2 (đang là “{'A' * 51}”).",
         "Định dạng: “Manga” không có trong danh sách: Truyện chữ, Truyện tranh, Khác.",
         "Trạng thái: “Đã xem” không có trong danh sách: "
         "Muốn đọc, Đang đọc, Đã đọc, Tạm dừng, Bỏ dở.",
@@ -657,11 +659,11 @@ def test_writes_only_chosen_rows_in_file_order_and_reuses_an_nsfw_new_person() -
         "Một nữa",
     ]
     assert not EntryName.objects.filter(entry=first).exclude(language=NameLanguage.OTHER).exists()
-    assert (first.format, first.status, first.release_status, first.progress) == (
+    assert (first.format, first.status, first.release_status, first.progress_place) == (
         FictionFormat.OTHER,
         "done",
         "completed",
-        "Extra 2",
+        Place(0, PlaceKind.EXTRA, Decimal("2")),
     )
     assert first.original_language is not None
     assert (first.year, first.chapter_count, first.original_language.code) == (2015, 1200, "en")
@@ -687,6 +689,33 @@ def test_writes_only_chosen_rows_in_file_order_and_reuses_an_nsfw_new_person() -
         == []
     )
     assert SyncChange.objects.count() > before + 3
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("15", Place(0, PlaceKind.CHAPTER, Decimal("15"))),
+        ("15.5", Place(0, PlaceKind.CHAPTER, Decimal("15.5"))),
+        ("Chương 15", Place(0, PlaceKind.CHAPTER, Decimal("15"))),
+        ("Ngoại truyện 2", Place(0, PlaceKind.EXTRA, Decimal("2"))),
+        ("Extra 2", Place(0, PlaceKind.EXTRA, Decimal("2"))),
+        ("Quyển 3 chương 2", Place(3, PlaceKind.CHAPTER, Decimal("2"))),
+        ("Quyển 3, 2", Place(3, PlaceKind.CHAPTER, Decimal("2"))),
+        ("Quyển 3, ngoại truyện 1", Place(3, PlaceKind.EXTRA, Decimal("1"))),
+    ],
+)
+def test_fiction_import_accepts_every_progress_form(text: str, expected: Place) -> None:
+    data = json_file({"Tên": f"Truyện {text}", "Tiến độ": text})
+    write(data, chosen={1})
+    assert Fiction.objects.get().progress_place == expected
+
+
+def test_fiction_import_refuses_unreadable_progress_and_count_over_20000() -> None:
+    data = json_file({"Tên": "Lỗi", "Tiến độ": "abc", "Số chương": 20001})
+    assert set(messages(data)) == {
+        "Tiến độ: ghi như 15, 15.5, Ngoại truyện 2 hoặc Quyển 3 chương 2 (đang là “abc”).",
+        "Số chương: cần là số nguyên từ 0 đến 20000 (đang là “20001”).",
+    }
 
 
 def test_even_an_unticked_error_blocks_all_writes() -> None:

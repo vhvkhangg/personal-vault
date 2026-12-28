@@ -1,13 +1,13 @@
 """Stories and the Work rules they share with films (docs/modules/fiction.md, vault.md →
 Phase 3)."""
 
-import unicodedata
 from datetime import timedelta
+from decimal import Decimal
 
 import pytest
 
 from apps.fiction import selectors, services
-from apps.fiction.models import Fiction, FictionFormat
+from apps.fiction.models import PROGRESS_MESSAGE, Fiction, FictionFormat
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.people.models import CreditRole
 from apps.people.services import add_credit
@@ -26,6 +26,7 @@ from apps.vault.selectors import EntryNotFound, ReferenceNotFound, search_module
 from apps.vault.services import InvalidWorkValue, NewName, NsfwNeedsPin, WorkData
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
+from shared.work_place import Place, PlaceKind
 
 PRIVATE = PrivacyMode.PRIVATE
 PUBLIC = PrivacyMode.PUBLIC
@@ -44,7 +45,7 @@ def test_create_keeps_every_field_and_the_names() -> None:
         ],
         format=FictionFormat.TEXT,
         chapter_count=1648,
-        progress="  Chương 15.5 ",
+        progress=Place(0, PlaceKind.CHAPTER, Decimal("15.5")),
         work=WorkData(
             country_id=china.pk,
             original_language_id=chinese.pk,
@@ -65,7 +66,10 @@ def test_create_keeps_every_field_and_the_names() -> None:
         ReleaseStatus.COMPLETED,
         ProgressStatus.IN_PROGRESS,
     )
-    assert (story.progress, story.chapter_count) == ("Chương 15.5", 1648)
+    assert (story.progress_place, story.chapter_count) == (
+        Place(0, PlaceKind.CHAPTER, Decimal("15.5")),
+        1648,
+    )
     assert [(n.text, n.is_primary) for n in story.names.order_by("-is_primary", "id")] == [
         ("Đấu Phá Thương Khung", True),
         ("斗破苍穹", False),
@@ -97,46 +101,54 @@ def test_work_values_are_checked(work: WorkData) -> None:
 
 
 @pytest.mark.django_db
-def test_progress_is_nfc_trimmed_length_checked_and_stamps_only_when_changed() -> None:
-    expected_message = (
-        "Định dạng truyện không có trong danh sách, số chương nhỏ hơn 0, "
-        "hoặc tiến độ dài quá 50 ký tự."
-    )
-    decomposed = unicodedata.normalize("NFD", "  Chương đầu  ")
-    story = make_fiction(progress=decomposed)
+def test_progress_stamps_only_when_changed_and_refuses_non_place() -> None:
+    p15 = Place(0, PlaceKind.CHAPTER, Decimal("15.50"))
+    story = make_fiction(progress=p15)
     story.refresh_from_db()
-    assert story.progress == unicodedata.normalize("NFC", "Chương đầu")
+    assert story.progress_place == Place(0, PlaceKind.CHAPTER, Decimal("15.5"))
 
-    exact_50 = "x" * 50
     outbox = SyncChange.objects.filter(entity_id=story.pk)
     count_before, rev_before = outbox.count(), story.rev
+    p20 = Place(0, PlaceKind.CHAPTER, Decimal("20"))
     updated = services.update_fiction(
-        story.pk, mode=PRIVATE, now=T0 + timedelta(hours=1), changes={"progress": f" {exact_50} "}
+        story.pk, mode=PRIVATE, now=T0 + timedelta(hours=1), changes={"progress": p20}
     )
-    assert updated.progress == exact_50
+    assert updated.progress_place == p20
     assert updated.rev != rev_before
     assert outbox.count() == count_before + 1
 
-    # Resending the same value (even padded) writes nothing.
+    # Resending the same value writes nothing.
     rev_after, count_after = updated.rev, outbox.count()
     same = services.update_fiction(
-        story.pk, mode=PRIVATE, now=T0 + timedelta(hours=2), changes={"progress": f"  {exact_50}\t"}
+        story.pk,
+        mode=PRIVATE,
+        now=T0 + timedelta(hours=2),
+        changes={"progress": Place(0, PlaceKind.CHAPTER, Decimal("20.00"))},
     )
     assert (same.rev, outbox.count()) == (rev_after, count_after)
 
-    # 51 characters or non-string refused on create and update with the exact message.
-    with pytest.raises(services.InvalidFictionValue) as create_err:
-        make_fiction(progress="x" * 51)
-    assert create_err.value.public_message == expected_message
+    # Non-Place value refused on create and update with the exact message.
+    with pytest.raises(services.InvalidProgress) as create_err:
+        make_fiction(progress="Chương 1")  # type: ignore[arg-type]
+    assert create_err.value.public_message == PROGRESS_MESSAGE
     assert Fiction.objects.count() == 1
 
-    with pytest.raises(services.InvalidFictionValue) as update_err:
-        services.update_fiction(story.pk, mode=PRIVATE, now=T0, changes={"progress": "x" * 51})
-    assert update_err.value.public_message == expected_message
-    with pytest.raises(services.InvalidFictionValue):
-        services.update_fiction(story.pk, mode=PRIVATE, now=T0, changes={"progress": None})
+    with pytest.raises(services.InvalidProgress) as update_err:
+        services.update_fiction(story.pk, mode=PRIVATE, now=T0, changes={"progress": "Chương 1"})
+    assert update_err.value.public_message == PROGRESS_MESSAGE
     story.refresh_from_db()
-    assert (story.progress, story.rev, outbox.count()) == (exact_50, rev_after, count_after)
+    assert (story.progress_place, story.rev, outbox.count()) == (p20, rev_after, count_after)
+
+    # Clearing with None clears all three columns.
+    cleared = services.update_fiction(
+        story.pk, mode=PRIVATE, now=T0 + timedelta(hours=3), changes={"progress": None}
+    )
+    assert (
+        cleared.progress_place,
+        cleared.progress_volume,
+        cleared.progress_kind,
+        cleared.progress_number,
+    ) == (None, 0, "", None)
 
 
 @pytest.mark.django_db
@@ -145,6 +157,19 @@ def test_unknown_reference_ids_are_not_found() -> None:
         make_fiction(work=WorkData(country_id=new_id()))
     with pytest.raises(ReferenceNotFound):
         make_fiction(work=WorkData(original_language_id=new_id()))
+
+
+@pytest.mark.django_db
+def test_a_format_outside_the_list_is_refused_with_its_message() -> None:
+    with pytest.raises(services.InvalidFictionValue) as raised:
+        services.create_fiction(
+            mode=PRIVATE,
+            now=T0,
+            names=[NewName("Truyện", NameLanguage.VI)],
+            format="manga",  # type: ignore[arg-type]
+        )
+    assert raised.value.public_message == "Định dạng truyện không có trong danh sách."
+    assert not Fiction.objects.exists()
 
 
 @pytest.mark.django_db
@@ -170,15 +195,20 @@ def test_public_mode_cannot_add_an_nsfw_story() -> None:
 def test_update_changes_fields_and_stamps_the_entry() -> None:
     story = make_fiction()
     rev = story.rev
+    end_place = Place(0, PlaceKind.CHAPTER, Decimal("120"))
     updated = services.update_fiction(
         story.pk,
         mode=PRIVATE,
         now=T0 + timedelta(days=1),
-        changes={"status": ProgressStatus.DONE, "progress": "Hết", "format": FictionFormat.COMIC},
+        changes={
+            "status": ProgressStatus.DONE,
+            "progress": end_place,
+            "format": FictionFormat.COMIC,
+        },
     )
-    assert (updated.status, updated.progress, updated.format) == (
+    assert (updated.status, updated.progress_place, updated.format) == (
         ProgressStatus.DONE,
-        "Hết",
+        end_place,
         FictionFormat.COMIC,
     )
     assert updated.rev != rev
@@ -203,7 +233,12 @@ def test_a_trashed_story_cannot_be_read_or_changed() -> None:
     with pytest.raises(EntryNotFound):
         selectors.get_fiction(story.pk, mode=PRIVATE)
     with pytest.raises(EntryNotFound):
-        services.update_fiction(story.pk, mode=PRIVATE, now=T0, changes={"progress": "1"})
+        services.update_fiction(
+            story.pk,
+            mode=PRIVATE,
+            now=T0,
+            changes={"progress": Place(0, PlaceKind.CHAPTER, Decimal("1"))},
+        )
 
 
 @pytest.mark.django_db

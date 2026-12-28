@@ -38,7 +38,7 @@ from apps.vault.dependents import (
     entity_of_model as _entity_of_model,
 )
 from apps.vault.models import ENTRY_ENTITY as ENTRY_ENTITY
-from apps.vault.models import TAG_ENTITY, Entry, EntryName, SyncChange, SyncOperation
+from apps.vault.models import TAG_ENTITY, Entry, EntryName, EntryPiece, SyncChange, SyncOperation
 from shared.privacy import PrivacyMode
 
 # The models a record is made of, worked out once per bundle.
@@ -323,6 +323,8 @@ def write_received(prepared: Prepared) -> None:
         indexing.index_entry(prepared.entity_id)
     elif prepared.entity == TAG_ENTITY:
         indexing.reindex_tag(prepared.entity_id)
+    elif prepared.rows and isinstance(prepared.rows[0], EntryPiece):
+        indexing.index_piece(prepared.rows[0])
 
 
 def mark_nsfw(entity_id: UUID) -> None:
@@ -419,6 +421,12 @@ def delete_received(entity: str, entity_id: UUID) -> None:
     reindex: Iterable[UUID] = ()
     if entity == TAG_ENTITY:
         reindex = internal.entry_ids_with_tag(entity_id)
+    elif issubclass(model, EntryPiece):
+        link = internal.entry_link(model)
+        if link is not None:
+            owner_id = model._base_manager.filter(pk=entity_id).values_list(link, flat=True).first()
+            if owner_id is not None:
+                reindex = (owner_id,)
     model._base_manager.filter(pk=entity_id).delete()
     for entry_id in reindex:
         indexing.index_entry(entry_id)

@@ -21,7 +21,7 @@ from django.utils import timezone
 
 from apps.collection.models import Collection, CollectionItem
 from apps.feed.models import Article, Item, Source
-from apps.fiction.models import Fiction
+from apps.fiction.models import Chapter, Fiction
 from apps.film.models import Episode, Film
 from apps.finance.models import Category, LedgerEntry, Wallet, WalletCheck
 from apps.knowledge.models import Note
@@ -589,9 +589,48 @@ PROBES = [
     Probe(
         endpoint=("PATCH", "/api/fiction/{entry_id}"),
         path=f"/api/fiction/{ID}",
-        body='{"progress": "synthetic"}',
+        body='{"progress": {"kind": "chapter", "number": 3}}',
         returns_data=True,
         mutates=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/fiction/{entry_id}/next-chapter"),
+        path=f"/api/fiction/{ID}/next-chapter",
+        returns_data=True,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("GET", "/api/fiction/{entry_id}/chapters"),
+        path=f"/api/fiction/{ID}/chapters",
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/fiction/{entry_id}/chapters"),
+        path=f"/api/fiction/{ID}/chapters",
+        body='{"number": 9, "title": "synthetic"}',
+        returns_data=False,  # new chapter id differs on every call
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("PATCH", "/api/chapters/{chapter_id}"),
+        path=f"/api/chapters/{ID}",
+        body='{"title": "synthetic"}',
+        returns_data=True,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("PATCH", "/api/chapters/{chapter_id}"),
+        path=f"/api/chapters/{ID}",
+        body="{}",
+        returns_data=True,  # changes nothing and answers the chapter with its stored text
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("DELETE", "/api/chapters/{chapter_id}"),
+        path=f"/api/chapters/{ID}",
+        returns_data=False,
+        mutates=True,
+        differential=True,
     ),
     Probe(
         endpoint=("POST", "/api/fiction"),
@@ -606,7 +645,7 @@ PROBES = [
         body='{"text": "' + NAME + '", "module": "fiction"}',
         returns_data=True,
     ),
-    # Every story matches these (by author and review text, with the shared tag).
+    # Every story matches these (by review and chapter text, with the shared tag).
     *(
         Probe(
             endpoint=("POST", "/api/search/module"),
@@ -617,6 +656,9 @@ PROBES = [
         for body in (
             '{"text": "synthetic review", "module": "fiction"}',
             '{"text": "synthetic review", "module": "fiction", "tags": ["' + SHARED_TAG_ID + '"]}',
+            '{"text": "synthetic chapter title", "module": "fiction"}',
+            '{"text": "synthetic chapter note", "module": "fiction"}',
+            '{"text": "synthetic chapter summary", "module": "fiction"}',
         )
     ),
     # Film: lists (with every id as a tag filter, and each filter), detail, writes, and
@@ -1596,6 +1638,9 @@ ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {
     "/api/entries/{entry_id}/runs": (Fiction,),
     "/api/runs/{run_id}": (WorkRun,),
     "/api/fiction/{entry_id}": (Fiction,),
+    "/api/fiction/{entry_id}/next-chapter": (Fiction,),
+    "/api/fiction/{entry_id}/chapters": (Fiction,),
+    "/api/chapters/{chapter_id}": (Chapter,),
     "/api/film/{entry_id}": (Film,),
     "/api/film/{entry_id}/episodes": (Film,),
     "/api/episodes/{episode_id}": (Episode,),

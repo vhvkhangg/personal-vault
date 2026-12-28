@@ -27,6 +27,20 @@ def admin_client() -> Client:
 
 
 @pytest.mark.django_db
+def test_credit_add_page_labels_work_and_person_in_vietnamese(admin_client: Client) -> None:
+    response = admin_client.get("/admin/people/credit/add/")
+    assert response.status_code == 200
+    fields = response.context["adminform"].form.fields
+    assert fields["work"].label == "Tác phẩm"
+    assert fields["person"].label == "Người"
+    html = response.content.decode()
+    assert "Tác phẩm:" in html
+    assert "Người:" in html
+    assert ">Work:<" not in html
+    assert ">Person:<" not in html
+
+
+@pytest.mark.django_db
 def test_admin_credits_a_person_picked_by_name(admin_client: Client) -> None:
     movie, actor = make_film("Phim A"), make_person("Diễn viên A")
     form = admin_client.get(f"/admin/people/credit/add/?work={movie.pk}").content.decode()

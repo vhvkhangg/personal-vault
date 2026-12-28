@@ -186,6 +186,7 @@ def test_app_label_matches_the_spec(app: str, label: str) -> None:
         ("vault.Currency", "tiền tệ"),
         ("vault.SyncChange", "thay đổi chờ đồng bộ"),
         ("fiction.Fiction", "truyện"),
+        ("fiction.Chapter", "chương"),
         ("film.Film", "phim"),
         ("film.Episode", "tập"),
         ("people.Person", "người"),
@@ -257,7 +258,20 @@ vault.SyncChange|bundle|gói số
 vault.SyncChange|took|thứ bị xóa theo
 fiction.Fiction|format|định dạng
 fiction.Fiction|chapter_count|số chương|Ví dụ: 120. Để trống nếu chưa biết.
-fiction.Fiction|progress|tiến độ|Ghi tự do, ví dụ: 15.5 hoặc Extra 2; tối đa 50 ký tự.
+fiction.Fiction|volume_chapters|số chương từng quyển|Chỉ điền khi mỗi quyển đếm lại từ chương 1. \
+Ví dụ: 12, 10, 15 (quyển 1 có 12 chương). Chưa rõ quyển nào thì ghi 0.
+fiction.Fiction|progress_volume|quyển đang đọc
+fiction.Fiction|progress_kind|loại tiến độ
+fiction.Fiction|progress_number|số đang đọc
+fiction.Chapter|story|truyện
+fiction.Chapter|volume|quyển|Để trống nếu truyện đếm chương một mạch.
+fiction.Chapter|kind|loại
+fiction.Chapter|number|số|Ví dụ: 12 hoặc 15.5.
+fiction.Chapter|title|tên chương
+fiction.Chapter|marked|có đoạn hay|Tick khi chương này có đoạn đáng nhớ. \
+Viết ghi chú thì app tự tick.
+fiction.Chapter|note|ghi chú|Vì sao đáng nhớ. Hiện ngay dưới Nhận xét của truyện.
+fiction.Chapter|summary|tóm tắt
 film.Film|format|định dạng
 film.Film|style|hình thức
 film.Film|adapted_from|chuyển thể từ
@@ -372,6 +386,11 @@ def test_model_field_text_matches_the_spec(
             "vault.WorkRun",
             "status",
             [("in_progress", "Đang đọc"), ("done", "Đã đọc"), ("dropped", "Bỏ dở")],
+        ),
+        (
+            "fiction.Chapter",
+            "kind",
+            [("chapter", "Chương"), ("extra", "Ngoại truyện")],
         ),
     ],
 )

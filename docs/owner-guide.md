@@ -121,6 +121,15 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 - Đã xem hay chưa thì ghi ở **Trạng thái** của cả phim. Muốn nhớ ngày xem thì ghi vào **Nhận xét**.
 - Thêm tập phải chờ giao diện mới.
 
+### Truyện: tiến độ và các chương
+
+- Điền **Số chương** (ví dụ 120) rồi lưu: ô **Tiến độ** thành danh sách để chọn. Đọc xong một chương thì bấm
+  **Sang chương tiếp theo** ở cuối trang; nút này lưu luôn trang đang mở.
+- Chưa biết số chương: gõ `15`, `15.5` hoặc `Ngoại truyện 2`.
+- Mỗi quyển đếm lại từ chương 1: điền **Số chương từng quyển**, ví dụ `12, 10, 15`. App tự cộng ra Số chương.
+- **Thêm chương** (ở dòng **Các chương**) khi muốn ghi tên, ghi chú hay tóm tắt cho một chương, hoặc cần chọn một
+  chương lẻ như 15.5. Có ghi chú thì chương tự được đánh dấu **Có đoạn hay** và hiện ngay dưới Nhận xét.
+
 ### Truyện: từng lần đọc
 
 - Mở một truyện, xuống ô **Thêm một lần đọc** ở cuối trang. Chọn **Kết quả**, điền

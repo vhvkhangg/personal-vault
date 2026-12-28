@@ -8,6 +8,7 @@ import copy
 import json
 from collections.abc import Callable, Collection
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -25,7 +26,7 @@ from apps.feed import services as feed
 from apps.feed.tests.factories import article as make_article
 from apps.feed.tests.factories import source as make_source
 from apps.fiction import selectors as fiction_reads
-from apps.fiction.services import update_fiction
+from apps.fiction.services import add_chapter, update_chapter, update_fiction
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.film import services as film
 from apps.film.tests.factories import make_film
@@ -430,8 +431,35 @@ def _every_kind_examples(
 
         return CREDIT, credit.pk, mutate
 
+    def _chapter() -> tuple[str, UUID, Callable[[], None]]:
+        story = make_fiction("Truyện chương")
+        chapter = add_chapter(
+            story.pk,
+            mode=PRIVATE,
+            number=Decimal("12.5"),
+            title="Tên cũ",
+            note="Ghi chú cũ",
+            summary="Tóm tắt cũ",
+        )
+
+        def mutate() -> None:
+            update_chapter(
+                chapter.pk,
+                mode=PRIVATE,
+                changes={
+                    "volume": 2,
+                    "number": Decimal("13"),
+                    "title": "Tên mới",
+                    "note": "Ghi chú mới",
+                    "summary": "Tóm tắt mới",
+                },
+            )
+
+        return "fiction.chapter", chapter.pk, mutate
+
     return {
         "fiction.fiction": _fiction,
+        "fiction.chapter": _chapter,
         "film.film": _film,
         "people.person": _person,
         "people.account": _account,

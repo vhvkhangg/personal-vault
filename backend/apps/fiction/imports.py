@@ -10,7 +10,6 @@ from uuid import UUID
 
 from apps.fiction.models import (
     CHAPTERS_MAX,
-    PROGRESS_MAX_LENGTH,
     STATUS_LABELS,
     Fiction,
     FictionFormat,
@@ -30,6 +29,7 @@ from apps.portability.work_columns import (
 from apps.vault import services as vault
 from apps.vault.models import ProgressStatus
 from shared.privacy import PrivacyMode
+from shared.work_place import Place, read_place
 
 _RUN_ARROW_RE = re.compile(r"→|->")
 
@@ -39,7 +39,7 @@ class FictionValues:
     common: WorkValues
     format: FictionFormat
     chapters: int | None
-    progress: str
+    progress: Place | None
     runs: tuple[vault.RunData, ...]
     credits: list[CreditValue]
 
@@ -91,19 +91,21 @@ def check(cells: Mapping[str, Cell], *, mode: PrivacyMode, context: ImportContex
         context=context,
     )
     format_value = read_label(cells, "Định dạng", dict(FictionFormat.choices), errors)
-    progress = cell_text(cells, "Tiến độ")
-    if len(progress) > PROGRESS_MAX_LENGTH:
-        errors.append(RowError("Tiến độ", f"Tiến độ: tối đa {PROGRESS_MAX_LENGTH} ký tự."))
-    runs = _runs(cells, errors)
-    chapters = read_int(cells, "Số chương", errors, low=0)
-    if chapters is not None and chapters > CHAPTERS_MAX:
-        text = cell_text(cells, "Số chương")
-        errors.append(
-            RowError(
-                "Số chương",
-                f"Số chương: cần là số nguyên từ 0 đến {CHAPTERS_MAX} (đang là “{text}”).",
+    progress_text = cell_text(cells, "Tiến độ")
+    progress: Place | None = None
+    if progress_text:
+        try:
+            progress = read_place(progress_text)
+        except ValueError:
+            errors.append(
+                RowError(
+                    "Tiến độ",
+                    "Tiến độ: ghi như 15, 15.5, Ngoại truyện 2 hoặc Quyển 3 chương 2 "
+                    f"(đang là “{progress_text}”).",
+                )
             )
-        )
+    runs = _runs(cells, errors)
+    chapters = read_int(cells, "Số chương", errors, low=0, high=CHAPTERS_MAX)
     credits = check_credits(
         cells,
         {"Tác giả": "author"},
@@ -161,7 +163,13 @@ IMPORTER = Importer(
         ),
         status=Column("Trạng thái", False, False, ", ".join(STATUS_LABELS.values()), "Đã đọc"),
         details=(
-            Column("Tiến độ", False, False, "Chữ, tối đa 50 ký tự", "Extra 2"),
+            Column(
+                "Tiến độ",
+                False,
+                False,
+                "Ví dụ: 15, 15.5, Ngoại truyện 2 hoặc Quyển 3 chương 2",
+                "Extra 2",
+            ),
             Column(
                 "Lần đọc",
                 False,
@@ -170,7 +178,7 @@ IMPORTER = Importer(
                 "hoặc bắt đầu → kết thúc",
                 "2019; 03/2024 → 05/2024",
             ),
-            Column("Số chương", False, False, "Số nguyên từ 0 trở lên", "1200"),
+            Column("Số chương", False, False, "Số nguyên từ 0 đến 20.000", "1200"),
             Column(
                 "Tác giả",
                 False,

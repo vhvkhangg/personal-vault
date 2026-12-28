@@ -29,6 +29,7 @@ erDiagram
   ENTRY ||--o| FILM : "is a"
   ENTRY ||--o| PERSON : "is a"
   ENTRY ||--o| ACCOUNT : "is a"
+  FICTION ||--o{ CHAPTER : "chapters"
   FILM ||--o{ EPISODE : "episodes"
   ENTRY ||--o{ WORK_RUN : "read (story)"
   FILM }o--o| ENTRY : "adapted from (a story)"

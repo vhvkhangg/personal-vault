@@ -1,3 +1,4 @@
+from decimal import Decimal
 from itertools import product
 from unicodedata import normalize
 from uuid import UUID
@@ -19,7 +20,7 @@ from apps.assistant.tests.entries import (
     leftover_chunk,
     received,
 )
-from apps.fiction.services import update_fiction
+from apps.fiction.services import add_chapter, remove_chapter, update_chapter, update_fiction
 from apps.film.services import add_episodes, update_episode, update_film
 from apps.knowledge.tests.factories import make_note
 from apps.location.models import Ward
@@ -41,6 +42,7 @@ from apps.vault.models import (
 )
 from apps.vault.services import RunData
 from shared.ids import new_id
+from shared.work_place import Place, PlaceKind
 
 pytestmark = pytest.mark.django_db
 
@@ -71,7 +73,7 @@ def test_story_lines_review_and_link_exclusions() -> None:
             "release_status": ReleaseStatus.ONGOING,
             "status": ProgressStatus.IN_PROGRESS,
             "review": review,
-            "progress": "quarantinedtoken",
+            "progress": Place(0, PlaceKind.CHAPTER, Decimal("12")),
             "chapter_count": 40,
         },
     )
@@ -363,6 +365,47 @@ def test_nsfw_story_with_runs_has_no_chunks() -> None:
         mode=PRIVATE,
         now=NOW,
         run=RunData(RunStatus.DONE, ended_on="2020", note="CANARY-PRIVATE run"),
+    )
+    assert not chunks(hidden.pk)
+    assert not word_rows()
+
+
+def test_story_chunks_include_marked_chapter_notes_only_and_update_on_writes() -> None:
+    story = entry(STORY, "Kiếm Mây")
+    c12 = add_chapter(
+        story.pk,
+        mode=PRIVATE,
+        number=Decimal("12"),
+        title="Đại chiến Hắc Phong",
+        note="Cảnh đấu kiếm trong mưa",
+        summary="Tóm tắt chưa đưa vào trợ lý",
+    )
+    add_chapter(story.pk, mode=PRIVATE, number=Decimal("15"), note="Chỉ có ghi chú")
+    add_chapter(story.pk, mode=PRIVATE, number=Decimal("16"), marked=True, title="Đánh dấu trống")
+    add_chapter(story.pk, mode=PRIVATE, number=Decimal("17"), summary="Chỉ tóm tắt")
+
+    assert chunks(story.pk)[0].body.splitlines() == [
+        "Loại mục: Truyện",
+        "Định dạng: Truyện chữ",
+        "Chương 12 · Đại chiến Hắc Phong: Cảnh đấu kiếm trong mưa",
+        "Chương 15: Chỉ có ghi chú",
+    ]
+
+    update_chapter(c12.pk, mode=PRIVATE, changes={"note": "Cảnh đấu kiếm dưới trăng"})
+    assert "Chương 12 · Đại chiến Hắc Phong: Cảnh đấu kiếm dưới trăng" in chunks(story.pk)[0].body
+
+    remove_chapter(c12.pk, mode=PRIVATE)
+    assert "Đại chiến Hắc Phong" not in chunks(story.pk)[0].body
+
+
+def test_nsfw_story_with_marked_chapters_has_no_chunks() -> None:
+    hidden = entry(STORY, "CANARY-PRIVATE Story", nsfw=True)
+    add_chapter(
+        hidden.pk,
+        mode=PRIVATE,
+        number=Decimal("1"),
+        title="CANARY-PRIVATE chapter",
+        note="CANARY-PRIVATE note",
     )
     assert not chunks(hidden.pk)
     assert not word_rows()

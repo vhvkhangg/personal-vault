@@ -6,8 +6,10 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from functools import cache
 from typing import Any
@@ -35,11 +37,12 @@ from apps.sync.comparison import (
 from apps.sync.comparison import WhyNot as WhyNot
 from apps.sync.models import Tombstone, is_nsfw_entry, took_map
 from apps.vault import selectors as vault
-from apps.vault.models import EntryName
+from apps.vault.models import EntryName, WorkPart
 from apps.vault.selectors import ENTRY_ENTITY
 from apps.vault.services import SyncOperation
 from shared.privacy import PrivacyMode
 from shared.text import normalize_name, vietnamese_sort_key
+from shared.work_place import Place, PlaceKind, show_place
 
 type Key = tuple[str, UUID]  # the kind of a record and its id
 type Records = Mapping[Key, Record]
@@ -286,8 +289,17 @@ def _name(record: Record, name_of: NameOfEntry) -> str:
         for column in columns
         if isinstance(column, DateField) and row.get(column.attname)
     )
-    parts = [*linked, _day_text(next(days, None))]
+    parts = [*linked, _part_place(model, row), _day_text(next(days, None))]
     return _EN_DASH.join(part for part in parts if part) or EMPTY
+
+
+def _part_place(model: type[Any], row: Mapping[str, Any]) -> str:
+    if issubclass(model, WorkPart) and {"volume", "kind", "number"} <= row.keys():
+        with suppress(ValueError, TypeError, InvalidOperation):
+            return show_place(
+                Place(int(row["volume"]), PlaceKind(str(row["kind"])), Decimal(str(row["number"])))
+            )
+    return ""
 
 
 @sensitive_variables()

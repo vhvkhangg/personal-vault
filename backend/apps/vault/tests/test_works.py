@@ -8,6 +8,7 @@ import unicodedata
 from collections.abc import Callable
 from dataclasses import fields
 from datetime import timedelta
+from decimal import Decimal
 
 import pytest
 
@@ -29,6 +30,7 @@ from apps.vault.services import (
 )
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
+from shared.work_place import Place, PlaceKind
 
 PRIVATE = PrivacyMode.PRIVATE
 PUBLIC = PrivacyMode.PUBLIC
@@ -105,9 +107,12 @@ def test_resending_every_work_value_writes_nothing(kind: str) -> None:
     entry: Entry
     update_entry: Callable[..., Entry]
     if kind == "story":
-        story = entry = make_fiction(work=work, progress="Chapter one")
+        story = entry = make_fiction(work=work, progress=Place(0, PlaceKind.CHAPTER, Decimal("1")))
         changes.update(
-            format=story.format, chapter_count=story.chapter_count, progress=story.progress
+            format=story.format,
+            chapter_count=story.chapter_count,
+            volume_chapters=story.volume_chapters,
+            progress=story.progress_place,
         )
         update_entry = update_fiction
     else:

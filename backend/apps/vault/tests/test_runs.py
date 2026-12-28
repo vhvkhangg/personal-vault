@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import unicodedata
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -31,6 +32,7 @@ from apps.vault.services import (
 from apps.vault.tests.factories import UNKNOWN_KIND, make_entry
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
+from shared.work_place import Place, PlaceKind
 
 PRIVATE = PrivacyMode.PRIVATE
 PUBLIC = PrivacyMode.PUBLIC
@@ -284,9 +286,10 @@ def test_note_is_stored_nfc_and_trimmed() -> None:
 
 
 def test_runs_and_story_fields_never_change_each_other() -> None:
+    p5 = Place(0, PlaceKind.CHAPTER, Decimal("5"))
     story = make_fiction(
         "Truyện giữ nguyên",
-        progress="Chương 5",
+        progress=p5,
         work=WorkData(status=ProgressStatus.PLANNED),
     )
     services.set_rating(story.pk, mode=PRIVATE, rating=9, now=T0)
@@ -297,9 +300,9 @@ def test_runs_and_story_fields_never_change_each_other() -> None:
         run=RunData(RunStatus.IN_PROGRESS, started_on="2025", note="Lần đọc đầu"),
     )
     story.refresh_from_db()
-    assert (story.status, story.progress, story.rating) == (
+    assert (story.status, story.progress_place, story.rating) == (
         ProgressStatus.PLANNED,
-        "Chương 5",
+        p5,
         9,
     )
 
@@ -307,7 +310,10 @@ def test_runs_and_story_fields_never_change_each_other() -> None:
         story.pk,
         mode=PRIVATE,
         now=T0 + timedelta(hours=1),
-        changes={"status": ProgressStatus.DONE, "progress": "Hết"},
+        changes={
+            "status": ProgressStatus.DONE,
+            "progress": Place(0, PlaceKind.CHAPTER, Decimal("100")),
+        },
     )
     services.set_rating(story.pk, mode=PRIVATE, rating=10, now=T0 + timedelta(hours=1))
     story_run.refresh_from_db()

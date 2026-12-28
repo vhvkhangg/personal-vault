@@ -33,26 +33,32 @@ def test_create_read_list_and_change(client_public: Client) -> None:
         "chapter_count": 120,
         "country": str(korea.pk),
         "status": "in_progress",
-        "progress": "Chương 1",
+        "progress": {"volume": None, "kind": "chapter", "number": 1},
     })  # fmt: skip
     assert created.status_code == 201
     body = created.json()
-    assert (body["name"], body["format"], body["chapter_count"], body["progress"]) == (
+    assert (body["name"], body["format"], body["chapter_count"], body["progress_text"]) == (
         "Truyện thử",
         "comic",
         120,
         "Chương 1",
     )
+    assert body["progress"] == {"volume": None, "kind": "chapter", "number": 1}
     assert body["country"] == str(korea.pk)
     story_id = body["id"]
-    assert client_public.get(f"/api/fiction/{story_id}").json()["progress"] == "Chương 1"
+    assert client_public.get(f"/api/fiction/{story_id}").json()["progress_text"] == "Chương 1"
     assert client_public.get(f"/api/fiction/{story_id}").json()["status"] == "in_progress"
     assert [
         item["id"] for item in client_public.get("/api/fiction?format=comic").json()["items"]
     ] == [story_id]
-    changed = send(client_public, "patch", f"/api/fiction/{story_id}", {"progress": "Chương 3"})
+    changed = send(
+        client_public,
+        "patch",
+        f"/api/fiction/{story_id}",
+        {"progress": {"kind": "chapter", "number": 3}},
+    )
     assert changed.status_code == 200
-    assert changed.json()["progress"] == "Chương 3"
+    assert changed.json()["progress_text"] == "Chương 3"
 
 
 @pytest.mark.django_db
@@ -62,6 +68,11 @@ def test_bad_input_is_refused(client_public: Client) -> None:
     no_name = {"names": [], "format": "text"}
     assert send(client_public, "post", "/api/fiction", no_name).status_code == 400
     assert not Fiction.objects.exists()
+
+    story = make_fiction("Truyện sửa định dạng")
+    null_format = send(client_public, "patch", f"/api/fiction/{story.pk}", {"format": None})
+    assert null_format.status_code == 400
+    assert null_format.json() == {"detail": "Định dạng truyện không có trong danh sách."}
 
 
 @pytest.mark.django_db
@@ -78,7 +89,12 @@ def test_hidden_stories_answer_like_missing_ones(client_public: Client) -> None:
     hidden = make_fiction("Riêng CANARY-PRIVATE", nsfw=True)
     for path_id in (hidden.pk, new_id()):
         assert client_public.get(f"/api/fiction/{path_id}").status_code == 404
-        response = send(client_public, "patch", f"/api/fiction/{path_id}", {"progress": "1"})
+        response = send(
+            client_public,
+            "patch",
+            f"/api/fiction/{path_id}",
+            {"progress": {"kind": "chapter", "number": 1}},
+        )
         assert response.status_code == 404
         assert response.json() == {"detail": NotFoundError.public_message}
 
@@ -89,7 +105,12 @@ def test_a_trashed_story_answers_like_a_missing_one(client_public: Client) -> No
     assert client_public.post(f"/api/entries/{story.pk}/trash").status_code == 200
     assert client_public.get(f"/api/fiction/{story.pk}").status_code == 404
     assert (
-        send(client_public, "patch", f"/api/fiction/{story.pk}", {"progress": "1"}).status_code
+        send(
+            client_public,
+            "patch",
+            f"/api/fiction/{story.pk}",
+            {"progress": {"kind": "chapter", "number": 1}},
+        ).status_code
         == 404
     )
     assert client_public.get("/api/fiction").json()["count"] == 0

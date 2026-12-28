@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Iterable, Iterator
+from decimal import Decimal
 from difflib import unified_diff
 from importlib import import_module
 from pathlib import Path
@@ -30,7 +31,7 @@ from django.urls import URLPattern, URLResolver
 
 from apps.assistant.models import Chunk
 from apps.collection.models import Collection, CollectionItem
-from apps.fiction.models import Fiction
+from apps.fiction.models import Chapter, Fiction
 from apps.fiction.services import update_fiction
 from apps.film.models import Film
 from apps.finance.models import WalletCheck
@@ -264,11 +265,16 @@ def _old_records(fixtures: Fixtures) -> list[Ask]:
     hidden = Credit.objects.filter(pk__in=fixtures.private_ids).values_list("pk", flat=True)
     assert hidden
     credits = [f"people.credit/{pk}/" for pk in (*hidden, fixtures.missing_id)]
+    hidden_chapters = Chapter.objects.filter(pk__in=fixtures.private_ids).values_list(
+        "pk", flat=True
+    )
+    assert hidden_chapters
+    chapters = [f"fiction.chapter/{pk}/" for pk in (*hidden_chapters, fixtures.missing_id)]
     post = {"here_rev": str(fixtures.missing_id), "pick-fiction.fiction.review": "there"}
     return [
         (f"{OLD}{stamp}/{record}", form)
         for stamp in (BACKUP, NO_BACKUP)
-        for record in (*entries, *credits)
+        for record in (*entries, *credits, *chapters)
         for form in (None, post)
     ]
 
@@ -587,7 +593,8 @@ def test_a_waiting_import_hides_its_nsfw_files_without_the_pin(
 
 
 def _posts_naming(owner: Client, fixtures: Fixtures, entry_id: UUID) -> list[Ask]:
-    """Each form that links to an entry, sent with this one: holder, source, collection."""
+    """Each form that links to an entry, sent with this one: holder, source, collection,
+    chapter (GET pre-filled and POST with a chapter number the hidden story already has)."""
     account = f"{_list_url(Account)}{_normal_account().pk}/change/"
     live = Film.objects.filter(nsfw=False, deleted_at__isnull=True)
     films = live.exclude(adapted_from__nsfw=True)  # such a one keeps its link anyway
@@ -595,10 +602,19 @@ def _posts_naming(owner: Client, fixtures: Fixtures, entry_id: UUID) -> list[Ask
     shelf = f"/admin/collection/collection/{fixtures.public_collection}/change/"
     shelf_form = _form_of(owner, shelf)
     new_row = f"items-{shelf_form['items-INITIAL_FORMS']}-entry"
+    chapter_add = f"{_list_url(Chapter)}add/"
+    chapter_form = {
+        **_form_of(owner, chapter_add),
+        "story": str(entry_id),
+        "kind": "chapter",
+        "number": "2",
+    }
     return [
         (account, {**_form_of(owner, account), "holder": str(entry_id)}),
         (film, {**_form_of(owner, film), "adapted_from": str(entry_id)}),
         (shelf, {**shelf_form, new_row: str(entry_id)}),
+        (f"{chapter_add}?story={entry_id}", None),
+        (chapter_add, chapter_form),
     ]
 
 
@@ -609,13 +625,16 @@ def test_a_post_that_names_a_hidden_entry_is_answered_like_an_unknown_one(
     secrets = _secrets(fixtures)
     person = Person.objects.filter(nsfw=True, deleted_at__isnull=True).order_by("pk")[0]
     story = Fiction.objects.filter(nsfw=True, deleted_at__isnull=True).order_by("pk")[0]
+    assert Chapter.objects.filter(
+        story=story, volume=0, kind="chapter", number=Decimal("2")
+    ).exists()
     asks: list[Ask] = []
     answers = []
-    for index, hidden in enumerate((person, story, story)):
+    for index, hidden in enumerate((person, story, story, story, story)):
         ask = _posts_naming(owner, fixtures, hidden.pk)[index]
         unknown = _posts_naming(owner, fixtures, fixtures.missing_id)[index]
         status, text = _send(owner, ask)
-        assert status == 200  # a form error
+        assert status == 200  # a form error (or the add page with ?story=)
         text = text.replace(str(hidden.pk), str(fixtures.missing_id))
         assert _leaks(text, (ask[0], None), secrets) == []
         assert (status, text) == _send(owner, unknown)
@@ -682,7 +701,7 @@ def test_with_the_pin_the_lists_show_the_canary(fixtures: Fixtures, owner: Clien
     secrets = _secrets(fixtures)
     with_hidden = {m for m in MODELS if m is not Chunk and _hidden_rows(m, fixtures)}
     assert with_hidden >= {
-        Fiction, Film, Person, Account, Credit, FollowDecision, Media, Tag,
+        Fiction, Chapter, Film, Person, Account, Credit, FollowDecision, Media, Tag,
         TagGroup, WorkRun, Conflict, Collection,
     }  # fmt: skip
     for model in with_hidden:

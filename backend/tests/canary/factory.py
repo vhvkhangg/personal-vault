@@ -8,6 +8,7 @@ contains it has leaked. Synthetic data only.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from decimal import Decimal
 from uuid import UUID
 
 from django.conf import settings
@@ -23,8 +24,8 @@ from apps.feed import selectors as feed_reads
 from apps.feed import services as feed
 from apps.feed.adapters import FetchAnswer
 from apps.feed.tests.factories import FakeFetcher, rss, rss_item
-from apps.fiction.models import FictionFormat
-from apps.fiction.services import create_fiction
+from apps.fiction.models import Chapter, FictionFormat
+from apps.fiction.services import add_chapter, create_fiction
 from apps.film.models import Episode, FilmFormat, FilmStyle
 from apps.film.services import add_episodes, create_film, update_episode, update_film
 from apps.finance import services as finance
@@ -88,6 +89,7 @@ from apps.vault.services import (
 from shared.clock import SystemClock
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
+from shared.work_place import Place, PlaceKind
 from tests.canary.testapp.apps import MARKABLE_KIND, PLAIN_KIND, UNKNOWN_KIND
 from tests.canary.testapp.models import CanaryLine, CanaryNote
 
@@ -429,7 +431,8 @@ def _stories(fixtures: Fixtures) -> list[UUID]:
             now=now,
             names=[NewName(title, NameLanguage.VI)],
             format=FictionFormat.COMIC if comic else FictionFormat.TEXT,
-            progress=f"synthetic progress{marker}",
+            chapter_count=10,
+            progress=Place(0, PlaceKind.CHAPTER, Decimal("1")),
             work=WorkData(
                 review=f"synthetic review{marker} "
                 + ("reticentreview" if private else NORMAL_MARKER),
@@ -444,6 +447,15 @@ def _stories(fixtures: Fixtures) -> list[UUID]:
                 story.pk, mode=PrivacyMode.PRIVATE, text=alias, language=NameLanguage.EN,
                 primary=False, now=now,
             )  # fmt: skip
+        chapter = add_chapter(
+            story.pk,
+            mode=PrivacyMode.PRIVATE,
+            number=Decimal("2"),
+            title=f"synthetic chapter title{marker}",
+            marked=True,
+            note=f"synthetic chapter note{marker}",
+            summary=f"synthetic chapter summary{marker}",
+        )
         run = add_run(
             story.pk,
             mode=PrivacyMode.PRIVATE,
@@ -457,6 +469,7 @@ def _stories(fixtures: Fixtures) -> list[UUID]:
         ids = [
             story.pk,
             *Entry.objects.get(pk=story.pk).names.values_list("pk", flat=True),
+            chapter.pk,
             run.pk,
         ]
         (fixtures.private_ids if private else fixtures.public_ids).extend(ids)
@@ -853,6 +866,7 @@ def delete_private(fixtures: Fixtures) -> None:
     Media.objects.filter(pk__in=fixtures.private_ids).delete()
     Chunk.objects.filter(page_id__in=fixtures.private_ids).delete()
     Credit.objects.filter(pk__in=fixtures.private_ids).delete()
+    Chapter.objects.filter(pk__in=fixtures.private_ids).delete()
     Entry.objects.filter(pk__in=fixtures.private_ids).delete()
     Tag.objects.filter(pk__in=fixtures.private_ids).delete()
     TagGroup.objects.filter(pk__in=fixtures.private_ids).delete()

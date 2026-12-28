@@ -1,5 +1,6 @@
 """What PUBLIC mode may see of stories (docs/modules/fiction.md → Privacy notes)."""
 
+from decimal import Decimal
 from uuid import UUID
 
 import pytest
@@ -14,6 +15,7 @@ from apps.vault.selectors import EntryNotFound, visible
 from apps.vault.services import InvalidWorkValue, WorkData
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
+from shared.work_place import Place, PlaceKind
 
 PRIVATE = PrivacyMode.PRIVATE
 PUBLIC = PrivacyMode.PUBLIC
@@ -34,9 +36,14 @@ def test_hidden_stories_look_missing_everywhere() -> None:
         with pytest.raises(EntryNotFound):
             selectors.get_fiction(entry_id, mode=PUBLIC)
         with pytest.raises(EntryNotFound):
-            services.update_fiction(entry_id, mode=PUBLIC, now=T0, changes={"progress": "1"})
+            services.update_fiction(
+                entry_id,
+                mode=PUBLIC,
+                now=T0,
+                changes={"progress": Place(0, PlaceKind.CHAPTER, Decimal("1"))},
+            )
     hidden.refresh_from_db()
-    assert hidden.progress == ""
+    assert hidden.progress_place is None
 
 
 @pytest.mark.django_db

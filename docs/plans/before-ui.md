@@ -7,7 +7,6 @@ Every question is answered (2026-12-27), so work may start. An item leaves this 
 ## Decided by the owner (2026-12-27; "ok" to a proposal counts)
 **Stories and films**
 - A story has a list of its chapters, as a film has its episodes: number, name, mark, note, summary. **Never the text of a chapter or an episode itself.** Today only the number of chapters is kept.
-- Story progress is chosen from that list ("Chương" or "Ngoại truyện"; 15.5 allowed), typed only when the list is empty, and a button moves to the next one.
 - A marked chapter or episode means "something good happens here" and has its own note. "Nhận xét" is the general note; the notes of the marked ones show right below it.
 - Three kinds of summary: the whole work; an arc (a named event or stage, from–to chapters or episodes); one chapter or episode. An AI outside the app writes them into a
   template the app gives, filled in with the name; import shows a preview before it overwrites; export too.
@@ -50,7 +49,7 @@ Every question is answered (2026-12-27), so work may start. An item leaves this 
 
 ## Order (accepted)
 1. **Remove first**: done (2026-12-28; `film.md`, `people.md` → Slice 1).
-2. **Stories and films**: chosen progress, marked chapters and episodes with notes, summaries, the template, an import that changes an entry that exists.
+2. **Stories and films** ([work-parts.md](../modules/work-parts.md); chapters and progress done 2026-12-28): chosen progress, marked chapters and episodes with notes, summaries, the template, an import that changes an entry that exists.
 3. **Finance**: report periods, budgets, repeats; then bank e-mails.
 4. **Small gaps**: places (visits, opening hours, price, nearby, import), notes (links, pictures in the text), collections (which ones hold an
    entry, filled by a filter), pictures (captions, check for missing or damaged ones), feeds (read marks, article pictures), dates only as `YYYY-MM-DD` in the API.

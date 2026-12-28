@@ -458,6 +458,54 @@ class WorkRun(models.Model):
         return str(self.id)
 
 
+# --- pieces that belong to one entry (docs/modules/work-parts.md → Data) ---------------
+
+PART_TITLE_MAX_LENGTH = 200
+PART_TITLE_MESSAGE = "Tên tối đa 200 ký tự."
+PART_NOTE_NEEDS_MARK_MESSAGE = "Mục này đang có ghi chú. Xóa ghi chú trước rồi bỏ tick."
+
+
+class EntryPiece(models.Model):
+    """A synced record of its own that belongs to one entry (chapters, episodes, stages).
+
+    Carries its own `rev` so edits travel without stamping the owning entry; writes and
+    sync rebuild the owning entry's search document and assistant chunks.
+    """
+
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    rev = models.UUIDField(default=new_id, editable=False)
+
+    class Meta:
+        abstract = True
+
+    def __str__(self) -> str:
+        return str(self.id)
+
+
+class WorkPart(EntryPiece):
+    """What a story chapter and a film episode share (Pattern: Template Method, as `Work`)."""
+
+    title = models.CharField(
+        verbose_name="tên",
+        max_length=PART_TITLE_MAX_LENGTH,
+        blank=True,
+        default="",
+    )
+    marked = models.BooleanField(verbose_name="có đoạn hay", default=False)
+    note = models.TextField(verbose_name="ghi chú", blank=True, default="")
+    summary = models.TextField(verbose_name="tóm tắt", blank=True, default="")
+
+    class Meta:
+        abstract = True
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(marked=True) | models.Q(note=""),
+                name="%(app_label)s_%(class)s_note_needs_mark",
+                violation_error_message=PART_NOTE_NEEDS_MARK_MESSAGE,
+            ),
+        ]
+
+
 # --- the outbox (docs/modules/sync.md → Slice 1) ----------------------------------------
 
 ENTRY_ENTITY = "vault.entry"  # every entry kind is one record type for sync

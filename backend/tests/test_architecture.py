@@ -27,14 +27,18 @@ ALLOWED_NAMES = {
     "apps.vault.models": {
         "Entry",
         "EntryName",  # finance wallet detail includes these shared record types
+        "EntryPiece",
         "Tag",
         "Currency",  # the reference row provides each currency's precision
         "Country",  # location's country selector types the rows of the reference list
         "Work",
+        "WorkPart",
         "ReleaseStatus",
         "ProgressStatus",
         "NameLanguage",
         "NAME_MAX_LENGTH",
+        "PART_TITLE_MAX_LENGTH",
+        "PART_TITLE_MESSAGE",
         "RATING_MIN",
         "RATING_MAX",
         "RATING_MESSAGE",
@@ -55,6 +59,7 @@ ALLOWED_NAMES = {
         "EntryAdminMixin",
         "EntryChoiceField",
         "EntryKindChoiceField",
+        "FormModeMixin",
         "NamedEntryForm",
         "STALE_CHECK_FIELD",  # hidden stale-state field name on custom admin pages
         "StaleDeleteMixin",
@@ -388,6 +393,7 @@ SELECTOR_MODE_EXEMPT = {
 # These helpers do not read any rows.
 PURE_SELECTOR_HELPERS = {
     ("feed/selectors.py", "current_fetch_state"),
+    ("fiction/selectors.py", "next_place"),
     ("people/selectors/people.py", "relationship_kinds"),
     ("people/selectors/people.py", "relationship_text"),
     ("vault/selectors/entries.py", "kind_label"),
@@ -1072,7 +1078,11 @@ NO_EDIT_CHECK = {
     "collection.collection": "one free text; its mark has `mark_hooks`",
     "collection.collectionitem": "its two ends never change",
     "feed.article": "its link and site are one choice",
-    "fiction.fiction": "no rule over two fields",
+    "fiction.chapter": (
+        "its mark and note are one choice, and so are its volume, kind and number; "
+        "clashes are checked by the database"
+    ),
+    "fiction.fiction": "its volumes and count are one choice, and so is its progress",
     "film.film": "no rule over two fields; its episodes are one list",
     "finance.walletcheck": "never edited; any version is one somebody typed",
     "knowledge.note": "no rule over two fields",

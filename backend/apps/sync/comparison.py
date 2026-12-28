@@ -11,6 +11,7 @@ from collections.abc import Collection, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from enum import StrEnum
 from functools import cache, partial
 from itertools import batched
@@ -35,6 +36,7 @@ from shared.partial_date import PartialDateField
 from shared.partial_date import show as show_partial_date
 from shared.plain_json import encode
 from shared.privacy import PrivacyMode
+from shared.work_place import format_decimal
 
 EMPTY = "—"
 # What a field's `to_python` raises on a value it cannot read (a day that is a number: TypeError).
@@ -175,6 +177,8 @@ def _text(column: Field[Any, Any], value: object, *, links: LinkNames) -> str:
         return str(dict(column.flatchoices).get(value, value))
     if isinstance(value, bool):
         return "Có" if value else "Không"
+    if isinstance(value, Decimal):
+        return format_decimal(value)
     if isinstance(value, datetime):
         return local_text(value, zone=timezone.get_current_timezone())
     if isinstance(value, date):
@@ -214,7 +218,12 @@ def _shown_value(
     value: object = row[column.attname]
     with suppress(*_UNREADABLE):  # shown as it came
         value = column.to_python(value)
-    identity = value.astimezone(UTC).isoformat() if isinstance(value, datetime) else str(value)
+    if isinstance(value, datetime):
+        identity = value.astimezone(UTC).isoformat()
+    elif isinstance(value, Decimal):
+        identity = format_decimal(value)
+    else:
+        identity = str(value)
     path = hooks.path_to_currency(column.model._meta.label_lower, column.name)
     if path is not None and isinstance(value, int):
         return ShownValue(_amount_text(value, path, column.model, row, links=links), identity)

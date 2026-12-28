@@ -88,7 +88,8 @@ A story answers `volume_chapters` as a list of numbers, `progress` as `{volume, 
 
 ## Admin
 - Story and film page, in this order after "Nhận xét": "Chương hay" / "Tập hay" (read-only lines, each a link; "—" when none), "Tóm tắt", "Ý tưởng để học", "Giai đoạn" (lines "Đại hội tông môn (chương 40 → 62)", links, "Thêm giai đoạn").
-- "Các chương": "120 chương · 8 có ghi chép" with the links "Xem" (the list of this story) and "Thêm chương". Films: "Mùa 1: 12 tập" as today, with "Xem" and "Thêm tập".
+- "Các chương": "120 chương · 8 có ghi chép" (chapters with a name, a mark, a note or a summary; left out when none; volumes first: "3 quyển · 37 chương"; no count: the number of rows; nothing at all: "Chưa có chương nào") with the links "Xem" (the list of this story) and "Thêm chương". Films: "Mùa 1: 12 tập" as today, with "Xem" and "Thêm tập".
+- "Thêm tập" adds a range: Phim, Mùa (`1`), Từ tập, Đến tập (empty: only one). What the film already has is skipped: "Đã thêm 12 tập." Name, mark, note and summary are written on the episode's own page afterwards. Seasons read "Mùa 1: 12 tập · 2 có ghi chép".
 - A chapter, episode or stage has its own page; saving or deleting leads back to the story or film. Their lists have the filters "có đoạn hay" and the work it was opened from.
 
 | Where | Help |
@@ -99,6 +100,7 @@ A story answers `volume_chapters` as a list of numbers, `progress` as `{volume, 
 | Số chương từng quyển | Chỉ điền khi mỗi quyển đếm lại từ chương 1. Ví dụ: 12, 10, 15 (quyển 1 có 12 chương). Chưa rõ quyển nào thì ghi 0. |
 | Quyển (chapter) | Để trống nếu truyện đếm chương một mạch. |
 | Số (chapter) | Ví dụ: 12 hoặc 15.5. |
+| Đến tập | Ví dụ: 12. Để trống nếu chỉ thêm một tập. |
 | Có đoạn hay | Tick khi chương này có đoạn đáng nhớ. Viết ghi chú thì app tự tick. ("tập này" for an episode) |
 | Ghi chú | Vì sao đáng nhớ. Hiện ngay dưới Nhận xét của truyện. ("của phim") |
 | Tóm tắt (work) | Cả câu chuyện, kể cả kết. |
@@ -118,6 +120,8 @@ A story answers `volume_chapters` as a list of numbers, `progress` as `{volume, 
 | Chapter number | Số chương ghi như 12 hoặc 15.5, từ 0 đến 99999.99. |
 | Chapter there already | Truyện đã có ghi chép cho chương này. Mở nó trong “Các chương” để sửa. |
 | Episode there already | Phim đã có tập này trong mùa này. |
+| Nothing new in the range | Phim đã có các tập này rồi. |
+| Range refused | Mùa và số tập bắt đầu từ 1; tập đầu không lớn hơn tập cuối; mỗi lần thêm tối đa 500 tập. |
 | Title too long | Tên tối đa 200 ký tự. |
 | Mark off with a note | Chương này đang có ghi chú. Xóa ghi chú trước rồi bỏ tick. ("Tập này") |
 | Stage name | Tên giai đoạn cần có chữ hoặc số, tối đa 200 ký tự. |
@@ -195,7 +199,7 @@ Any error: nothing can be imported until the text is corrected; the pasted text 
 - **Assistant**: `summary`, `ideas`, stages and the notes of marked ones join the work's text. The summary of each chapter waits for the assistant's own step.
 - **Table export**: "Tiến độ" reads "Chương 15.5"; no new column (summaries have their own file). **Table import**: "Tiến độ" read as above; "Số chương" 0–20 000.
 - **Bản cũ**: a piece is named with its work ("Kiếm Mộng Giang Hồ – Chương 12"). What went with a purged work is counted on its page, as pictures are.
-- **Sync**: the same chapter or stage added on both machines before they sync is a clash, held as any other (`sync.md`). Records `fiction.chapter`, `film.episode`, `vault.workarc` ("Chương", "Tập", "Giai đoạn"); progress kind and number are one choice, and so are a stage's season, first and last.
+- **Sync**: the same chapter or stage added on both machines before they sync is a clash, held as any other (`sync.md`). Records `fiction.chapter`, `film.episode`, `vault.workarc` ("Chương", "Tập", "Giai đoạn"); progress kind and number are one choice, and so are a stage's season, first and last. Two chapters that swapped their numbers there are held here until the owner gives one of them another number here, as two tags that swap names are. The same episodes added to a film on both machines before they sync are one clash each.
 
 ## Privacy
 Every piece is hidden with its story or film (`visible_children`): in PUBLIC mode one of an NSFW work answers 404 like a missing one, in every read, write, search, count, list, export and import page. The AI page of an NSFW work needs the PIN; nothing is sent anywhere by the app, the owner copies.

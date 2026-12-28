@@ -173,6 +173,14 @@ NAMES, TAGS = "vault.entryname", "vault.entrytag"
 DECISIONS = "people.followdecision"
 # The table of the spec, in its order.
 TOGETHER = {
+    ("fiction.fiction.volume_chapters", "fiction.fiction.chapter_count"),
+    (
+        "fiction.fiction.progress_volume",
+        "fiction.fiction.progress_kind",
+        "fiction.fiction.progress_number",
+    ),
+    ("fiction.chapter.marked", "fiction.chapter.note"),
+    ("fiction.chapter.volume", "fiction.chapter.kind", "fiction.chapter.number"),
     ("people.person.birth_year", "people.person.birth_month", "people.person.birth_day"),
     ("people.account.platform_id", "people.account.handle", "people.account.external_id",
      "people.account.url"),
@@ -340,14 +348,14 @@ def test_a_pick_takes_every_field_that_goes_with_it(group: tuple[str, ...]) -> N
     assert set(columns) <= {column.attname for column in model._meta.local_concrete_fields}
 
     def version(value: str) -> dict[str, Any]:
-        row = {**dict.fromkeys(columns, value), "note": value}
+        row = {**dict.fromkeys(columns, value), "unrelated": value}
         if issubclass(model, Entry):
             return {"entry": {}, "module": {"model": label, "row": row}, "children": {}}
         return {"model": label, "row": row}
 
     mixed = comparison.with_fields_of(version("kia"), version("này"), {group[0]})
     row = mixed["module"]["row"] if "module" in mixed else mixed["row"]
-    assert row == {**dict.fromkeys(columns, "này"), "note": "kia"}
+    assert row == {**dict.fromkeys(columns, "này"), "unrelated": "kia"}
 
 
 def test_a_field_goes_with_one_group_only(monkeypatch: pytest.MonkeyPatch) -> None:

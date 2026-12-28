@@ -10,6 +10,7 @@ from __future__ import annotations
 from uuid import UUID
 
 from apps.vault import adapters, index_hooks, internal, search_sources
+from apps.vault.models import EntryPiece
 from shared.text import normalize_name
 
 
@@ -53,4 +54,14 @@ def rebuild_index() -> None:
 def reindex_tag(tag_id: UUID) -> None:
     """Rebuild the document of every entry that has this tag (its name changed)."""
     for entry_id in internal.entry_ids_with_tag(tag_id):
+        index_entry(entry_id)
+
+
+def index_piece(piece: EntryPiece) -> None:
+    """Rebuild the document and chunks of the entry this piece belongs to."""
+    link = internal.entry_link(type(piece))
+    if link is None:
+        return
+    entry_id: UUID | None = getattr(piece, link, None)
+    if entry_id is not None:
         index_entry(entry_id)

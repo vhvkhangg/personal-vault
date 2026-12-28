@@ -4,6 +4,7 @@ transaction (docs/modules/sync.md → Slice 1)."""
 from __future__ import annotations
 
 import itertools
+from decimal import Decimal
 from uuid import UUID
 
 import pytest
@@ -25,6 +26,7 @@ from apps.vault.models import Country, Entry, NameLanguage, SyncChange, SyncOper
 from apps.vault.selectors import ReferenceList
 from shared.ids import SEED_REV
 from shared.privacy import PrivacyMode
+from shared.work_place import Place, PlaceKind
 
 PRIVATE = PrivacyMode.PRIVATE
 ENTRY = "vault.entry"
@@ -58,7 +60,12 @@ def test_every_edit_records_a_change_from_the_previous_rev() -> None:
     story = make_fiction()
     before = len(changes_of(story.pk))
     vault.set_rating(story.pk, mode=PRIVATE, rating=7, now=T0)
-    update_fiction(story.pk, mode=PRIVATE, now=T0, changes={"progress": "Chương 2"})
+    update_fiction(
+        story.pk,
+        mode=PRIVATE,
+        now=T0,
+        changes={"progress": Place(0, PlaceKind.CHAPTER, Decimal("2"))},
+    )
     vault.trash_entry(story.pk, mode=PRIVATE, now=T0)
     vault.restore_entry(story.pk, mode=PRIVATE, now=T0)  # the trash is a field change
     rows = changes_of(story.pk)

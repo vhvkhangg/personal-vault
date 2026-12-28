@@ -13,6 +13,7 @@ from apps.portability.exporters import Exporter, ExportRow
 from apps.vault import selectors as vault
 from apps.vault.models import ReleaseStatus
 from shared.privacy import PrivacyMode
+from shared.work_place import show_place
 
 COLUMNS = (
     "Tên", "Tên khác", "Định dạng", "Quốc gia", "Ngôn ngữ gốc", "Năm", "Phát hành",
@@ -46,6 +47,7 @@ def fiction_rows(*, mode: PrivacyMode, only_nsfw: bool = False) -> Iterator[Expo
             vault.run_text(number, run)
             for number, run in enumerate(runs.get(story.pk, ()), start=1)
         )
+        progress = story.progress_place
         yield ExportRow(
             cells=(
                 getattr(story, vault.PRIMARY_NAME, None) or "",
@@ -56,7 +58,7 @@ def fiction_rows(*, mode: PrivacyMode, only_nsfw: bool = False) -> Iterator[Expo
                 _number(story.year),
                 dict(ReleaseStatus.choices).get(story.release_status, story.release_status),
                 STATUS_LABELS.get(story.status, story.status),
-                story.progress,
+                "" if progress is None else show_place(progress),
                 story_runs,
                 _number(story.chapter_count),
                 _creators(named),

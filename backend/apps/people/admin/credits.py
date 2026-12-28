@@ -3,7 +3,7 @@ here (the work pages link to this form with the work chosen) and edited or remov
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from django import forms
 from django.contrib import admin
@@ -121,11 +121,22 @@ class CreditAdmin(StaleDeleteMixin, StaleFormMixin, CreditAdminBase):
     ) -> forms.ModelChoiceField[Any]:
         mode = request_mode(request)
         if db_field.name == "work":
-            return EntryKindChoiceField(queryset=selectors.list_works(mode=mode), **kwargs)
-        return EntryChoiceField(
-            queryset=selectors.list_people(mode=mode).prefetch_related(None),
-            required=False,
-            **kwargs,
+            return cast(
+                EntryKindChoiceField,
+                db_field.formfield(
+                    form_class=EntryKindChoiceField,
+                    queryset=selectors.list_works(mode=mode),
+                    **kwargs,
+                ),
+            )
+        return cast(
+            EntryChoiceField,
+            db_field.formfield(
+                form_class=EntryChoiceField,
+                queryset=selectors.list_people(mode=mode).prefetch_related(None),
+                required=False,
+                **kwargs,
+            ),
         )
 
     @admin.display(description="tác phẩm")

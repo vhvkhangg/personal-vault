@@ -1,6 +1,7 @@
 """Story admin writes through the services."""
 
 from datetime import UTC, datetime
+from decimal import Decimal
 
 import pytest
 from django.test import Client
@@ -19,6 +20,7 @@ from apps.vault.models import (
 from apps.vault.selectors import visible
 from apps.vault.services import InvalidRun, InvalidRunDate, RunData, RunDatesReversed, WorkData
 from shared.privacy import PrivacyMode
+from shared.work_place import Place, PlaceKind
 from tests.helpers import FakeClock, change_token, make_owner_client, unlock
 
 
@@ -40,7 +42,7 @@ def test_admin_adds_a_story_with_its_name_and_progress(admin_client: Client) -> 
     story = Fiction.objects.get()
     assert story.kind == Fiction.entry_kind()
     assert story.names.get().text == "Truyện từ admin"
-    assert story.progress == "Chương 12"
+    assert story.progress_place == Place(0, PlaceKind.CHAPTER, Decimal("12"))
 
 
 @pytest.mark.django_db
@@ -55,6 +57,7 @@ def test_admin_form_keeps_story_fields_and_progress_after_status(admin_client: C
         "name",
         "format",
         "chapter_count",
+        "volume_chapters",
         "status",
         "progress",
         "release_status",
@@ -74,6 +77,7 @@ def test_admin_form_keeps_story_fields_and_progress_after_status(admin_client: C
     assert change_fields == [
         "format",
         "chapter_count",
+        "volume_chapters",
         "status",
         "progress",
         "release_status",
@@ -81,6 +85,8 @@ def test_admin_form_keeps_story_fields_and_progress_after_status(admin_client: C
         "country",
         "original_language",
         "review",
+        "marked_chapters",
+        "chapters",
         "runs",
         "credits",
         "adaptations",
@@ -101,7 +107,10 @@ def test_admin_edits_through_the_service(admin_client: Client) -> None:
     )  # fmt: skip
     assert response.status_code == 302
     story.refresh_from_db()
-    assert (story.format, story.progress) == (FictionFormat.COMIC, "Chương 9")
+    assert (story.format, story.progress_place) == (
+        FictionFormat.COMIC,
+        Place(0, PlaceKind.CHAPTER, Decimal("9")),
+    )
     assert story.rev != rev  # stamped: went through save_with_stamp
 
 
@@ -427,7 +436,7 @@ def test_story_run_errors_keep_input_and_save_nothing_else(
         url,
         {
             **change_token(admin_client, url),
-            **_empty_story_post(progress="Chương mới chưa được lưu", **fields),
+            **_empty_story_post(progress="Chương 5", **fields),
         },
     )
     assert response.status_code == 200
@@ -435,9 +444,9 @@ def test_story_run_errors_keep_input_and_save_nothing_else(
     assert expected_message in form.errors[error_field]
     for key, typed in fields.items():
         assert form[key].value() == typed
-    assert form["progress"].value() == "Chương mới chưa được lưu"
+    assert form["progress"].value() == "Chương 5"
     story.refresh_from_db()
-    assert story.progress == ""
+    assert story.progress_place is None
     assert not WorkRun.objects.exists()
 
 
@@ -459,7 +468,7 @@ def test_story_second_open_run_is_refused_and_saves_nothing(
         {
             **change_token(admin_client, url),
             **_empty_story_post(
-                progress="Chương mới",
+                progress="Chương 5",
                 new_run_status=RunStatus.IN_PROGRESS,
                 new_run_started="2026",
             ),
@@ -470,7 +479,7 @@ def test_story_second_open_run_is_refused_and_saves_nothing(
     assert SECOND_OPEN_RUN_MESSAGE in form.errors["new_run_status"]
     assert form["new_run_started"].value() == "2026"
     story.refresh_from_db()
-    assert story.progress == ""
+    assert story.progress_place is None
     assert WorkRun.objects.filter(entry=story).count() == 1
 
 

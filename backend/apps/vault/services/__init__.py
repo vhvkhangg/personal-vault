@@ -57,6 +57,14 @@ from apps.vault.services.outbox import (
     recoverable_unsent_changes,
     save_record,
 )
+from apps.vault.services.parts import (
+    PART_FIELDS,
+    InvalidPartValue,
+    MarkOffWithNote,
+    PartTitleTooLong,
+    clean_part,
+    index_piece,
+)
 from apps.vault.services.reference import (
     InvalidReferenceName,
     clean_reference_name,
@@ -112,6 +120,7 @@ from apps.vault.services.works import (
 )
 
 __all__ = [
+    "PART_FIELDS",
     "RUN_FIELDS",
     "WORK_FIELDS",
     "DuplicateName",
@@ -121,6 +130,7 @@ __all__ = [
     "GroupNotFound",
     "HiddenTagName",
     "InvalidName",
+    "InvalidPartValue",
     "InvalidRating",
     "InvalidReferenceName",
     "InvalidRun",
@@ -130,11 +140,13 @@ __all__ = [
     "KindCannotBeNsfw",
     "LastNameRequired",
     "LinkedToNsfw",
+    "MarkOffWithNote",
     "NewName",
     "NotAStory",
     "NsfwNeedsPin",
     "OneTagPerGroup",
     "OpenRunHasEnd",
+    "PartTitleTooLong",
     "RunData",
     "RunDatesReversed",
     "SecondOpenRun",
@@ -151,6 +163,7 @@ __all__ = [
     "check_single_choice",
     "check_tag_choice",
     "clean_group_name",
+    "clean_part",
     "clean_reference_name",
     "clean_tag_name",
     "clock",
@@ -165,6 +178,7 @@ __all__ = [
     "empty_trash",
     "follow_new_mark",
     "group_has_multi_tag_entries",
+    "index_piece",
     "insert_record",
     "load_reference_data",
     "mark_revs_sent",

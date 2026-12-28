@@ -13,6 +13,7 @@ import sqlite3
 from collections.abc import Callable, Sequence
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -23,6 +24,7 @@ from apps.collection.services import add_item
 from apps.collection.tests.factories import make_collection
 from apps.feed.tests.factories import article as make_article
 from apps.feed.tests.factories import source as make_source
+from apps.fiction import services as fiction
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.film import services as film
 from apps.film.tests.factories import make_film
@@ -122,6 +124,14 @@ def populate() -> UUID:
     finance.create_wallet_check(wallet.pk, mode=PRIVATE, now=FINANCE_NOW, balance="1455000")
     make_category("Con", parent_id=category.pk)
     story = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
+    fiction.add_chapter(
+        story.pk,
+        mode=PRIVATE,
+        number=Decimal("12.5"),
+        title="Chương CANARY-PRIVATE",
+        note="Ghi chú CANARY-PRIVATE",
+        summary="Tóm tắt CANARY-PRIVATE",
+    )
     [picture] = add_media(story.pk, mode=PRIVATE, files=[upload(data=private_picture())], now=T0)
     vault.add_name(story.pk, mode=PRIVATE, text="Alias", language=NameLanguage.EN,
                    primary=False, now=T0)  # fmt: skip

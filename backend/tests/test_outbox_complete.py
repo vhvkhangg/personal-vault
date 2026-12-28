@@ -18,6 +18,7 @@ import importlib
 import importlib.util
 import inspect
 from collections.abc import Callable
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -55,6 +56,7 @@ from apps.vault.models import ENTRY_ENTITY, Entry, EntryName, NameLanguage, RunS
 from apps.vault.selectors import ReferenceList
 from apps.vault.services import NewName, RunData, WorkData
 from shared.privacy import PrivacyMode
+from shared.work_place import Place, PlaceKind
 
 PRIVATE = PrivacyMode.PRIVATE
 ENTRY, RECORD, NOT_SYNCED = "entry", "record", "not synced"
@@ -68,7 +70,7 @@ READER_INDEX = "built on each machine from its own copy of the vault"
 # - (NOT_SYNCED, reason).
 # A new model must be added here on purpose, so slice 3 knows how to send it.
 SYNC_TABLE: dict[str, str | tuple[str, str]] = {
-    "vault.entry": ENTRY, "fiction.fiction": ENTRY, "film.film": ENTRY,
+    "vault.entry": ENTRY, "fiction.fiction": ENTRY, "fiction.chapter": RECORD, "film.film": ENTRY,
     "people.person": ENTRY, "people.account": ENTRY,
     "finance.wallet": ENTRY, "finance.category": RECORD, "finance.ledgerentry": RECORD,
     "finance.walletcheck": RECORD,
@@ -184,6 +186,13 @@ NOT_WRITES = {
     "seal_secret": "encryption", "open_secret": "decryption",
     "check_upload_size": "a check", "check_nsfw": "a check",
     "check_run": "a check", "check_open_run": "a check",
+    "clean_part": "a check",
+    "index_piece": "rebuilds the local search index and assistant chunks, not a record",
+    "parse_volume_chapters": "a value parser",
+    "format_volume_chapters": "formats a value",
+    "make_place": "a value builder",
+    "check_volumes_and_count": "a check",
+    "check_chapter_unique": "a check",
     "original_path": "a path builder", "small_path": "a path builder",
     "read_picture": "a read", "picture_problem": "a read",
     "keep_pictures": "this machine's own copies of the pictures",
@@ -397,7 +406,16 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
         ("create_fiction", lambda: put("story", fiction.create_fiction(
             mode=PRIVATE, now=T0, names=name, format=FictionFormat.TEXT, work=WorkData()))),
         ("update_fiction", lambda: fiction.update_fiction(
-            ctx["story"].pk, mode=PRIVATE, now=T0, changes={"progress": "Chương 2"})),
+            ctx["story"].pk, mode=PRIVATE, now=T0,
+            changes={"progress": Place(0, PlaceKind.CHAPTER, Decimal("2"))})),
+        ("next_chapter", lambda: fiction.next_chapter(
+            ctx["story"].pk, mode=PRIVATE, now=T0)),
+        ("add_chapter", lambda: put("chapter", fiction.add_chapter(
+            ctx["story"].pk, mode=PRIVATE, number=Decimal("1"), title="Chương thử"))),
+        ("update_chapter", lambda: fiction.update_chapter(
+            ctx["chapter"].pk, mode=PRIVATE, changes={"note": "Ghi chú thử"})),
+        ("remove_chapter", lambda: fiction.remove_chapter(
+            ctx["chapter"].pk, mode=PRIVATE)),
         ("create_film", lambda: put("film", film.create_film(
             mode=PRIVATE, now=T0, names=name, format=FilmFormat.SERIES,
             style=FilmStyle.LIVE_ACTION))),

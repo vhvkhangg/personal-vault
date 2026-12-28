@@ -1011,6 +1011,7 @@ def test_removing_film_progress_watched_and_runs_keeps_story_and_episodes() -> N
         ("fiction", "0003_vietnamese"),
     ]
     call_command("migrate", "film", "0004_vietnamese", verbosity=0)
+    call_command("migrate", "fiction", "0003_vietnamese", verbosity=0)
     call_command("migrate", "vault", "0023_work_runs", verbosity=0)
     old_apps = MigrationExecutor(connection).loader.project_state(previous).apps
     old_film = old_apps.get_model("film", "Film")
@@ -1049,10 +1050,19 @@ def test_removing_film_progress_watched_and_runs_keeps_story_and_episodes() -> N
     )
 
     try:
-        call_command("migrate", verbosity=0)
+        after_film = [
+            ("vault", "0024_story_runs_only"),
+            ("film", "0005_drop_watched_progress"),
+            ("fiction", "0003_vietnamese"),
+        ]
+        call_command("migrate", "vault", "0024_story_runs_only", verbosity=0)
+        call_command("migrate", "film", "0005_drop_watched_progress", verbosity=0)
         assert "progress" not in _columns("film_film")
         assert {"watched", "watched_on"}.isdisjoint(_columns("film_episode"))
         assert "progress" in _columns("fiction_fiction")
+
+        migrated_apps = MigrationExecutor(connection).loader.project_state(after_film).apps
+        migrated_story_model = migrated_apps.get_model("fiction", "Fiction")
 
         migrated_film = Film.objects.get(pk=movie.pk)
         assert (migrated_film.format, migrated_film.style, migrated_film.review) == (
@@ -1069,7 +1079,7 @@ def test_removing_film_progress_watched_and_runs_keeps_story_and_episodes() -> N
         )
         assert not WorkRun.objects.filter(pk=film_run.pk).exists()
 
-        migrated_story = Fiction.objects.get(pk=story.pk)
+        migrated_story = migrated_story_model.objects.get(pk=story.pk)
         assert (migrated_story.progress, migrated_story.review) == (
             "Chương 15.5",
             "Nhận xét truyện",
@@ -1098,8 +1108,60 @@ def test_removing_film_progress_watched_and_runs_keeps_story_and_episodes() -> N
         call_command("migrate", verbosity=0)
     assert Film.objects.filter(pk=movie.pk).exists()
     assert Episode.objects.filter(pk=ep.pk).exists()
-    assert Fiction.objects.get(pk=story.pk).progress == "Chương 15.5"
+    assert Fiction.objects.get(pk=story.pk).review == "Nhận xét truyện"
     assert WorkRun.objects.filter(pk=story_run.pk).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_fiction_chapters_and_progress_migration_drops_old_progress_and_keeps_chapter_count() -> (
+    None
+):
+    from apps.fiction.models import Chapter, Fiction
+
+    before = ("fiction", "0003_vietnamese")
+    call_command("migrate", *before, verbosity=0)
+    executor = MigrationExecutor(connection)
+    targets = [node for node in executor.loader.graph.leaf_nodes() if node[0] != "fiction"] + [
+        before
+    ]
+    old_apps = executor.loader.project_state(targets).apps
+    old_fiction = old_apps.get_model("fiction", "Fiction")
+    story = old_fiction.objects.create(
+        kind="fiction.fiction",
+        format="text",
+        chapter_count=120,
+        progress="Chương 15.5",
+        review="Nhận xét giữ nguyên",
+    )
+
+    try:
+        call_command("migrate", verbosity=0)
+        cols = _columns("fiction_fiction")
+        assert "progress" not in cols
+        assert {"volume_chapters", "progress_volume", "progress_kind", "progress_number"} <= cols
+        assert "fiction_chapter" in set(connection.introspection.table_names())
+
+        migrated = Fiction.objects.get(pk=story.pk)
+        assert (
+            migrated.chapter_count,
+            migrated.volume_chapters,
+            migrated.progress_volume,
+            migrated.progress_kind,
+            migrated.progress_number,
+            migrated.progress_place,
+            migrated.review,
+        ) == (120, "", 0, "", None, None, "Nhận xét giữ nguyên")
+        assert not Chapter.objects.exists()
+
+        # Reversing drops fiction_chapter and the new columns, keeping chapter_count.
+        call_command("migrate", *before, verbosity=0)
+        assert "progress" in _columns("fiction_fiction")
+        assert "fiction_chapter" not in set(connection.introspection.table_names())
+        restored = old_fiction.objects.get(pk=story.pk)
+        assert (restored.chapter_count, restored.progress) == (120, "")
+    finally:
+        call_command("migrate", verbosity=0)
+    assert Fiction.objects.get(pk=story.pk).chapter_count == 120
 
 
 @pytest.mark.django_db(transaction=True)

@@ -1,6 +1,7 @@
 """A story's row in the markdown export (docs/modules/portability.md → Columns)."""
 
 from datetime import UTC, datetime
+from decimal import Decimal
 
 import pytest
 
@@ -16,6 +17,7 @@ from apps.vault import services as vault
 from apps.vault.models import Country, Language, NameLanguage, ProgressStatus, RunStatus, Tag
 from apps.vault.services import RunData, WorkData
 from shared.privacy import PrivacyMode
+from shared.work_place import Place, PlaceKind
 
 PRIVATE = PrivacyMode.PRIVATE
 PUBLIC = PrivacyMode.PUBLIC
@@ -28,7 +30,7 @@ def test_a_story_row_has_every_column() -> None:
     story = make_fiction(
         "Truyện đầy đủ",
         format=FictionFormat.COMIC,
-        progress="Chương 9",
+        progress=Place(0, PlaceKind.CHAPTER, Decimal("9")),
         work=WorkData(
             country_id=korea.pk, original_language_id=korean.pk, year=2020,
             release_status="completed", status=ProgressStatus.IN_PROGRESS,
@@ -133,3 +135,19 @@ def test_a_row_hides_the_name_of_an_nsfw_author_only() -> None:
     assert dict(zip(COLUMNS, private_row.cells, strict=True))["Tác giả"] == (
         "Bút danh CANARY-PRIVATE; Bạn thử"
     )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("place", "expected"),
+    [
+        (Place(0, PlaceKind.CHAPTER, Decimal("15.5")), "Chương 15.5"),
+        (Place(0, PlaceKind.EXTRA, Decimal("2")), "Ngoại truyện 2"),
+        (Place(3, PlaceKind.CHAPTER, Decimal("2")), "Quyển 3, chương 2"),
+        (Place(3, PlaceKind.EXTRA, Decimal("1")), "Quyển 3, ngoại truyện 1"),
+    ],
+)
+def test_progress_exports_in_all_four_shapes(place: Place, expected: str) -> None:
+    make_fiction("Truyện tiến độ", progress=place)
+    [row] = fiction_rows(mode=PUBLIC)
+    assert dict(zip(COLUMNS, row.cells, strict=True))["Tiến độ"] == expected

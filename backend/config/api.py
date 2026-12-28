@@ -16,6 +16,7 @@ from apps.assistant.api import assistant_router
 from apps.collection.api import items_router as collection_items_router
 from apps.collection.api import router as collections_router
 from apps.feed.api import feed_router
+from apps.fiction.api import chapters_router
 from apps.fiction.api import router as fiction_router
 from apps.film.api import episodes_router
 from apps.film.api import router as film_router
@@ -76,6 +77,7 @@ api.add_router("/trash", trash_router)
 api.add_router("/search", search_router)
 api.add_router("/reference", reference_router)
 api.add_router("/fiction", fiction_router)
+api.add_router("/chapters", chapters_router)
 api.add_router("/film", film_router)
 api.add_router("/episodes", episodes_router)
 api.add_router("/export", export_router)
