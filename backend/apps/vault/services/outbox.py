@@ -20,6 +20,7 @@ from django.db.models import Exists, OuterRef, Q, QuerySet
 from apps.vault.adapters import old_unsent_revs as old_unsent_revs
 from apps.vault.dependents import Dependent, deleted_dependents
 from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, SyncOperation
+from apps.vault.received_records import was_received
 from shared.ids import new_id
 
 
@@ -134,11 +135,24 @@ def record_tombstone(entity: str, entity_id: UUID, *, base_rev: UUID | None) -> 
 
 
 @transaction.atomic  # a row and its change together, whoever calls it
-def insert_record(row: SyncedRow) -> None:
-    """Insert a new synced row (not an entry) with a fresh rev, and record it."""
-    row.rev = new_id()
+def insert_record(row: SyncedRow, *, rev: UUID | None = None) -> None:
+    """Insert a new synced row (not an entry) with a fresh rev, and record it.
+
+    `rev` is only for a deterministic rev from `shared.ids.next_rev`; it is used only when
+    this machine never wrote and never received a change of that id, so a record made again
+    after a delete never carries a version the other machine already knows.
+    """
+    entity = entity_of(row)
+    if (
+        rev is None
+        or SyncChange.objects.filter(entity=entity, entity_id=row.pk).exists()
+        or was_received(entity, row.pk)
+    ):
+        row.rev = new_id()
+    else:
+        row.rev = rev
     row.save(force_insert=True)
-    record_change(entity_of(row), row.pk, base_rev=None, rev=row.rev)
+    record_change(entity, row.pk, base_rev=None, rev=row.rev)
 
 
 @transaction.atomic

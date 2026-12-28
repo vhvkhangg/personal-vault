@@ -74,7 +74,7 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "film.episode": RECORD,
     "people.person": ENTRY, "people.account": ENTRY,
     "finance.wallet": ENTRY, "finance.category": RECORD, "finance.ledgerentry": RECORD,
-    "finance.walletcheck": RECORD,
+    "finance.walletcheck": RECORD, "finance.budget": RECORD,
     "knowledge.note": ENTRY,
     "feed.source": ENTRY,
     "feed.article": ENTRY,
@@ -144,6 +144,7 @@ NOT_WRITES = {
     "check_credit": "a check", "check_decision": "a check",
     "check_identity": "a check", "check_platform_name": "a check",
     "check_category_name": "a check", "check_category_parent": "a check",
+    "check_budget_amount": "a check",
     "check_opening_balance": "a check",
     "check_opened_on": "a check", "check_ledger_entry": "a check",
     "check_wallet_entry_guards": "a check", "check_wallet_delete": "a check",
@@ -392,6 +393,14 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
             ctx['wallet_check'].pk, mode=PRIVATE)),
         ('update_wallet', lambda: finance.update_wallet(
             ctx['wallet'].pk, mode=PRIVATE, now=T0, changes={'closed': True})),
+        ('set_budgets', lambda: finance.set_budgets(
+            mode=PRIVATE, now=T0, month=T0.date().replace(day=1),
+            currency_id=currency_id('VND'), amounts={ctx['category'].pk: '100000'},
+            only_this_month=False)),
+        ('set_budgets', lambda: finance.set_budgets(
+            mode=PRIVATE, now=T0, month=T0.date().replace(day=1),
+            currency_id=currency_id('VND'), amounts={ctx['category'].pk: '200000'},
+            only_this_month=True)),
         ('delete_category', lambda: finance.delete_category(ctx['category'].pk)),
         ("create_note", lambda: put("note", knowledge.create_note(
             mode=PRIVATE, now=T0, names=name, body="Thử ghi chú"))),

@@ -5,10 +5,11 @@ and the "Xuất / nhập dữ liệu" box (docs/modules/portability.md).
 apps.portability is listed before django.contrib.admin, so this template is found first
 and extends the original.
 {% endcomment %}
-{% load portability sync_line %}
+{% load finance_box portability sync_line %}
 
 {% block content %}
 {% sync_line %}
+{% finance_box %}
 {{ block.super }}
 {% export_box %}
 {% endblock %}

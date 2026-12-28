@@ -156,6 +156,11 @@ def test_openapi_schema_lists_every_endpoint(client: Client) -> None:
     assert set(paths["/api/ledger"]) == {"get", "post"}
     assert set(paths["/api/ledger/{entry_id}"]) == {"get", "patch", "delete"}
     assert set(paths["/api/ledger/report"]) == {"get"}
+    assert set(paths["/api/budgets"]) == {"get", "put"}
+    assert {item["name"] for item in paths["/api/budgets"]["get"]["parameters"]} == {
+        "month",
+        "currency",
+    }
     report = paths["/api/ledger/report"]["get"]
     assert set(report["responses"]) == {"200", "400"}
     assert {item["name"] for item in report["parameters"]} == {

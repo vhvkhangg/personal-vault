@@ -87,7 +87,7 @@ class LedgerReportAdminMixin(_LedgerAdminBase):
             message = exc.public_message
 
         mode = request_mode(request)
-        report = reports.report(mode=mode, period=period, today=today)
+        report = reports.report_with_budgets(mode=mode, period=period, today=today)
         previous_period = period.previous(today=today)
         next_period = period.next(today=today)
         context = {
@@ -112,6 +112,7 @@ class LedgerReportAdminMixin(_LedgerAdminBase):
             if next_period is not None
             else "",
             "is_week": period.kind is periods.PeriodKind.WEEK,
+            "is_month": period.kind is periods.PeriodKind.MONTH,
             "refusal_message": message,
         }
         return TemplateResponse(request, "finance/ledger_report.html", context)

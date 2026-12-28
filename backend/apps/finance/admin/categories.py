@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from django import forms
 from django.contrib import admin
-from django.db.models import QuerySet
+from django.db.models import Model, QuerySet
 from django.http import HttpRequest
 from django.utils.html import format_html
 
@@ -16,7 +16,8 @@ from apps.finance.admin.wallets import ledger_link
 from apps.finance.displays import category_path
 from apps.finance.models import Category
 from apps.vault import selectors as vault_reads
-from apps.vault.admin_kit import StaleDeleteMixin, StaleFormMixin
+from apps.vault.admin_kit import StaleDeleteMixin, StaleFormMixin, record_token
+from shared.privacy import request_mode
 
 if TYPE_CHECKING:
     CategoryAdminBase = admin.ModelAdmin[Category]
@@ -106,7 +107,7 @@ class CategoryAdmin(StaleDeleteMixin, StaleFormMixin, CategoryAdminBase):
     actions = None  # Delete one category at a time; a parent blocks until its children move.
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Category]:
-        return selectors.ordered_category_rows().select_related("parent")
+        return selectors.ordered_category_rows()
 
     def get_readonly_fields(
         self, request: HttpRequest, obj: Category | None = None
@@ -134,6 +135,15 @@ class CategoryAdmin(StaleDeleteMixin, StaleFormMixin, CategoryAdminBase):
 
     def _describe(self, category: Category) -> str:
         return f"{category.get_flow_display()} · {category_path(category)}"
+
+    def _delete_token(self, request: HttpRequest, rows: Iterable[Model]) -> str:
+        categories = sorted(rows, key=lambda row: str(row.pk))
+        budgets = (
+            selectors.budget_rows(mode=request_mode(request))
+            .filter(category_id__in=[row.pk for row in categories])
+            .order_by("pk")
+        )
+        return record_token([*categories, *budgets])
 
     def get_deleted_objects(
         self, objs: Iterable[Category], request: HttpRequest

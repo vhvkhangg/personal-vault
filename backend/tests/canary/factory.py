@@ -31,6 +31,7 @@ from apps.film.models import Episode, FilmFormat, FilmStyle
 from apps.film.services import add_episodes, create_film, update_episode, update_film
 from apps.finance import services as finance
 from apps.finance.models import (
+    Budget,
     Category,
     CategoryFlow,
     LedgerEntry,
@@ -868,8 +869,19 @@ def _ledger(fixtures: Fixtures) -> None:
     # Cash visible balance is 73000 - 45000 - 45000 + 20000000 + 2540000 = 22523000;
     # 22478000 is off by -45000 so bank's 45000 expense is returned as an `other_wallet` hint.
     check = finance.create_wallet_check(cash.pk, mode=mode, now=now, balance="22478000")
+    this_month = timezone.localdate(now).replace(day=1)
+    vnd = Currency.objects.get(code="VND")
+    finance.set_budgets(
+        mode=mode,
+        now=now,
+        month=this_month,
+        currency_id=vnd.pk,
+        amounts={expense.pk: "100000"},
+        only_this_month=False,
+    )
+    budget = Budget.objects.get(category=expense, currency=vnd, month=this_month)
     fixtures.public_wallet = cash.pk
-    fixtures.public_ids.extend([*(entry.pk for entry in rows), check.pk])
+    fixtures.public_ids.extend([*(entry.pk for entry in rows), check.pk, budget.pk])
     finance.update_wallet(bank.pk, mode=mode, now=now, changes={"closed": True})
 
 

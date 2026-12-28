@@ -1,12 +1,26 @@
 {% load finance_report %}
 <table>
-  <thead><tr><th scope="col">Danh mục</th><th scope="col">Số tiền</th><th scope="col">Tỷ lệ</th></tr></thead>
+  <thead>
+    <tr>
+      <th scope="col">Danh mục</th>
+      <th scope="col">Số tiền</th>
+      <th scope="col">Tỷ lệ</th>
+      {% if show_budgets %}
+        <th scope="col">Ngân sách</th>
+        <th scope="col">Còn lại</th>
+      {% endif %}
+    </tr>
+  </thead>
   <tbody>
     {% for line in lines %}
       <tr>
         <th scope="row"><a href="{{ ledger_url }}?category={{ line.category_id }}&amp;currency={{ block.code }}&amp;period={{ period.range_param }}">{{ line.name }}</a></th>
         <td>{{ line.amount|report_amount:block }}</td>
         <td>{{ line.share }}</td>
+        {% if show_budgets %}
+          <td>{% if line.budget is not None %}{{ line.budget|report_amount:block }}{% else %}—{% endif %}</td>
+          <td>{{ line|report_budget_left:block }}</td>
+        {% endif %}
       </tr>
       {% for child in line.children %}
         <tr>
@@ -19,6 +33,10 @@
           </th>
           <td>{{ child.amount|report_amount:block }}</td>
           <td>{{ child.share }}</td>
+          {% if show_budgets %}
+            <td>{% if child.budget is not None %}{{ child.budget|report_amount:block }}{% else %}—{% endif %}</td>
+            <td>{{ child|report_budget_left:block }}</td>
+          {% endif %}
         </tr>
       {% endfor %}
     {% endfor %}

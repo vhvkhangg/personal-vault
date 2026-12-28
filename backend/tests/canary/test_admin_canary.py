@@ -365,6 +365,7 @@ CUSTOM_PAGES: dict[str, Callable[[Fixtures], list[Ask]]] = {
     "view_on_site": _on_site,
     "(?P<url>.*)$": lambda _: [("/admin/nowhere/", None)],
     "finance_ledger_report": lambda f: _ledger_report_asks(f),
+    "finance_ledger_budgets": lambda f: _ledger_budgets_asks(f),
     "finance_ledger_duplicates": lambda f: [
         ("/admin/finance/ledgerentry/duplicates/", None),
         (f"/admin/finance/ledgerentry/duplicates/?entry={f.private_ids[0]}", None),
@@ -1092,6 +1093,89 @@ def test_ledger_currency_filter_hides_nsfw_and_unknown_code_shows_nothing(
     assert "Synthetic expense repeat" not in answers[2][1]
     assert "0 giao dịch" in answers[2][1]
     _check_same_without_hidden(owner, asks, answers, fixtures)
+
+
+def _ledger_budgets_asks(fixtures: Fixtures) -> list[Ask]:
+    today = timezone.localdate(SystemClock().now())
+    this_month = today.replace(day=1).isoformat()
+    prev_month = today.replace(day=1) - timedelta(days=1)
+    return [
+        ("/admin/finance/ledgerentry/budgets/", None),
+        (f"/admin/finance/ledgerentry/budgets/?month={prev_month:%Y-%m}", None),
+        ("/admin/finance/ledgerentry/budgets/?month=bad", None),
+        (f"/admin/finance/ledgerentry/budgets/?currency={fixtures.private_ids[0]}", None),
+        (f"/admin/finance/ledgerentry/budgets/?currency={fixtures.missing_id}", None),
+        (
+            "/admin/finance/ledgerentry/budgets/",
+            {"month": this_month, "currency": str(fixtures.private_ids[0]), "pv_state": "wrong"},
+        ),
+        ("/admin/finance/ledgerentry/budgets/", None),
+        (
+            "/admin/finance/ledgerentry/budgets/",
+            {"month": this_month, "currency": str(fixtures.missing_id), "pv_state": "wrong"},
+        ),
+        ("/admin/finance/ledgerentry/budgets/", None),
+    ]
+
+
+@pytest.mark.django_db
+def test_budgets_page_home_box_and_api_hide_nsfw(fixtures: Fixtures, owner: Client) -> None:
+    asks: list[Ask] = [
+        ("/admin/", None),
+        ("/admin/finance/ledgerentry/", None),
+        *_ledger_budgets_asks(fixtures),
+    ]
+    secrets = _secrets(fixtures)
+    answers = [_send(owner, ask) for ask in asks]
+    assert [
+        leak
+        for ask, (_, text) in zip(asks, answers, strict=True)
+        for leak in _leaks(text, ask, secrets)
+    ] == []
+
+    # Positive controls: home box (with no amount), ledger button, budgets page, API GET & PUT.
+    assert answers[0][0] == 200
+    assert "Tài chính" in answers[0][1]
+    assert "Vượt ngân sách tháng này: Synthetic expense \u203a Synthetic child." in answers[0][1]
+    assert "135 000" not in answers[0][1]
+    assert "100 000" not in answers[0][1]
+    assert "35 000" not in answers[0][1]
+    assert "Ngân sách" in answers[1][1]
+    assert answers[2][0] == 200
+    assert "Vượt 35 000" in answers[2][1]
+
+    api_get = owner.get("/api/budgets")
+    assert api_get.status_code == 200
+    payload = api_get.json()
+    child = next(row for row in payload["budgets"] if row["name"] == "Synthetic child")
+    assert (child["amount"], child["spent"], child["state"]) == ("100000", "135000", "over")
+
+    _check_same_without_hidden(owner, asks[:4], answers[:4], fixtures)
+
+    # One real save with the page's own pv_state: its messages are scanned too.
+    page_html = owner.get("/admin/finance/ledgerentry/budgets/").content.decode()
+    post_match = re.search(
+        r'<form[^>]+method="post"[^>]+action="/admin/finance/ledgerentry/budgets/"[^>]*>(.*?)</form>',
+        page_html,
+        re.DOTALL | re.IGNORECASE,
+    )
+    assert post_match is not None
+    post_html = post_match.group(1)
+    post_data: dict[str, str] = {"scope": "from_here"}
+    for field in ("month", "currency", "pv_state"):
+        found = re.search(
+            rf'<input[^>]+type="hidden"[^>]+name="{field}"[^>]+value="([^"]*)"', post_html
+        )
+        assert found is not None
+        post_data[field] = found.group(1)
+    for match in re.finditer(r'<input[^>]+name="(amount_[^"]+)"[^>]+value="([^"]*)"', post_html):
+        post_data[match.group(1)] = match.group(2)
+    post_data[f"amount_{child['category_id']}"] = "110000"
+    save_response = owner.post("/admin/finance/ledgerentry/budgets/", post_data, follow=True)
+    assert save_response.status_code == 200
+    save_html = save_response.content.decode()
+    assert "Đã lưu ngân sách tháng " in save_html
+    assert _leaks(save_html, ("/admin/finance/ledgerentry/budgets/", post_data), secrets) == []
 
 
 @pytest.mark.django_db

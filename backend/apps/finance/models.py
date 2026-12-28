@@ -16,8 +16,17 @@ CATEGORY_NAME_MAX_LENGTH = 50
 DEFAULT_CURRENCY_CODE = "VND"
 FIRST_OPENED_ON = date(1900, 1, 1)
 LAST_OPENED_ON = date(2100, 12, 31)
+FIRST_BUDGET_MONTH = date(1900, 1, 1)
+LAST_BUDGET_MONTH = date(2100, 12, 1)
 
 AMOUNT_LIMIT_MESSAGE = "Số tiền quá lớn."
+BUDGET_AMOUNT_MESSAGE = (
+    "Ngân sách là số dương, ví dụ 3000000, hoặc để trống. "
+    "Không dùng dấu ngăn hàng nghìn; VND không có phần lẻ."
+)
+BUDGET_MONTH_RANGE_MESSAGE = "Tháng ngân sách phải là ngày đầu tháng từ 01/1900 đến 12/2100."
+BUDGET_NOT_EMPTY_MESSAGE = "Mỗi dòng ngân sách cần ít nhất một mức ngân sách."
+DUPLICATE_BUDGET_MESSAGE = "Mỗi danh mục, tiền tệ và tháng chỉ có một dòng ngân sách."
 LEDGER_AMOUNT_MESSAGE = (
     "Số tiền là số dương, chỉ gồm chữ số và dấu chấm trước phần lẻ, ví dụ 45000 hoặc 12.34. "
     "Không dùng dấu ngăn hàng nghìn; VND không có phần lẻ."
@@ -248,6 +257,69 @@ class WalletCheck(models.Model):
                 condition=models.Q(checked_on__range=(FIRST_OPENED_ON, LAST_OPENED_ON)),
                 name="finance_walletcheck_checked_on_range",
                 violation_error_message=CHECK_DATE_RANGE_MESSAGE,
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
+class Budget(models.Model):
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    category = models.ForeignKey(
+        Category, models.CASCADE, related_name="+", verbose_name="danh mục"
+    )
+    currency = models.ForeignKey(
+        "vault.Currency", models.PROTECT, related_name="+", verbose_name="tiền tệ"
+    )
+    month = models.DateField("tháng")
+    amount = models.BigIntegerField("ngân sách từ tháng này", null=True, blank=True)
+    month_amount = models.BigIntegerField("ngân sách chỉ tháng này", null=True, blank=True)
+    rev = models.UUIDField(default=new_id, editable=False)
+
+    class Meta:
+        verbose_name = "ngân sách"
+        verbose_name_plural = "ngân sách"
+        indexes = [
+            models.Index(fields=["currency", "month"], name="finance_budget_currency_month"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["category", "currency", "month"],
+                name="finance_budget_unique_month",
+                violation_error_message=DUPLICATE_BUDGET_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=(
+                    (models.Q(amount__isnull=True) | models.Q(amount__gte=0))
+                    & (models.Q(month_amount__isnull=True) | models.Q(month_amount__gte=0))
+                ),
+                name="finance_budget_non_negative",
+                violation_error_message=BUDGET_AMOUNT_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=(
+                    (models.Q(amount__isnull=True) | models.Q(amount__lt=AMOUNT_LIMIT))
+                    & (
+                        models.Q(month_amount__isnull=True)
+                        | models.Q(month_amount__lt=AMOUNT_LIMIT)
+                    )
+                ),
+                name="finance_budget_amount_limit",
+                violation_error_message=AMOUNT_LIMIT_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=models.Q(amount__isnull=False) | models.Q(month_amount__isnull=False),
+                name="finance_budget_not_empty",
+                violation_error_message=BUDGET_NOT_EMPTY_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    month__range=(FIRST_BUDGET_MONTH, LAST_BUDGET_MONTH),
+                    month__endswith="-01",
+                ),
+                name="finance_budget_month_range",
+                violation_error_message=BUDGET_MONTH_RANGE_MESSAGE,
             ),
         ]
 

@@ -148,6 +148,47 @@ def test_a_wallet_check_balance_reads_as_money_in_the_wallets_currency(
     )
 
 
+@pytest.mark.parametrize(
+    ("code", "typed", "sent", "here", "there"),
+    [
+        ("USD", "150.00", 20_050, "150.00 USD", "200.50 USD"),
+        ("VND", "3000000", 0, "3000000 VND", "0 VND"),
+    ],
+)
+def test_budget_amounts_read_as_money_and_stand_together_as_one_choice(
+    code: str, typed: str, sent: int, here: str, there: str
+) -> None:
+    from apps.finance import services as finance
+    from apps.finance.models import Budget
+    from apps.finance.tests.factories import NOW as FINANCE_NOW
+
+    cur = currency_id(code)
+    cat = make_category("Ngân sách so sánh")
+    finance.set_budgets(
+        mode=PRIVATE,
+        now=FINANCE_NOW,
+        month=date(2026, 12, 1),
+        currency_id=cur,
+        amounts={cat.pk: typed},
+        only_this_month=False,
+    )
+    row = Budget.objects.get(category=cat, currency_id=cur)
+
+    def other(record: dict[str, Any]) -> None:
+        record["row"]["amount"] = sent
+        record["row"]["month_amount"] = sent
+
+    rows = _rows("finance.budget", row.pk, other)
+    assert rows["Ngân sách từ tháng này"] == (here, there, True)
+    assert rows["Ngân sách chỉ tháng này"] == ("—", there, True)
+
+    Conflict.objects.filter(entity="finance.budget", entity_id=row.pk).delete()
+    peer = record_of("finance.budget", row.pk)
+    peer["row"] |= {"amount": None, "month_amount": sent}
+    detail_rows = detail_of(hold("finance.budget", row.pk, peer)).rows
+    assert comparison.choices_of(detail_rows) == {"finance.budget.amount"}
+
+
 def test_an_amount_whose_currency_is_not_found_says_so() -> None:
     wallet = make_wallet()
     entry = book(wallet, make_category(), "45000", occurred_on=DAY)
@@ -199,6 +240,7 @@ TOGETHER = {
     ("finance.ledgerentry.flow", "finance.ledgerentry.wallet_id", "finance.ledgerentry.amount",
      "finance.ledgerentry.category_id", "finance.ledgerentry.to_wallet_id",
      "finance.ledgerentry.to_amount", "finance.ledgerentry.not_duplicate"),
+    ("finance.budget.amount", "finance.budget.month_amount"),
     ("people.credit.role", "people.credit.character"),
     ("feed.article.url", "feed.article.site"),
 }  # fmt: skip

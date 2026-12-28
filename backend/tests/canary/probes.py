@@ -21,7 +21,7 @@ from apps.collection.models import Collection, CollectionItem
 from apps.feed.models import Article, Item, Source
 from apps.fiction.models import Chapter, Fiction
 from apps.film.models import Episode, Film
-from apps.finance.models import Category, LedgerEntry, Wallet, WalletCheck
+from apps.finance.models import Budget, Category, LedgerEntry, Wallet, WalletCheck
 from apps.knowledge.models import Note
 from apps.location.admin_units import read_units
 from apps.location.models import Place
@@ -68,7 +68,20 @@ THIS_YEAR = "{this_year}"
 # Records nothing hides: they cannot be marked NSFW, and PUBLIC mode shows them all. A
 # route that reads them by id has no PRIVATE id of its own to send.
 NEVER_HIDDEN: frozenset[type[Model]] = frozenset(
-    {Platform, Wallet, WalletCheck, LedgerEntry, Category, Note, Place, Source, Item, Article, Page}
+    {
+        Platform,
+        Wallet,
+        WalletCheck,
+        Budget,
+        LedgerEntry,
+        Category,
+        Note,
+        Place,
+        Source,
+        Item,
+        Article,
+        Page,
+    }
 )
 
 
@@ -1353,6 +1366,51 @@ PROBES = [
         endpoint=("DELETE", "/api/categories/{category_id}"),
         path=f"/api/categories/{ID}",
         mutates=True,
+    ),
+    *(
+        shown(endpoint=("GET", "/api/budgets"), path=f"/api/budgets{query}", targets=targets)
+        for query, targets in (
+            ("", ()),
+            (f"?month={THIS_MONTH}", ()),
+            (f"?month={LAST_MONTH}", ()),
+            ("?month=bad", ()),
+            (f"?currency={VND_ID}", ()),
+            (f"?currency={ID}", (Budget,)),
+        )
+    ),
+    *(
+        shown(
+            endpoint=("PUT", "/api/budgets"),
+            path="/api/budgets",
+            body=json.dumps(body),
+            mutates=True,
+            targets=targets,
+        )
+        for body, targets in (
+            (
+                {
+                    "month": f"{THIS_MONTH}-01",
+                    "currency": VND_ID,
+                    "only_this_month": False,
+                    "budgets": [{"category": ID, "amount": "200000"}],
+                },
+                (Category,),
+            ),
+            (
+                {
+                    "month": f"{THIS_MONTH}-01",
+                    "currency": ID,
+                    "only_this_month": False,
+                    "budgets": [
+                        {
+                            "category": "01a26cdb-d37f-7551-a269-f33a2b7be60b",
+                            "amount": "200000",
+                        }
+                    ],
+                },
+                (Budget,),
+            ),
+        )
     ),
     # Every PRIVATE name asked for in a kind that has no hidden entry: no match to show,
     # but the flags cover every kind (vault `find_duplicates`), so they differ by design.

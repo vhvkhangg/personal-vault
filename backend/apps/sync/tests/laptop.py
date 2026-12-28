@@ -123,6 +123,14 @@ def populate() -> UUID:
         category_id=category.pk, amount="45000", note="Chi thử CANARY-PRIVATE",
     )  # fmt: skip
     finance.create_wallet_check(wallet.pk, mode=PRIVATE, now=FINANCE_NOW, balance="1455000")
+    finance.set_budgets(
+        mode=PRIVATE,
+        now=FINANCE_NOW,
+        month=FINANCE_NOW.date().replace(day=1),
+        currency_id=wallet.currency_id,
+        amounts={category.pk: "500000"},
+        only_this_month=False,
+    )
     make_category("Con", parent_id=category.pk)
     story = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
     fiction.add_chapter(

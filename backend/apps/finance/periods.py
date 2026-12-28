@@ -84,13 +84,13 @@ def parse_date_range(text: str) -> tuple[date, date] | None:
     return first, last
 
 
-def _offset_month(month: date, offset: int) -> date:
+def offset_month(month: date, offset: int) -> date:
     year, index = divmod(month.year * 12 + month.month - 1 + offset, 12)
     return date(year, index + 1, 1)
 
 
-def _month_last(month: date) -> date:
-    return _offset_month(month, 1) - timedelta(days=1)
+def month_last(month: date) -> date:
+    return offset_month(month, 1) - timedelta(days=1)
 
 
 def _month_span(first: date, last: date) -> int:
@@ -98,7 +98,7 @@ def _month_span(first: date, last: date) -> int:
 
 
 def _month_period(month: date) -> Period:
-    return Period(PeriodKind.MONTH, month, _month_last(month))
+    return Period(PeriodKind.MONTH, month, month_last(month))
 
 
 def _latest(today: date) -> date:
@@ -167,17 +167,17 @@ class Period:
                     return None
                 return Period(PeriodKind.WEEK, first, last)
             case PeriodKind.MONTH:
-                first = _offset_month(self.first, step)
+                first = offset_month(self.first, step)
                 if not FIRST_REPORT_MONTH <= first <= latest_month:
                     return None
                 return _month_period(first)
             case PeriodKind.MONTHS:
                 span = _month_span(self.first, self.last)
-                first = _offset_month(self.first, step * span)
-                end_month = _offset_month(self.last.replace(day=1), step * span)
+                first = offset_month(self.first, step * span)
+                end_month = offset_month(self.last.replace(day=1), step * span)
                 if not (FIRST_REPORT_MONTH <= first <= end_month <= latest_month):
                     return None
-                return Period(PeriodKind.MONTHS, first, _month_last(end_month))
+                return Period(PeriodKind.MONTHS, first, month_last(end_month))
             case PeriodKind.YEAR:
                 year = self.first.year + step
                 if not FIRST_OPENED_ON.year <= year <= latest.year:
@@ -203,18 +203,18 @@ class Period:
                 )
             case PeriodKind.MONTH:
                 return tuple(
-                    _month_period(_offset_month(self.first, -offset))
+                    _month_period(offset_month(self.first, -offset))
                     for offset in range(RECENT_MONTHS)
                 )
             case PeriodKind.MONTHS:
                 end_month = self.last.replace(day=1)
                 span = _month_span(self.first, self.last)
-                return tuple(_month_period(_offset_month(end_month, -i)) for i in range(span))
+                return tuple(_month_period(offset_month(end_month, -i)) for i in range(span))
             case PeriodKind.YEAR:
                 latest_month = _latest(today).replace(day=1)
                 end_month = min(date(self.first.year, 12, 1), latest_month)
                 span = _month_span(self.first, end_month)
-                return tuple(_month_period(_offset_month(end_month, -i)) for i in range(span))
+                return tuple(_month_period(offset_month(end_month, -i)) for i in range(span))
 
 
 def _parse_month_text(text: str, error: type[InvalidReportPeriod]) -> date:
@@ -263,7 +263,7 @@ def _parse_months(params: Mapping[str, str | None], today: date) -> Period:
     if not start_text and not end_text:
         end_month = latest_month
         start_month = max(
-            FIRST_REPORT_MONTH, _offset_month(latest_month, -(DEFAULT_MONTHS_SPAN - 1))
+            FIRST_REPORT_MONTH, offset_month(latest_month, -(DEFAULT_MONTHS_SPAN - 1))
         )
     elif not start_text or not end_text:
         raise InvalidReportMonths
@@ -274,7 +274,7 @@ def _parse_months(params: Mapping[str, str | None], today: date) -> Period:
             raise InvalidReportMonths
         if _month_span(start_month, end_month) > MAX_MONTHS:
             raise InvalidReportMonths
-    return Period(PeriodKind.MONTHS, start_month, _month_last(end_month))
+    return Period(PeriodKind.MONTHS, start_month, month_last(end_month))
 
 
 def _parse_year(params: Mapping[str, str | None], today: date) -> Period:

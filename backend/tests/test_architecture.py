@@ -92,6 +92,7 @@ ALLOWED_NAMES = {
         "register_restore",
     },  # a module guards its entries against deletion or restore
     "apps.vault.mark_hooks": {"register"},  # a module follows a change of the NSFW mark
+    "apps.vault.received_records": {"register"},  # sync reports whether an id was ever received
     "apps.vault.search_sources": {"register"},  # a module adds its text to search
     # A module acts around backup and sync, adds page lines, and says which fields hold money and
     # which say something only together.
@@ -549,6 +550,23 @@ def test_finance_report_uses_mode_aware_selectors() -> None:
         ("reports.py", {"share_text"}),
         ("duplicates.py", {"find_duplicate_groups"}),
         ("checks.py", {"compare_wallet_checks"}),
+        (
+            "budgets.py",
+            {
+                "budget_record_id",
+                "budget_rev",
+                "editable_month_bounds",
+                "is_editable_month",
+                "parse_month_day",
+                "parse_budget_month",
+                "budget_for",
+                "amount_for",
+                "budget_state",
+                "budget_status_text",
+                "budget_notice_text",
+                "passed_budgets_text",
+            },
+        ),
     ):
         source = (APPS_DIR / "finance" / name).read_text(encoding="utf-8")
         assert orm_bypasses(source) == []
@@ -1126,6 +1144,10 @@ NO_EDIT_CHECK = {
         "clashes are checked by the database"
     ),
     "film.film": "no rule over two fields",
+    "finance.budget": (
+        "every pair of amounts is valid, and taking an old month back out of a backup is the "
+        "owner's own choice"
+    ),
     "finance.walletcheck": "never edited; any version is one somebody typed",
     "knowledge.note": "no rule over two fields",
     "location.place": "its address is one choice, and so are its coordinates",

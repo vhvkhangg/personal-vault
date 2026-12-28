@@ -8,9 +8,12 @@ from django.utils import timezone
 from ninja import Query, Router, Status
 from ninja.pagination import LimitOffsetPagination, paginate
 
-from apps.finance import checks, duplicates, periods, reports, selectors, services
+from apps.finance import budgets, checks, duplicates, periods, reports, selectors, services
 from apps.finance.models import Category, CategoryFlow, LedgerEntry, Wallet, WalletType
 from apps.finance.schemas import (
+    BudgetFilters,
+    BudgetPageOut,
+    BudgetsPutIn,
     CategoryIn,
     CategoryOut,
     CategoryPatch,
@@ -38,6 +41,7 @@ from shared.privacy import nsfw_only, request_mode
 wallets_router = Router(tags=["finance"])
 categories_router = Router(tags=["finance"])
 ledger_router = Router(tags=["finance"])
+budgets_router = Router(tags=["finance"])
 
 
 @wallets_router.get("", response=list[WalletOut], summary="Wallets visible in this mode")
@@ -252,3 +256,40 @@ def update_ledger_entry(request: HttpRequest, entry_id: UUID, payload: LedgerPat
 def delete_ledger_entry(request: HttpRequest, entry_id: UUID) -> Status[None]:
     services.delete_ledger_entry(entry_id, mode=request_mode(request))
     return Status(204, None)
+
+
+@budgets_router.get(
+    "", response={200: BudgetPageOut, 400: ErrorOut, 404: ErrorOut}, summary="Monthly budgets"
+)
+def get_budgets(request: HttpRequest, filters: Query[BudgetFilters]) -> BudgetPageOut:
+    mode = request_mode(request)
+    today = timezone.localdate(vault.clock.now())
+    month = budgets.parse_budget_month(filters.month, today=today)
+    currency_id = (
+        filters.currency
+        if filters.currency is not None
+        else selectors.default_currency(mode=mode).pk
+    )
+    page = budgets.budget_page(mode=mode, month=month, currency_id=currency_id)
+    return BudgetPageOut.from_page(page, editable=budgets.is_editable_month(month, today=today))
+
+
+@budgets_router.put(
+    "", response={200: BudgetPageOut, 400: ErrorOut, 404: ErrorOut}, summary="Set monthly budgets"
+)
+def put_budgets(request: HttpRequest, payload: BudgetsPutIn) -> BudgetPageOut:
+    mode = request_mode(request)
+    now = vault.clock.now()
+    today = timezone.localdate(now)
+    services.set_budgets(
+        mode=mode,
+        now=now,
+        month=payload.month,
+        currency_id=payload.currency,
+        amounts={item.category: item.amount for item in payload.budgets},
+        only_this_month=payload.only_this_month,
+    )
+    page = budgets.budget_page(mode=mode, month=payload.month, currency_id=payload.currency)
+    return BudgetPageOut.from_page(
+        page, editable=budgets.is_editable_month(payload.month, today=today)
+    )

@@ -5,8 +5,9 @@ from typing import cast
 from uuid import UUID
 
 from ninja import Schema
-from pydantic import ConfigDict, Field, StrictBool
+from pydantic import ConfigDict, Field, StrictBool, field_validator
 
+from apps.finance.budgets import BudgetLine, BudgetPage, BudgetState, BudgetTotal
 from apps.finance.checks import CheckDetail, CheckResult, CheckState, HintReason
 from apps.finance.models import Category, CategoryFlow, LedgerEntry, LedgerFlow, Wallet, WalletType
 from apps.finance.periods import PeriodKind
@@ -373,3 +374,107 @@ def check_detail_payload(detail: CheckDetail) -> dict[str, object]:
         "entry_count": detail.entry_count,
         "hints": detail.hints,
     }
+
+
+class BudgetFilters(Schema):
+    month: str | None = None
+    currency: UUID | None = None
+
+
+class BudgetItemIn(Schema):
+    model_config = ConfigDict(extra="forbid")
+
+    category: UUID
+    amount: str | None
+
+
+class BudgetsPutIn(Schema):
+    model_config = ConfigDict(extra="forbid")
+
+    month: date
+    currency: UUID
+    only_this_month: StrictBool = False
+    budgets: list[BudgetItemIn]
+
+    @field_validator("budgets")
+    @classmethod
+    def _unique_categories(cls, value: list[BudgetItemIn]) -> list[BudgetItemIn]:
+        seen: set[UUID] = set()
+        for item in value:
+            if item.category in seen:
+                raise ValueError("Duplicate category in budgets payload.")
+            seen.add(item.category)
+        return value
+
+
+class BudgetLineOut(Schema):
+    category_id: UUID
+    name: str
+    parent_id: UUID | None
+    amount: str | None
+    only_this_month: bool
+    spent: str
+    left: str | None
+    state: BudgetState | None
+    spent_before: str
+
+    @classmethod
+    def from_line(cls, line: BudgetLine, *, minor_units: int) -> BudgetLineOut:
+        return cls(
+            category_id=line.category_id,
+            name=line.name,
+            parent_id=line.parent_id,
+            amount=(
+                None if line.amount is None else format_amount(line.amount, minor_units=minor_units)
+            ),
+            only_this_month=line.only_this_month,
+            spent=format_amount(line.spent, minor_units=minor_units),
+            left=None if line.left is None else format_amount(line.left, minor_units=minor_units),
+            state=line.state,
+            spent_before=format_amount(line.spent_before, minor_units=minor_units),
+        )
+
+
+class BudgetTotalOut(Schema):
+    amount: str | None
+    spent: str
+    left: str | None
+    state: BudgetState | None
+    spent_before: str
+
+    @classmethod
+    def from_total(cls, total: BudgetTotal, *, minor_units: int) -> BudgetTotalOut:
+        return cls(
+            amount=(
+                None
+                if total.amount is None
+                else format_amount(total.amount, minor_units=minor_units)
+            ),
+            spent=format_amount(total.spent, minor_units=minor_units),
+            left=(
+                None if total.left is None else format_amount(total.left, minor_units=minor_units)
+            ),
+            state=total.state,
+            spent_before=format_amount(total.spent_before, minor_units=minor_units),
+        )
+
+
+class BudgetPageOut(Schema):
+    month: date
+    currency: WalletCurrencyOut
+    editable: bool
+    budgets: list[BudgetLineOut]
+    total: BudgetTotalOut
+
+    @classmethod
+    def from_page(cls, page: BudgetPage, *, editable: bool) -> BudgetPageOut:
+        units = page.currency.minor_units
+        return cls(
+            month=page.month,
+            currency=WalletCurrencyOut(
+                id=page.currency.id, code=page.currency.code, minor_units=units
+            ),
+            editable=editable,
+            budgets=[BudgetLineOut.from_line(line, minor_units=units) for line in page.lines],
+            total=BudgetTotalOut.from_total(page.total, minor_units=units),
+        )

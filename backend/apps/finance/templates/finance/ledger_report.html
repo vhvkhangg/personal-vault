@@ -71,9 +71,9 @@
       </table>
 
       <h3>Chi theo danh mục</h3>
-      {% include "finance/report_categories.html" with lines=block.expense block=block ledger_url=ledger_url period=period only %}
+      {% include "finance/report_categories.html" with lines=block.expense block=block ledger_url=ledger_url period=period show_budgets=is_month only %}
       <h3>Thu theo danh mục</h3>
-      {% include "finance/report_categories.html" with lines=block.income block=block ledger_url=ledger_url period=period only %}
+      {% include "finance/report_categories.html" with lines=block.income block=block ledger_url=ledger_url period=period show_budgets=False only %}
 
       {% if forloop.first and not report.has_entries %}<p>Kỳ này chưa có giao dịch.</p>{% endif %}
       {% if block.wallets %}

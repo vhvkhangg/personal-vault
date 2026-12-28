@@ -53,6 +53,10 @@ class FinanceConfig(AppConfig):
                 "finance.ledgerentry.to_amount",
                 "finance.ledgerentry.not_duplicate",
             ),
+            (
+                "finance.budget.amount",
+                "finance.budget.month_amount",
+            ),
         )
         register_delete_guard(Wallet.entry_kind(), check_wallet_delete)
         register_amounts(
@@ -61,5 +65,7 @@ class FinanceConfig(AppConfig):
                 ("finance.ledgerentry", "to_amount"): ("to_wallet", "currency"),
                 ("finance.wallet", "opening_balance"): ("currency",),
                 ("finance.walletcheck", "balance"): ("wallet", "currency"),
+                ("finance.budget", "amount"): ("currency",),
+                ("finance.budget", "month_amount"): ("currency",),
             }
         )

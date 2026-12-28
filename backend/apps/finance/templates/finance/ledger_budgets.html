@@ -1,0 +1,101 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block breadcrumbs %}
+  <ol class="breadcrumbs">
+    <li><a href="{% url 'admin:index' %}">{% translate 'Home' %}</a></li>
+    <li><a href="{% url 'admin:app_list' app_label='finance' %}">Tài chính</a></li>
+    <li><a href="{% url 'admin:finance_ledgerentry_changelist' %}">Giao dịch</a></li>
+    <li aria-current="page">Ngân sách</li>
+  </ol>
+{% endblock %}
+
+{% block content %}
+  <form method="get" action="{% url 'admin:finance_ledger_budgets' %}" novalidate>
+    <label for="budget-month">Tháng</label>
+    <input id="budget-month" name="month" type="month" value="{{ month_value }}"
+           min="{{ earliest_month|date:'Y-m' }}" max="{{ latest_month|date:'Y-m' }}">
+    {% if show_currency %}
+      <label for="budget-currency">Tiền tệ</label>
+      <select id="budget-currency" name="currency">
+        {% for item in currencies %}
+          <option value="{{ item.pk }}"{% if item.pk == currency.pk %} selected{% endif %}>{{ item.code }}</option>
+        {% endfor %}
+      </select>
+    {% endif %}
+    <button type="submit" class="button">Xem</button>
+  </form>
+  {% if previous_url or next_url %}
+    <p>
+      {% if previous_url %}<a href="{{ previous_url }}">Tháng trước</a>{% endif %}
+      {% if previous_url and next_url %} · {% endif %}
+      {% if next_url %}<a href="{{ next_url }}">Tháng sau</a>{% endif %}
+    </p>
+  {% endif %}
+  {% if refusal_message %}<p class="errornote" role="alert">{{ refusal_message }}</p>{% endif %}
+
+  {% if rows %}
+    <p>Đặt một lần, các tháng sau tự dùng lại. Ví dụ: 3000000. Để trống: không đặt ngân sách.</p>
+    {% if can_edit %}
+      <form method="post" action="{% url 'admin:finance_ledger_budgets' %}" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="month" value="{{ month|date:'Y-m-d' }}">
+        <input type="hidden" name="currency" value="{{ currency.pk }}">
+        <input type="hidden" name="pv_state" value="{{ token }}">
+    {% endif %}
+    <div class="results" style="overflow-x: auto;">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Danh mục</th>
+            <th scope="col">Ngân sách</th>
+            <th scope="col">Đã chi</th>
+            <th scope="col">Còn lại</th>
+            <th scope="col">Tháng trước đã chi</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+            <tr>
+              <th scope="row"{% if row.is_child %} style="padding-inline-start: 2em"{% endif %}>{{ row.name }}</th>
+              <td>
+                {% if can_edit %}
+                  <input type="text" inputmode="decimal" autocomplete="off"
+                         name="amount_{{ row.category_id }}" value="{{ row.input_value }}"
+                         aria-label="{{ row.aria_label }}">
+                  {% if row.only_this_month %}<small>chỉ tháng này</small>{% endif %}
+                  {% if row.error %}<ul class="errorlist"><li>{{ row.error }}</li></ul>{% endif %}
+                {% else %}
+                  {{ row.amount_display }}{% if row.only_this_month %} <small>chỉ tháng này</small>{% endif %}
+                {% endif %}
+              </td>
+              <td style="white-space: nowrap;">{{ row.spent_display }}</td>
+              <td style="white-space: nowrap;">{{ row.status_text }}</td>
+              <td style="white-space: nowrap;">{{ row.spent_before_display }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">Tổng</th>
+            <td style="white-space: nowrap;">{{ total.amount_display }}</td>
+            <td style="white-space: nowrap;">{{ total.spent_display }}</td>
+            <td style="white-space: nowrap;">{{ total.status_text }}</td>
+            <td style="white-space: nowrap;">{{ total.spent_before_display }}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+    {% if can_edit %}
+        <fieldset style="margin-top: 1rem;">
+          <legend>Áp dụng</legend>
+          <label><input type="radio" name="scope" value="from_here"{% if not only_this_month %} checked{% endif %}> Từ tháng này trở đi</label>
+          <label style="margin-inline-start: 1rem;"><input type="radio" name="scope" value="only_this_month"{% if only_this_month %} checked{% endif %}> Chỉ tháng này</label>
+        </fieldset>
+        <p style="margin-top: 0.75rem;"><button type="submit" class="button default">Lưu</button></p>
+      </form>
+    {% endif %}
+  {% else %}
+    <p>Chưa có danh mục Chi: thêm ở Tài chính → Danh mục trước.</p>
+  {% endif %}
+{% endblock %}

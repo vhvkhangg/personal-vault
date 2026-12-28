@@ -13,7 +13,8 @@ from django.db import transaction
 from django.db.models import DateField, Q, QuerySet, Sum
 from django.db.models.functions import TruncMonth, TruncWeek
 
-from apps.finance import selectors
+from apps.finance import budgets, selectors
+from apps.finance.budgets import BudgetState
 from apps.finance.models import DEFAULT_CURRENCY_CODE, Category, LedgerEntry, LedgerFlow
 from apps.finance.periods import Period, PeriodKind
 from apps.vault.selectors import PRIMARY_NAME
@@ -37,6 +38,9 @@ class CategoryLine:
     amount: int
     share: str
     children: tuple[CategoryLine, ...]
+    budget: int | None = None
+    budget_left: int | None = None
+    budget_state: BudgetState | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,17 +91,21 @@ def share_text(part: int, whole: int) -> str:
     return "< 1%" if 0 < share < half else f"{floor(share + half)}%"
 
 
-def report(*, mode: PrivacyMode, period: Period, today: date) -> Report:
+def _build_report(
+    *,
+    mode: PrivacyMode,
+    period: Period,
+    today: date,
+    expense_budgets: dict[str, dict[UUID, int]],
+) -> Report:
     table_rows = period.rows(today=today)
-    # Sync may update the ledger while the owner opens the report.
-    with transaction.atomic(savepoint=False):
-        ledger = selectors.ledger_rows(mode=mode).filter(occurred_on__lte=period.last)
-        entries = ledger.filter(flow__in=(LedgerFlow.INCOME, LedgerFlow.EXPENSE))
-        period_sums, period_currencies = _period_sums(entries, start=period.first)
-        row_sums, row_currencies = _row_sums(entries, kind=period.kind, table_rows=table_rows)
-        period_categories = _category_sums(entries, start=period.first)
-        wallets = _wallet_lines(ledger, mode=mode, period=period)
-        categories = {row.pk: row for row in selectors.category_rows()}
+    ledger = selectors.ledger_rows(mode=mode).filter(occurred_on__lte=period.last)
+    entries = ledger.filter(flow__in=(LedgerFlow.INCOME, LedgerFlow.EXPENSE))
+    period_sums, period_currencies = _period_sums(entries, start=period.first)
+    row_sums, row_currencies = _row_sums(entries, kind=period.kind, table_rows=table_rows)
+    period_categories = _category_sums(entries, start=period.first)
+    wallets = _wallet_lines(ledger, mode=mode, period=period)
+    categories = {row.pk: row for row in selectors.category_rows()}
 
     currencies = set(wallets) | row_currencies | period_currencies
     blocks = []
@@ -109,12 +117,32 @@ def report(*, mode: PrivacyMode, period: Period, today: date) -> Report:
         blocks.append(CurrencyBlock(
             code=code, minor_units=minor_units, totals=selected,
             expense=_category_lines(
-                by_flow.get(LedgerFlow.EXPENSE, {}), categories, selected.expense
+                by_flow.get(LedgerFlow.EXPENSE, {}),
+                categories,
+                selected.expense,
+                category_budgets=expense_budgets.get(code, {}),
             ),
             income=_category_lines(by_flow.get(LedgerFlow.INCOME, {}), categories, selected.income),
             wallets=tuple(lines), wallet_total=_wallet_total(lines), rows=rows,
         ))  # fmt: skip
     return Report(period, tuple(blocks))
+
+
+def report(*, mode: PrivacyMode, period: Period, today: date) -> Report:
+    # Sync may update the ledger while the owner opens the report.
+    with transaction.atomic(savepoint=False):
+        return _build_report(mode=mode, period=period, today=today, expense_budgets={})
+
+
+def report_with_budgets(*, mode: PrivacyMode, period: Period, today: date) -> Report:
+    """The report plus monthly expense budgets for the admin HTML page, in one transaction."""
+    with transaction.atomic(savepoint=False):
+        expense_budgets = (
+            budgets.month_expense_budgets(mode=mode, month=period.first)
+            if period.kind is PeriodKind.MONTH
+            else {}
+        )
+        return _build_report(mode=mode, period=period, today=today, expense_budgets=expense_budgets)
 
 
 def _currency_order(currency: tuple[str, int]) -> tuple[bool, str]:
@@ -203,9 +231,30 @@ def _category_order(line: CategoryLine) -> tuple[int, tuple[object, ...]]:
     return -line.amount, vietnamese_sort_key(line.name)
 
 
+def _category_line_with_budget(
+    category_id: UUID | None,
+    name: str,
+    amount: int,
+    whole: int,
+    children: tuple[CategoryLine, ...],
+    category_budgets: dict[UUID, int],
+) -> CategoryLine:
+    budget = category_budgets.get(category_id) if category_id is not None else None
+    left = None if budget is None else budget - amount
+    state = budgets.budget_state(amount, budget)
+    return CategoryLine(
+        category_id, name, amount, share_text(amount, whole), children, budget, left, state
+    )
+
+
 def _category_lines(
-    amounts: dict[UUID, int], categories: dict[UUID, Category], whole: int
+    amounts: dict[UUID, int],
+    categories: dict[UUID, Category],
+    whole: int,
+    *,
+    category_budgets: dict[UUID, int] | None = None,
 ) -> tuple[CategoryLine, ...]:
+    budget_map = category_budgets or {}
     children: dict[UUID, list[CategoryLine]] = defaultdict(list)
     roots: set[UUID] = set()
     for pk, amount in amounts.items():
@@ -215,7 +264,7 @@ def _category_lines(
         else:
             roots.add(category.parent_id)
             children[category.parent_id].append(
-                CategoryLine(pk, category.name, amount, share_text(amount, whole), ())
+                _category_line_with_budget(pk, category.name, amount, whole, (), budget_map)
             )
 
     lines = []
@@ -225,10 +274,16 @@ def _category_lines(
         amount = own + sum(line.amount for line in breakdown)
         if own and breakdown:
             breakdown.append(CategoryLine(None, "Chung", own, share_text(own, whole), ()))
-        lines.append(CategoryLine(
-            pk, categories[pk].name, amount, share_text(amount, whole),
-            tuple(sorted(breakdown, key=_category_order)),
-        ))  # fmt: skip
+        lines.append(
+            _category_line_with_budget(
+                pk,
+                categories[pk].name,
+                amount,
+                whole,
+                tuple(sorted(breakdown, key=_category_order)),
+                budget_map,
+            )
+        )
     return tuple(sorted(lines, key=_category_order))
 
 

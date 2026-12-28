@@ -1,0 +1,12 @@
+{% if lines %}
+<div class="module" id="finance-module">
+  <table>
+    <caption>Tài chính</caption>
+    {% for line in lines %}
+    <tr>
+      <td><a href="{{ line.url }}">{{ line.text }}</a></td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}

@@ -120,6 +120,76 @@ def test_emptying_the_trash_records_one_tombstone_per_entry() -> None:
 
 
 @pytest.mark.django_db
+def test_insert_record_uses_deterministic_rev_only_when_outbox_has_no_history() -> None:
+    from apps.finance.models import Category, CategoryFlow
+    from shared.ids import new_id, next_rev
+
+    cat_id = new_id()
+    given_rev = next_rev(cat_id, "first")
+    cat = Category(id=cat_id, name="Thử rev", normalized="thu rev", flow=CategoryFlow.EXPENSE)
+    vault.insert_record(cat, rev=given_rev)
+    assert cat.rev == given_rev
+    assert changes_of(cat_id) == [("finance.category", None, given_rev, SyncOperation.UPSERT)]
+
+    # If the row is deleted and recreated under the same id, the outbox already knows that id
+    # so `insert_record` must mint a fresh rev rather than reusing the old one.
+    vault.delete_record(cat)
+    recreated = Category(id=cat_id, name="Thử rev", normalized="thu rev", flow=CategoryFlow.EXPENSE)
+    vault.insert_record(recreated, rev=given_rev)
+    assert recreated.rev != given_rev
+    assert changes_of(cat_id)[-1] == ("finance.category", None, recreated.rev, SyncOperation.UPSERT)
+
+
+@pytest.mark.django_db
+def test_insert_record_mints_fresh_rev_when_id_was_previously_received() -> None:
+    from apps.finance.models import Category, CategoryFlow
+    from apps.sync.models import AppliedChange
+    from shared.ids import new_id, next_rev
+
+    cat_id = new_id()
+    given_rev = next_rev(cat_id, "first")
+    AppliedChange.objects.create(
+        machine="peer",
+        sequence=1,
+        entity="finance.category",
+        entity_id=cat_id,
+        revs=[str(given_rev)],
+    )
+    cat = Category(id=cat_id, name="Nhận trước", normalized="nhan truoc", flow=CategoryFlow.EXPENSE)
+    vault.insert_record(cat, rev=given_rev)
+    assert cat.rev != given_rev
+    assert changes_of(cat_id) == [("finance.category", None, cat.rev, SyncOperation.UPSERT)]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("closed", [False, True])
+def test_insert_record_mints_fresh_rev_when_id_has_open_or_closed_conflict(closed: bool) -> None:
+    from apps.finance.models import Category, CategoryFlow
+    from apps.sync.models import Conflict, ConflictClosed, ConflictKind
+    from shared.ids import new_id, next_rev
+
+    cat_id = new_id()
+    given_rev = next_rev(cat_id, "first")
+    Conflict.objects.create(
+        entity="finance.category",
+        entity_id=cat_id,
+        kind=ConflictKind.NEVER_HERE,
+        machine="peer",
+        sequence=1,
+        incoming="{}",
+        detected_at=T0,
+        closed_at=T0 if closed else None,
+        closed_how=ConflictClosed.KEPT_HERE if closed else "",
+    )
+    cat = Category(
+        id=cat_id, name="Xung đột cũ", normalized="xung dot cu", flow=CategoryFlow.EXPENSE
+    )
+    vault.insert_record(cat, rev=given_rev)
+    assert cat.rev != given_rev
+    assert changes_of(cat_id) == [("finance.category", None, cat.rev, SyncOperation.UPSERT)]
+
+
+@pytest.mark.django_db
 def test_a_change_holds_ids_and_revs_only() -> None:
     fields = {f.name for f in SyncChange._meta.concrete_fields}
     assert fields == {

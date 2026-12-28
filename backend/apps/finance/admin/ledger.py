@@ -8,14 +8,15 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import UUID
 
 from django import forms
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.contrib.admin.options import IS_POPUP_VAR
 from django.contrib.admin.utils import flatten_fieldsets
 from django.db.models import Q, QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.urls import reverse
 
-from apps.finance import checks, displays, periods, selectors, services
+from apps.finance import budgets, checks, displays, periods, selectors, services
+from apps.finance.admin.budgets import LedgerBudgetsAdminMixin
 from apps.finance.admin.categories import CategoryChoiceField
 from apps.finance.admin.duplicates import LedgerDuplicatesAdminMixin, parse_query_uuid
 from apps.finance.admin.report import LedgerReportAdminMixin
@@ -284,6 +285,7 @@ class LedgerPeriodFilter(admin.SimpleListFilter):
 
 @admin.register(LedgerEntry)
 class LedgerEntryAdmin(
+    LedgerBudgetsAdminMixin,
     LedgerReportAdminMixin,
     LedgerDuplicatesAdminMixin,
     StaleDeleteMixin,
@@ -537,15 +539,28 @@ class LedgerEntryAdmin(
         kept = [(k, v) for k, v in parse_qsl(parts.query) if k != "check"]
         return HttpResponseRedirect(urlunsplit(parts._replace(query=urlencode(kept))))
 
+    def _notify_budgets(self, request: HttpRequest, obj: LedgerEntry) -> None:
+        if IS_POPUP_VAR in request.POST:
+            return
+        for notice in budgets.entry_budget_notices(obj.pk, mode=request_mode(request)):
+            if notice.is_over:
+                messages.warning(request, notice.text)
+            else:
+                messages.info(request, notice.text)
+
     def response_add(
         self, request: HttpRequest, obj: LedgerEntry, post_url_continue: str | None = None
     ) -> HttpResponse:
-        return self._clean_addanother_redirect(
+        response = self._clean_addanother_redirect(
             request, super().response_add(request, obj, post_url_continue)
         )
+        self._notify_budgets(request, obj)
+        return response
 
     def response_change(self, request: HttpRequest, obj: LedgerEntry) -> HttpResponse:
-        return self._clean_addanother_redirect(request, super().response_change(request, obj))
+        response = self._clean_addanother_redirect(request, super().response_change(request, obj))
+        self._notify_budgets(request, obj)
+        return response
 
     def response_post_save_add(
         self, request: HttpRequest, obj: LedgerEntry

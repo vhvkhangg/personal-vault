@@ -4,12 +4,15 @@ ledger still go through the vault's filter, and a read that touches neither take
 from collections import defaultdict
 from collections.abc import Sequence
 from datetime import date
+from typing import cast
 from uuid import UUID
 
 from django.db.models import BigIntegerField, Case, F, OuterRef, Q, QuerySet, Subquery, Sum, When
 from django.db.models.functions import Coalesce
 
 from apps.finance.models import (
+    DEFAULT_CURRENCY_CODE,
+    Budget,
     Category,
     CategoryFlow,
     LedgerEntry,
@@ -115,7 +118,7 @@ def wallet_currencies(*, mode: PrivacyMode) -> QuerySet[Currency]:
 
 
 def category_rows() -> QuerySet[Category]:
-    return Category.objects.all()
+    return Category.objects.select_related("parent")
 
 
 def list_categories(*, flow: CategoryFlow | None = None) -> list[Category]:
@@ -261,7 +264,7 @@ def filter_ledger_period(
 
 
 def ledger_category_options() -> QuerySet[Category]:
-    return ordered_category_rows().select_related("parent").order_by("flow", F("tree_order"), "pk")
+    return ordered_category_rows().order_by("flow", F("tree_order"), "pk")
 
 
 def wallet_check_rows(*, mode: PrivacyMode) -> QuerySet[WalletCheck]:
@@ -279,3 +282,30 @@ def get_wallet_check(
     if check is None:
         raise WalletCheckNotFound
     return check
+
+
+def budget_rows(*, mode: PrivacyMode) -> QuerySet[Budget]:
+    del mode  # finance has no hidden record
+    return Budget.objects.select_related("category__parent", "currency")
+
+
+def default_currency(*, mode: PrivacyMode) -> Currency:
+    return currency_options(mode=mode).get(code=DEFAULT_CURRENCY_CODE)
+
+
+def get_currency(currency_id: UUID, *, mode: PrivacyMode) -> Currency:
+    return cast(Currency, vault.get_reference(vault.ReferenceList.CURRENCY, currency_id, mode=mode))
+
+
+def budget_currencies(*, mode: PrivacyMode) -> list[Currency]:
+    """VND plus currencies used by open visible wallets or any budget, VND first then by code."""
+    open_ids = (
+        wallet_rows(mode=mode).filter(closed=False).order_by().values_list("currency_id", flat=True)
+    )
+    budget_ids = budget_rows(mode=mode).order_by().values_list("currency_id", flat=True).distinct()
+    currencies = list(
+        currency_options(mode=mode).filter(
+            Q(code=DEFAULT_CURRENCY_CODE) | Q(pk__in=open_ids) | Q(pk__in=budget_ids)
+        )
+    )
+    return sorted(currencies, key=lambda row: (row.code != DEFAULT_CURRENCY_CODE, row.code))

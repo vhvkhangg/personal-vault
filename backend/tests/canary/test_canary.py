@@ -444,6 +444,24 @@ def test_the_wallet_check_probe_returns_a_hint(owner: Client, fixtures: Fixtures
     assert any(hint["reason"] == "other_wallet" for hint in answers[0]["hints"])
 
 
+@pytest.mark.django_db
+def test_the_put_budgets_probe_updates_at_least_one_category(
+    owner: Client, fixtures: Fixtures
+) -> None:
+    from apps.finance.models import Category
+
+    probe = next(
+        p for p in PROBES if p.endpoint == ("PUT", "/api/budgets") and p.targets == (Category,)
+    )
+    ok_answers = []
+    for req in all_requests(probe, fixtures):
+        response = send(owner, probe, req)
+        if response.status_code == 200:
+            ok_answers.append(response.json())
+    assert ok_answers
+    assert any(row["amount"] == "200000" for answer in ok_answers for row in answer["budgets"])
+
+
 def test_every_endpoint_is_probed_or_allowlisted() -> None:
     known = endpoints()
     probed = {probe.endpoint for probe in PROBES}

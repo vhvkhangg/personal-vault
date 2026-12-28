@@ -30,6 +30,7 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
     assert "finance_category" not in tables
     assert "finance_ledgerentry" not in tables
     assert "finance_walletcheck" not in tables
+    assert "finance_budget" not in tables
     assert "knowledge_note" not in tables
     assert "collection_collection" not in tables
     assert "collection_collectionitem" not in tables
@@ -50,6 +51,7 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
         "finance_category",
         "finance_ledgerentry",
         "finance_walletcheck",
+        "finance_budget",
         "knowledge_note",
         "collection_collection",
         "collection_collectionitem",
@@ -881,6 +883,42 @@ def test_finance_wallet_check_migrates_forward_and_backward() -> None:
             wallet=wallet, checked_on=date(2026, 12, 2), balance=-50_000
         )
         assert recreated.balance == -50_000
+    finally:
+        call_command("migrate", "finance", verbosity=0)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_finance_budget_migrates_forward_and_backward() -> None:
+    from datetime import date
+
+    from apps.finance.models import Budget, Category, CategoryFlow
+    from apps.vault.models import Currency
+
+    currency = Currency.objects.create(
+        code="TBG", name_vi="Thử ngân sách", name_en="Budget test", symbol="B", minor_units=0
+    )
+    category = Category.objects.create(
+        name="Thử ngân sách", normalized="thu ngan sach", flow=CategoryFlow.EXPENSE
+    )
+    previous = ("finance", "0008_wallet_check")
+    budget_id = Budget.objects.create(
+        category=category, currency=currency, month=date(2026, 12, 1), amount=100_000
+    ).pk
+    assert Budget.objects.filter(pk=budget_id).exists()
+    try:
+        call_command("migrate", *previous, verbosity=0)
+        assert "finance_budget" not in connection.introspection.table_names()
+        assert Category.objects.filter(pk=category.pk).exists()
+        call_command("migrate", "finance", verbosity=0)
+        assert "finance_budget" in connection.introspection.table_names()
+        recreated = Budget.objects.create(
+            category=category, currency=currency, month=date(2027, 1, 1), month_amount=50_000
+        )
+        assert recreated.month_amount == 50_000
+        with pytest.raises(IntegrityError):
+            Budget.objects.create(
+                category=category, currency=currency, month=date(2027, 1, 15), amount=10_000
+            )
     finally:
         call_command("migrate", "finance", verbosity=0)
 

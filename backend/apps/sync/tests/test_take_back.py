@@ -77,6 +77,7 @@ DAY = date(2026, 12, 13)
 CREDIT = "people.credit"
 ITEM, MEDIA = "collection.collectionitem", "media.media"
 PLATFORM, LEDGER, CATEGORY = "people.platform", "finance.ledgerentry", "finance.category"
+BUDGET = "finance.budget"
 WALLET_CHECK = "finance.walletcheck"
 NEVER_EDITED = frozenset({WALLET_CHECK})
 COUNTRY, LANGUAGE, CURRENCY = "vault.country", "vault.language", "vault.currency"
@@ -351,6 +352,34 @@ def _every_kind_examples(
 
         return LEDGER, row.pk, mutate
 
+    def _budget() -> tuple[str, UUID, Callable[[], None]]:
+        from apps.finance.models import Budget
+
+        cat = make_category("Ngân sách cũ", flow=CategoryFlow.EXPENSE)
+        vnd = currency_id("VND")
+        month = date(2026, 12, 1)
+        finance.set_budgets(
+            mode=PRIVATE,
+            now=FINANCE_NOW,
+            month=month,
+            currency_id=vnd,
+            amounts={cat.pk: "3000000"},
+            only_this_month=False,
+        )
+        row = Budget.objects.get(category=cat, currency_id=vnd, month=month)
+
+        def mutate() -> None:
+            finance.set_budgets(
+                mode=PRIVATE,
+                now=FINANCE_NOW,
+                month=month,
+                currency_id=vnd,
+                amounts={cat.pk: "5000000"},
+                only_this_month=True,
+            )
+
+        return BUDGET, row.pk, mutate
+
     def _collection_item() -> tuple[str, UUID, Callable[[], None]]:
         shelf, story = make_collection("Kệ thử"), make_fiction("Truyện kệ")
         item = collection.add_item(shelf.pk, mode=PRIVATE, entry_id=story.pk, note="Cũ")
@@ -538,6 +567,7 @@ def _every_kind_examples(
         "collection.collection": _collection,
         CATEGORY: _category,
         LEDGER: _ledger,
+        BUDGET: _budget,
         ITEM: _collection_item,
         MEDIA: _media,
         TAG_GROUP_ENTITY: _tag_group,

@@ -238,8 +238,9 @@ def requests(
         (LAST_MONTH, f"{prev_month:%Y-%m}"),
         (THIS_YEAR, f"{today:%Y}"),
     ):
-        if token in probe.path:
-            probe = replace(probe, path=probe.path.replace(token, value))
+        if token in f"{probe.path} {probe.body}":
+            body = probe.body.replace(token, value) if probe.body else None
+            probe = replace(probe, path=probe.path.replace(token, value), body=body)
     if probe.body is not None and PUBLIC_ENTRY in probe.body:
         probe = replace(probe, body=probe.body.replace(PUBLIC_ENTRY, str(public_entry)))
     if PUBLIC_PERSON in f"{probe.path} {probe.body}":
