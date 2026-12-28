@@ -206,6 +206,8 @@ def test_app_label_matches_the_spec(app: str, label: str) -> None:
         ("users.User", "tài khoản đăng nhập"),
         ("finance.Wallet", "ví"),
         ("finance.Category", "danh mục"),
+        ("finance.Recurring", "khoản lặp lại"),
+        ("finance.RecurringTurn", "lần đến hạn"),
         ("feed.Source", "nguồn tin"),
         ("feed.Item", "bài mới"),
         ("feed.Article", "bài đã lưu"),

@@ -1,16 +1,29 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from enum import StrEnum
 from typing import cast
 from uuid import UUID
 
 from ninja import Schema
-from pydantic import ConfigDict, Field, StrictBool, field_validator
+from pydantic import ConfigDict, Field, StrictBool, StrictInt, field_validator, model_validator
 
 from apps.finance.budgets import BudgetLine, BudgetPage, BudgetState, BudgetTotal
 from apps.finance.checks import CheckDetail, CheckResult, CheckState, HintReason
-from apps.finance.models import Category, CategoryFlow, LedgerEntry, LedgerFlow, Wallet, WalletType
+from apps.finance.models import (
+    Category,
+    CategoryFlow,
+    LedgerEntry,
+    LedgerFlow,
+    LedgerSource,
+    Recurring,
+    RepeatUnit,
+    TurnState,
+    Wallet,
+    WalletType,
+)
 from apps.finance.periods import PeriodKind
+from apps.finance.recurring import ComingRow, ReviewRow, TurnHistoryRow
 from apps.finance.reports import CategoryLine, CurrencyBlock, PeriodTotals, Report, WalletLine
 from apps.vault.schemas import EntryOut, EntryTagOut, NameIn, NameOut
 from shared.money import format_amount
@@ -262,6 +275,7 @@ class LedgerOut(Schema):
     occurred_on: date
     note: str
     not_duplicate: bool
+    source: LedgerSource
 
     @staticmethod
     def resolve_wallet(entry: LedgerEntry) -> UUID:
@@ -478,3 +492,209 @@ class BudgetPageOut(Schema):
             budgets=[BudgetLineOut.from_line(line, minor_units=units) for line in page.lines],
             total=BudgetTotalOut.from_total(page.total, minor_units=units),
         )
+
+
+class RecurringIn(Schema):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    flow: LedgerFlow
+    wallet: UUID
+    amount: str | None = None
+    category: UUID | None = None
+    to_wallet: UUID | None = None
+    unit: RepeatUnit = RepeatUnit.MONTH
+    every: StrictInt = 1
+    first_on: date
+    last_on: date | None = None
+
+
+class RecurringPatch(Schema):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = None
+    flow: LedgerFlow | None = None
+    wallet: UUID | None = None
+    amount: str | None = None
+    category: UUID | None = None
+    to_wallet: UUID | None = None
+    unit: RepeatUnit | None = None
+    every: StrictInt | None = None
+    first_on: date | None = None
+    last_on: date | None = None
+
+
+class RecurringTurnOut(Schema):
+    due_on: date
+    decision: TurnState
+    entry: UUID | None
+    state: str
+
+    @classmethod
+    def from_row(cls, row: TurnHistoryRow) -> RecurringTurnOut:
+        return cls(
+            due_on=row.due_on,
+            decision=row.state,
+            entry=row.entry.pk if row.entry is not None else None,
+            state=row.state_token,
+        )
+
+
+class RecurringOut(Schema):
+    id: UUID
+    name: str
+    flow: LedgerFlow
+    wallet: UUID
+    amount: str | None
+    currency: str
+    category: UUID | None
+    to_wallet: UUID | None
+    unit: RepeatUnit
+    every: int
+    first_on: date
+    last_on: date | None
+    remind_from: date
+    next_due: date | None
+
+    @classmethod
+    def from_repeat(cls, repeat: Recurring, *, next_due: date | None) -> RecurringOut:
+        currency = repeat.wallet.currency
+        return cls(
+            id=repeat.pk,
+            name=repeat.name,
+            flow=LedgerFlow(repeat.flow),
+            wallet=repeat.wallet_id,
+            amount=(
+                None
+                if repeat.amount is None
+                else format_amount(repeat.amount, minor_units=currency.minor_units)
+            ),
+            currency=currency.code,
+            category=repeat.category_id,
+            to_wallet=repeat.to_wallet_id,
+            unit=RepeatUnit(repeat.unit),
+            every=repeat.every,
+            first_on=repeat.first_on,
+            last_on=repeat.last_on,
+            remind_from=repeat.remind_from,
+            next_due=next_due,
+        )
+
+
+class RecurringDetailOut(RecurringOut):
+    turns: list[RecurringTurnOut]
+
+    @classmethod
+    def from_detail(
+        cls,
+        repeat: Recurring,
+        *,
+        next_due: date | None,
+        turns: list[TurnHistoryRow],
+    ) -> RecurringDetailOut:
+        base = RecurringOut.from_repeat(repeat, next_due=next_due)
+        return cls(
+            **base.model_dump(),
+            turns=[RecurringTurnOut.from_row(item) for item in turns],
+        )
+
+
+class ReviewRepeatOut(Schema):
+    recurring_id: UUID
+    due_on: date
+    name: str
+    flow: LedgerFlow
+    wallet: UUID
+    to_wallet: UUID | None
+    category: UUID | None
+    amount: str | None
+    look_alike: LedgerOut | None
+    state: str
+
+
+def review_row_payload(row: ReviewRow) -> dict[str, object]:
+    """Raw payload for `ReviewRepeatOut`, keeping ORM `look_alike` for ninja's single pass."""
+    repeat = row.recurring
+    units = repeat.wallet.currency.minor_units
+    return {
+        "recurring_id": repeat.pk,
+        "due_on": row.due_on,
+        "name": repeat.name,
+        "flow": LedgerFlow(repeat.flow),
+        "wallet": repeat.wallet_id,
+        "to_wallet": repeat.to_wallet_id,
+        "category": repeat.category_id,
+        "amount": (
+            None if repeat.amount is None else format_amount(repeat.amount, minor_units=units)
+        ),
+        "look_alike": row.look_alike,
+        "state": row.state,
+    }
+
+
+class ComingRepeatOut(Schema):
+    recurring_id: UUID
+    due_on: date
+    name: str
+    flow: LedgerFlow
+    wallet: UUID
+    to_wallet: UUID | None
+    category: UUID | None
+    amount: str | None
+
+    @classmethod
+    def from_row(cls, row: ComingRow) -> ComingRepeatOut:
+        repeat = row.recurring
+        units = repeat.wallet.currency.minor_units
+        return cls(
+            recurring_id=repeat.pk,
+            due_on=row.due_on,
+            name=repeat.name,
+            flow=LedgerFlow(repeat.flow),
+            wallet=repeat.wallet_id,
+            to_wallet=repeat.to_wallet_id,
+            category=repeat.category_id,
+            amount=(
+                None if repeat.amount is None else format_amount(repeat.amount, minor_units=units)
+            ),
+        )
+
+
+class ReviewOut(Schema):
+    repeats: list[ReviewRepeatOut]
+    total: int
+    coming: list[ComingRepeatOut]
+
+
+class TurnAction(StrEnum):
+    RECORD = "record"
+    SKIP = "skip"
+    TAKE = "take"
+    REOPEN = "reopen"
+
+
+class TurnActionIn(Schema):
+    model_config = ConfigDict(extra="forbid")
+
+    action: TurnAction
+    state: str
+    amount: str | None = None
+    entry: UUID | None = None
+
+    @model_validator(mode="after")
+    def _check_action_fields(self) -> TurnActionIn:
+        if self.action is not TurnAction.RECORD and self.amount is not None:
+            raise ValueError("amount is only allowed for action='record'.")
+        if self.action is not TurnAction.TAKE and self.entry is not None:
+            raise ValueError("entry is only allowed for action='take'.")
+        if self.action is TurnAction.TAKE and self.entry is None:
+            raise ValueError("entry is required for action='take'.")
+        return self
+
+
+class TurnActionOut(Schema):
+    recurring_id: UUID
+    due_on: date
+    decision: TurnState
+    entry: LedgerOut | None
+    state: str

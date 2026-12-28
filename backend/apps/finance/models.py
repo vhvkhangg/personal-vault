@@ -1,4 +1,4 @@
-"""Wallets, categories, ledger entries and wallet checks."""
+"""Wallets, categories, ledger entries, wallet checks, budgets and repeats."""
 
 from datetime import date
 from typing import TYPE_CHECKING
@@ -18,6 +18,9 @@ FIRST_OPENED_ON = date(1900, 1, 1)
 LAST_OPENED_ON = date(2100, 12, 31)
 FIRST_BUDGET_MONTH = date(1900, 1, 1)
 LAST_BUDGET_MONTH = date(2100, 12, 1)
+RECURRING_NAME_MAX_LENGTH = 200
+RECURRING_EVERY_MIN = 1
+RECURRING_EVERY_MAX = 12
 
 AMOUNT_LIMIT_MESSAGE = "Số tiền quá lớn."
 BUDGET_AMOUNT_MESSAGE = (
@@ -40,6 +43,17 @@ CHECK_DATE_RANGE_MESSAGE = "Ngày đối chiếu phải từ 01/01/1900 đến 3
 NOTE_MAX_LENGTH = 200
 WALLET_DATE_RANGE_MESSAGE = "Ngày bắt đầu phải từ 01/01/1900 đến 31/12/2100."
 DUPLICATE_CATEGORY_MESSAGE = "Đã có danh mục cùng tên ở cấp này."
+RECURRING_NAME_MESSAGE = "Tên cần có chữ hoặc số, tối đa 200 ký tự."
+RECURRING_EVERY_MESSAGE = "Cách mấy kỳ là số từ 1 đến 12."
+RECURRING_DATE_RANGE_MESSAGE = "Ngày lặp lại phải từ 01/01/1900 đến 31/12/2100."
+RECURRING_LAST_BEFORE_FIRST_MESSAGE = "Ngày cuối không được trước ngày đầu tiên."
+RECURRING_TRANSFER_MESSAGE = (
+    "Chuyển tiền cần một ví nhận khác ví chuyển; Thu và Chi không có ví nhận."
+)
+RECURRING_SAME_CURRENCY_MESSAGE = "Khoản lặp lại chỉ chuyển được giữa hai ví cùng tiền tệ."
+RECURRING_TURN_DUPLICATE_MESSAGE = "Mỗi khoản lặp lại và ngày đến hạn chỉ có một lần đến hạn."
+RECURRING_TURN_ENTRY_MESSAGE = "Chỉ lần đến hạn đã ghi mới gắn được với một giao dịch."
+RECURRING_TURN_DATE_RANGE_MESSAGE = "Ngày đến hạn phải từ 01/01/1900 đến 31/12/2100."
 
 
 class WalletType(models.TextChoices):
@@ -61,6 +75,23 @@ class LedgerFlow(models.TextChoices):
     EXPENSE = CategoryFlow.EXPENSE.value, "Chi"
     INCOME = CategoryFlow.INCOME.value, "Thu"
     TRANSFER = "transfer", "Chuyển tiền"
+
+
+class LedgerSource(models.TextChoices):
+    MANUAL = "manual", "Tự nhập"
+    REPEAT = "repeat", "Khoản lặp lại"
+
+
+class RepeatUnit(models.TextChoices):
+    WEEK = "week", "Mỗi tuần"
+    MONTH = "month", "Mỗi tháng"
+    YEAR = "year", "Mỗi năm"
+
+
+class TurnState(models.TextChoices):
+    OPEN = "open", "Đang chờ"
+    RECORDED = "recorded", "Đã ghi"
+    SKIPPED = "skipped", "Bỏ qua"
 
 
 class Wallet(Entry):
@@ -174,6 +205,13 @@ class LedgerEntry(models.Model):
         "không trùng",
         default=False,
         help_text="Bỏ chọn để app hỏi lại giao dịch này có bị ghi hai lần không.",
+    )
+    source = models.CharField(
+        "nguồn",
+        max_length=20,
+        choices=LedgerSource.choices,
+        default=LedgerSource.MANUAL,
+        editable=False,
     )
     rev = models.UUIDField(default=new_id, editable=False)
 
@@ -320,6 +358,169 @@ class Budget(models.Model):
                 ),
                 name="finance_budget_month_range",
                 violation_error_message=BUDGET_MONTH_RANGE_MESSAGE,
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
+class Recurring(models.Model):
+    if TYPE_CHECKING:
+        wallet_name: str | None
+        to_wallet_name: str | None
+        next_due: date | None
+
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    name = models.CharField(
+        "tên",
+        max_length=RECURRING_NAME_MAX_LENGTH,
+        help_text="Ví dụ: Tiền nhà. Cũng là ghi chú của giao dịch.",
+    )
+    flow = models.CharField(
+        "loại", max_length=10, choices=LedgerFlow.choices, default=LedgerFlow.EXPENSE
+    )
+    wallet = models.ForeignKey(Wallet, models.PROTECT, related_name="+", verbose_name="ví")
+    amount = models.BigIntegerField(
+        "số tiền",
+        null=True,
+        blank=True,
+        help_text="Để trống nếu mỗi lần một khác, ví dụ tiền điện.",
+    )
+    category = models.ForeignKey(
+        Category, models.PROTECT, related_name="+", null=True, blank=True, verbose_name="danh mục"
+    )
+    to_wallet = models.ForeignKey(
+        Wallet, models.PROTECT, related_name="+", null=True, blank=True, verbose_name="đến ví"
+    )
+    unit = models.CharField(
+        "lặp lại", max_length=10, choices=RepeatUnit.choices, default=RepeatUnit.MONTH
+    )
+    every = models.PositiveSmallIntegerField(
+        "cách mấy kỳ",
+        default=1,
+        help_text="1: kỳ nào cũng có. 3 với Mỗi tháng: ba tháng một lần.",
+    )
+    first_on = models.DateField(
+        "ngày đầu tiên",
+        help_text=(
+            "Các lần sau tính từ ngày này. Ngày 31 thì tháng ngắn dùng ngày cuối tháng. "
+            "Ngày đã qua cũng được: app chỉ nhắc từ hôm nay."
+        ),
+    )
+    last_on = models.DateField(
+        "ngày cuối",
+        null=True,
+        blank=True,
+        help_text="Để trống nếu chưa biết khi nào hết. Ví dụ trả góp: ngày của lần cuối.",
+    )
+    remind_from = models.DateField("nhắc từ ngày")
+    rev = models.UUIDField(default=new_id, editable=False)
+
+    class Meta:
+        verbose_name = "khoản lặp lại"
+        verbose_name_plural = "khoản lặp lại"
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(flow=LedgerFlow.TRANSFER, category__isnull=True)
+                    | models.Q(flow__in=CategoryFlow.values, category__isnull=False)
+                ),
+                name="finance_recurring_category",
+                violation_error_message=LEDGER_CATEGORY_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(flow=LedgerFlow.TRANSFER, to_wallet__isnull=False)
+                    | models.Q(flow__in=CategoryFlow.values, to_wallet__isnull=True)
+                ),
+                name="finance_recurring_transfer",
+                violation_error_message=RECURRING_TRANSFER_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=models.Q(to_wallet__isnull=True)
+                | ~models.Q(wallet=models.F("to_wallet")),
+                name="finance_recurring_distinct_wallets",
+                violation_error_message=RECURRING_TRANSFER_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=models.Q(amount__isnull=True) | models.Q(amount__gt=0),
+                name="finance_recurring_amount_positive",
+                violation_error_message=LEDGER_AMOUNT_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=models.Q(amount__isnull=True) | models.Q(amount__lt=AMOUNT_LIMIT),
+                name="finance_recurring_amount_limit",
+                violation_error_message=AMOUNT_LIMIT_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=models.Q(every__range=(RECURRING_EVERY_MIN, RECURRING_EVERY_MAX)),
+                name="finance_recurring_every_range",
+                violation_error_message=RECURRING_EVERY_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=models.Q(last_on__isnull=True)
+                | models.Q(last_on__gte=models.F("first_on")),
+                name="finance_recurring_last_on_order",
+                violation_error_message=RECURRING_LAST_BEFORE_FIRST_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=models.Q(first_on__range=(FIRST_OPENED_ON, LAST_OPENED_ON)),
+                name="finance_recurring_first_on_range",
+                violation_error_message=RECURRING_DATE_RANGE_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=models.Q(last_on__isnull=True)
+                | models.Q(last_on__range=(FIRST_OPENED_ON, LAST_OPENED_ON)),
+                name="finance_recurring_last_on_range",
+                violation_error_message=RECURRING_DATE_RANGE_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=models.Q(remind_from__range=(FIRST_OPENED_ON, LAST_OPENED_ON)),
+                name="finance_recurring_remind_from_range",
+                violation_error_message=RECURRING_DATE_RANGE_MESSAGE,
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
+class RecurringTurn(models.Model):
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    recurring = models.ForeignKey(
+        Recurring, models.CASCADE, related_name="turns", verbose_name="khoản lặp lại"
+    )
+    due_on = models.DateField("ngày đến hạn")
+    state = models.CharField("trạng thái", max_length=10, choices=TurnState.choices)
+    entry = models.ForeignKey(
+        LedgerEntry,
+        models.SET_NULL,
+        related_name="+",
+        null=True,
+        blank=True,
+        verbose_name="giao dịch",
+    )
+    rev = models.UUIDField(default=new_id, editable=False)
+
+    class Meta:
+        verbose_name = "lần đến hạn"
+        verbose_name_plural = "lần đến hạn"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["recurring", "due_on"],
+                name="finance_turn_unique_due",
+                violation_error_message=RECURRING_TURN_DUPLICATE_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=models.Q(entry__isnull=True) | models.Q(state=TurnState.RECORDED),
+                name="finance_turn_entry_only_recorded",
+                violation_error_message=RECURRING_TURN_ENTRY_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=models.Q(due_on__range=(FIRST_OPENED_ON, LAST_OPENED_ON)),
+                name="finance_turn_due_on_range",
+                violation_error_message=RECURRING_TURN_DATE_RANGE_MESSAGE,
             ),
         ]
 

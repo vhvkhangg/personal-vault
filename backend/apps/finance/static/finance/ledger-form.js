@@ -3,7 +3,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const category = document.getElementById('id_category');
     const wallet = document.getElementById('id_to_wallet');
     const amount = document.getElementById('id_to_amount');
-    if (!flow || !category || !wallet || !amount) return;
+    if (!flow || !category || !wallet) return;
 
     function showField(field, shown) {
         const row = field.closest('.form-row');
@@ -15,7 +15,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const transfer = flow.value === 'transfer';
         showField(category, !transfer);
         showField(wallet, transfer);
-        showField(amount, transfer);
+        if (amount) showField(amount, transfer);
         for (const option of category.options) {
             if (!option.dataset.flow) continue;
             const allowed = option.dataset.flow === flow.value;

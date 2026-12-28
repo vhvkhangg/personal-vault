@@ -17,6 +17,10 @@ from apps.finance.models import (
     CategoryFlow,
     LedgerEntry,
     LedgerFlow,
+    LedgerSource,
+    Recurring,
+    RecurringTurn,
+    TurnState,
     Wallet,
     WalletCheck,
     WalletType,
@@ -193,6 +197,11 @@ def wallet_has_entries(wallet_id: UUID) -> bool:
     return LedgerEntry.objects.filter(Q(wallet_id=wallet_id) | Q(to_wallet_id=wallet_id)).exists()
 
 
+def wallet_has_repeats(wallet_id: UUID) -> bool:
+    """Whether any repeat names this wallet on either side, visible or not."""
+    return Recurring.objects.filter(Q(wallet_id=wallet_id) | Q(to_wallet_id=wallet_id)).exists()
+
+
 def wallet_entry_dates(wallet_id: UUID) -> date | None:
     """Earliest transaction for guards, including transfers to or from trashed wallets."""
     return (
@@ -211,6 +220,30 @@ def categories_with_ledger_entries(category_ids: Sequence[UUID]) -> set[UUID]:
         .values_list("category_id", flat=True)
         .distinct()
         if category_id is not None
+    }
+
+
+def categories_with_recurring(category_ids: Sequence[UUID]) -> set[UUID]:
+    """Repeats of trashed wallets count too: their category is protected as well."""
+    return {
+        category_id
+        for category_id in Recurring.objects.filter(category_id__in=category_ids)
+        .values_list("category_id", flat=True)
+        .distinct()
+        if category_id is not None
+    }
+
+
+def taken_entry_ids() -> set[UUID]:
+    """Transaction ids held by any recorded turn, including repeats whose wallet is in the
+    trash: returns ids only so nothing about a repeat whose wallet is in the trash shows,
+    and a restored wallet's repeat never loses its transaction to another day."""
+    return {
+        entry_id
+        for entry_id in RecurringTurn.objects.filter(
+            state=TurnState.RECORDED, entry_id__isnull=False
+        ).values_list("entry_id", flat=True)
+        if entry_id is not None
     }
 
 
@@ -261,6 +294,47 @@ def filter_ledger_period(
     rows: QuerySet[LedgerEntry], first: date, last: date
 ) -> QuerySet[LedgerEntry]:
     return rows.filter(occurred_on__range=(first, last))
+
+
+def filter_ledger_source(rows: QuerySet[LedgerEntry], source: str) -> QuerySet[LedgerEntry]:
+    if source not in LedgerSource.values:
+        return rows.none()
+    return rows.filter(source=source)
+
+
+def recurring_rows(*, mode: PrivacyMode) -> QuerySet[Recurring]:
+    rows = Recurring.objects.select_related(
+        "wallet__currency", "to_wallet__currency", "category__parent"
+    )
+    return vault.visible_links(rows, mode=mode, ends=("wallet", "to_wallet"))
+
+
+def with_recurring_wallet_names(
+    rows: QuerySet[Recurring], *, mode: PrivacyMode
+) -> QuerySet[Recurring]:
+    wallets = wallet_rows(mode=mode)
+    return rows.annotate(
+        **{
+            "wallet_name": Subquery(
+                wallets.filter(pk=OuterRef("wallet_id")).values(vault.PRIMARY_NAME)
+            ),
+            "to_wallet_name": Subquery(
+                wallets.filter(pk=OuterRef("to_wallet_id")).values(vault.PRIMARY_NAME)
+            ),
+        }
+    )
+
+
+def recurring_turn_rows(*, mode: PrivacyMode) -> QuerySet[RecurringTurn]:
+    visible_recurring = recurring_rows(mode=mode).values("pk")
+    return RecurringTurn.objects.select_related(
+        "recurring__wallet__currency",
+        "recurring__to_wallet__currency",
+        "recurring__category__parent",
+        "entry__wallet__currency",
+        "entry__to_wallet__currency",
+        "entry__category__parent",
+    ).filter(recurring_id__in=visible_recurring)
 
 
 def ledger_category_options() -> QuerySet[Category]:

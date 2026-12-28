@@ -143,6 +143,7 @@ def names_here(kind: str, ids: Collection[UUID], *, mode: PrivacyMode) -> dict[U
     """The names of those of `ids` that are here, that the mode may name and that have one."""
     names: dict[UUID, str] = {}
     fields = name_fields(django_apps.get_model(kind))
+    custom = None if kind == vault.ENTRY_ENTITY or fields else hooks.names_for(kind)
     for chunk in batched(ids, 500, strict=False):
         if kind == vault.ENTRY_ENTITY:
             names |= vault.dedup_primary_names(chunk, mode=mode)
@@ -151,6 +152,8 @@ def names_here(kind: str, ids: Collection[UUID], *, mode: PrivacyMode) -> dict[U
             for pk, *found in known.order_by().values_list("pk", *fields):
                 if any(found):
                     names[pk] = next(str(name) for name in found if name)
+        elif custom is not None:
+            names |= custom(chunk, mode=mode)
     return names
 
 

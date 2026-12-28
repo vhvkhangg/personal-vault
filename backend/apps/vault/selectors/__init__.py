@@ -85,6 +85,7 @@ from apps.vault.selectors.tags import (
     tags_by_entry,
     used_tags_or_groups,
 )
+from apps.vault.selectors.tokens import record_token
 from apps.vault.selectors.visibility import (
     PRIMARY_NAME,
     EntryNotFound,
@@ -183,6 +184,7 @@ __all__ = [
     "other_names_by_entry",
     "picker_entries",
     "record_label",
+    "record_token",
     "records_apart_from_nsfw",
     "run_lines",
     "run_text",

@@ -9,7 +9,7 @@ from django import template
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.finance import budgets, selectors
+from apps.finance import budgets, recurring, selectors
 from apps.vault import services as vault
 from shared.privacy import request_mode
 
@@ -31,14 +31,27 @@ def finance_box(context: template.Context) -> dict[str, object]:
     ):
         return {"lines": ()}
     mode = request_mode(request)
-    month = timezone.localdate(vault.clock.now()).replace(day=1)
+    today = timezone.localdate(vault.clock.now())
+    month = today.replace(day=1)
+    lines: list[FinanceBoxLine] = []
+
     passed = budgets.passed_budgets(mode=mode, month=month)
     text = budgets.passed_budgets_text(passed.names)
-    if text is None:
-        return {"lines": ()}
-    url = reverse("admin:finance_ledger_budgets")
-    if passed.first_currency_id is not None:
-        default_id = selectors.default_currency(mode=mode).pk
-        if passed.first_currency_id != default_id:
-            url = f"{url}?{urlencode({'currency': str(passed.first_currency_id)})}"
-    return {"lines": (FinanceBoxLine(text=text, url=url),)}
+    if text is not None:
+        url = reverse("admin:finance_ledger_budgets")
+        if passed.first_currency_id is not None:
+            default_id = selectors.default_currency(mode=mode).pk
+            if passed.first_currency_id != default_id:
+                url = f"{url}?{urlencode({'currency': str(passed.first_currency_id)})}"
+        lines.append(FinanceBoxLine(text=text, url=url))
+
+    due_count = recurring.count_review_rows(mode=mode, today=today)
+    if due_count > 0:
+        lines.append(
+            FinanceBoxLine(
+                text=f"{due_count} khoản cần xem lại.",
+                url=reverse("admin:finance_ledger_review"),
+            )
+        )
+
+    return {"lines": tuple(lines)}

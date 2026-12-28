@@ -20,7 +20,13 @@ from apps.fiction.api import chapters_router
 from apps.fiction.api import router as fiction_router
 from apps.film.api import episodes_router
 from apps.film.api import router as film_router
-from apps.finance.api import budgets_router, categories_router, ledger_router, wallets_router
+from apps.finance.api import (
+    budgets_router,
+    categories_router,
+    ledger_router,
+    recurring_router,
+    wallets_router,
+)
 from apps.knowledge.api import router as notes_router
 from apps.location.api import provinces_router
 from apps.location.api import router as places_router
@@ -93,6 +99,7 @@ api.add_router("/wallets", wallets_router)
 api.add_router("/categories", categories_router)
 api.add_router("/ledger", ledger_router)
 api.add_router("/budgets", budgets_router)
+api.add_router("/recurring", recurring_router)
 api.add_router("/notes", notes_router)
 api.add_router("/collections", collections_router)
 api.add_router("/collection-items", collection_items_router)

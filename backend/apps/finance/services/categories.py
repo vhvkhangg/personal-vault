@@ -50,6 +50,13 @@ class CategoryHasEntries(vault_reads.VaultError):
     )
 
 
+class CategoryInRepeat(vault_reads.VaultError):
+    public_message = (
+        "Danh mục đang dùng cho một khoản lặp lại: đổi danh mục ở khoản đó trước. "
+        "Không thấy khoản đó thì ví của nó đang trong thùng rác: khôi phục ví trước."
+    )
+
+
 def check_category_parent(
     *, flow: str, parent_id: object, category_id: UUID | None = None
 ) -> Category | None:
@@ -136,7 +143,13 @@ def delete_category(category_id: UUID) -> None:
     category = selectors.get_category(category_id)
     if selectors.category_rows().filter(parent_id=category_id).exists():
         raise CategoryInUse
+    if selectors.categories_with_ledger_entries([category_id]):
+        raise CategoryHasEntries
+    if selectors.categories_with_recurring([category_id]):
+        raise CategoryInRepeat
     try:
         vault.delete_record(category)
     except ProtectedError:
+        if selectors.categories_with_recurring([category_id]):
+            raise CategoryInRepeat from None
         raise CategoryHasEntries from None

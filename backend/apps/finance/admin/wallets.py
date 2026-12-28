@@ -244,4 +244,10 @@ class WalletAdmin(WalletChecksAdminMixin, EntryAdminMixin, WalletAdminBase):
         obj.pk = saved.pk
 
     def format_delete_refusal(self, obj: Wallet, error: vault_reads.VaultError) -> str:
+        if isinstance(error, services.WalletHasRepeats):
+            return format_html(
+                '{} <a href="{}">Khoản lặp lại</a>',
+                error.public_message,
+                reverse("admin:finance_recurring_changelist"),
+            )
         return format_html("{} {}", error.public_message, ledger_link("wallet", obj.pk))

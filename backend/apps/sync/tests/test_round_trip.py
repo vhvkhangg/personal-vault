@@ -32,12 +32,10 @@ from shared.privacy import PrivacyMode
 def _empty_of(items: list[dict[str, Any]]) -> None:
     """This database as the other machine's would be before it receives them: new records
     gone, edited seeded rows back at their base rev."""
-    Entry.objects.filter(pk__in=[i["id"] for i in items if i["entity"] == ENTRY_ENTITY]).delete()
-    left = [i for i in items if i["entity"] != ENTRY_ENTITY]
-    for i in [i for i in left if i["base_rev"] is not None]:
+    for i in [i for i in items if i["base_rev"] is not None]:
         model = django_apps.get_model(i["entity"])
         model._base_manager.filter(pk=i["id"]).update(rev=UUID(i["base_rev"]))
-    new = [i for i in left if i["base_rev"] is None]
+    new = [i for i in items if i["base_rev"] is None]
     while new:  # a row others point at goes after them
         kept = []
         for i in new:

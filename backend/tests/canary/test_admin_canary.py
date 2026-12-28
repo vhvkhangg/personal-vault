@@ -366,6 +366,8 @@ CUSTOM_PAGES: dict[str, Callable[[Fixtures], list[Ask]]] = {
     "(?P<url>.*)$": lambda _: [("/admin/nowhere/", None)],
     "finance_ledger_report": lambda f: _ledger_report_asks(f),
     "finance_ledger_budgets": lambda f: _ledger_budgets_asks(f),
+    "finance_ledger_review": lambda f: _ledger_review_asks(f),
+    "finance_recurring_reopen": lambda f: _recurring_reopen_asks(f),
     "finance_ledger_duplicates": lambda f: [
         ("/admin/finance/ledgerentry/duplicates/", None),
         (f"/admin/finance/ledgerentry/duplicates/?entry={f.private_ids[0]}", None),
@@ -1176,6 +1178,127 @@ def test_budgets_page_home_box_and_api_hide_nsfw(fixtures: Fixtures, owner: Clie
     save_html = save_response.content.decode()
     assert "Đã lưu ngân sách tháng " in save_html
     assert _leaks(save_html, ("/admin/finance/ledgerentry/budgets/", post_data), secrets) == []
+
+
+def _ledger_review_asks(fixtures: Fixtures) -> list[Ask]:
+    today = timezone.localdate(SystemClock().now()).isoformat()
+    return [
+        ("/admin/finance/ledgerentry/review/", None),
+        (
+            "/admin/finance/ledgerentry/review/",
+            {
+                "recurring_id": str(fixtures.private_ids[0]),
+                "due_on": today,
+                "pv_state": "wrong",
+                "action": "skip",
+            },
+        ),
+        ("/admin/finance/ledgerentry/review/", None),
+        (
+            "/admin/finance/ledgerentry/review/",
+            {
+                "recurring_id": str(fixtures.missing_id),
+                "due_on": today,
+                "pv_state": "wrong",
+                "action": "skip",
+            },
+        ),
+        ("/admin/finance/ledgerentry/review/", None),
+        (
+            f"/admin/finance/ledgerentry/add/?repeat={fixtures.private_ids[0]}&due={today}&state=x",
+            None,
+        ),
+        ("/admin/finance/ledgerentry/review/", None),
+        (
+            f"/admin/finance/ledgerentry/add/?repeat={fixtures.missing_id}&due={today}&state=x",
+            None,
+        ),
+        ("/admin/finance/ledgerentry/review/", None),
+    ]
+
+
+def _recurring_reopen_asks(fixtures: Fixtures) -> list[Ask]:
+    today = timezone.localdate(SystemClock().now()).isoformat()
+    return [
+        (
+            f"/admin/finance/recurring/{fixtures.private_ids[0]}/reopen/",
+            {"due_on": today, "pv_state": "wrong"},
+        ),
+        (
+            f"/admin/finance/recurring/{fixtures.missing_id}/reopen/",
+            {"due_on": today, "pv_state": "wrong"},
+        ),
+        (
+            f"/admin/finance/recurring/{fixtures.public_recurring}/reopen/",
+            {"due_on": today, "pv_state": "wrong"},
+        ),
+    ]
+
+
+@pytest.mark.django_db
+def test_repeats_page_home_box_add_form_and_api_hide_nsfw(
+    fixtures: Fixtures, owner: Client
+) -> None:
+    today = timezone.localdate(SystemClock().now()).isoformat()
+    asks: list[Ask] = [
+        ("/admin/", None),
+        ("/admin/finance/ledgerentry/", None),
+        ("/admin/finance/recurring/", None),
+        (f"/admin/finance/recurring/{fixtures.public_recurring}/change/", None),
+        *_ledger_review_asks(fixtures),
+        *_recurring_reopen_asks(fixtures),
+    ]
+    secrets = _secrets(fixtures)
+    answers = [_send(owner, ask) for ask in asks]
+    assert [
+        leak
+        for ask, (_, text) in zip(asks, answers, strict=True)
+        for leak in _leaks(text, ask, secrets)
+    ] == []
+
+    # Positive controls: home box, ledger button, recurring pages, and review look-alike.
+    assert "1 khoản cần xem lại." in answers[0][1]
+    assert "Cần xem lại (1)" in answers[1][1]
+    assert "Synthetic repeat" in answers[2][1]
+    assert "Bỏ qua" in answers[3][1]
+    assert "Synthetic repeat" in answers[4][1]
+    assert "Đã có giao dịch giống vậy:" in answers[4][1]
+
+    # Differential check on add form with a hidden vs missing repeat id (same redirect & page).
+    hidden_add = owner.get(
+        f"/admin/finance/ledgerentry/add/?repeat={fixtures.private_ids[0]}&due={today}&state=x",
+        follow=True,
+    )
+    missing_add = owner.get(
+        f"/admin/finance/ledgerentry/add/?repeat={fixtures.missing_id}&due={today}&state=x",
+        follow=True,
+    )
+    assert hidden_add.redirect_chain == missing_add.redirect_chain
+    assert hidden_add.status_code == missing_add.status_code == 200
+
+    _check_same_without_hidden(owner, asks[:5], answers[:5], fixtures)
+
+    # Real POST on the review page reading hidden fields from the rendered page.
+    review_html = owner.get("/admin/finance/ledgerentry/review/").content.decode()
+    form_match = re.search(
+        r'<form[^>]+method="post"[^>]+action="/admin/finance/ledgerentry/review/"[^>]*>(.*?)</form>',
+        review_html,
+        re.DOTALL | re.IGNORECASE,
+    )
+    assert form_match is not None
+    form_html = form_match.group(1)
+    post_data: dict[str, str] = {"action": "skip"}
+    for field in ("recurring_id", "due_on", "pv_state"):
+        found = re.search(
+            rf'<input[^>]+type="hidden"[^>]+name="{field}"[^>]+value="([^"]*)"', form_html
+        )
+        assert found is not None
+        post_data[field] = found.group(1)
+    skip_response = owner.post("/admin/finance/ledgerentry/review/", post_data, follow=True)
+    assert skip_response.status_code == 200
+    skip_html = skip_response.content.decode()
+    assert "Đã bỏ qua lần này." in skip_html
+    assert _leaks(skip_html, ("/admin/finance/ledgerentry/review/", post_data), secrets) == []
 
 
 @pytest.mark.django_db

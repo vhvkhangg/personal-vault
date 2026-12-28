@@ -35,6 +35,7 @@ RECORD_LABELS = {
     "people.credit": "Người tham gia", "finance.category": "Danh mục",
     "finance.ledgerentry": "Giao dịch", "finance.walletcheck": "Lần đối chiếu",
     "finance.budget": "Ngân sách",
+    "finance.recurring": "Khoản lặp lại", "finance.recurringturn": "Lần đến hạn",
     "collection.collectionitem": "Mục trong bộ sưu tập",
     "media.media": "Ảnh",
 }  # fmt: skip

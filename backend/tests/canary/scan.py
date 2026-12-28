@@ -63,8 +63,12 @@ from tests.canary.probes import (
     PUBLIC_COLLECTION,
     PUBLIC_ENTRY,
     PUBLIC_PERSON,
+    PUBLIC_RECURRING,
+    PUBLIC_REOPEN_STATE,
+    PUBLIC_REVIEW_STATE,
     PUBLIC_WALLET,
     PUBLIC_WORK,
+    SEVEN_DAYS_AGO,
     THIS_MONTH,
     THIS_YEAR,
     TODAY,
@@ -223,6 +227,9 @@ def requests(
     public_person: UUID | None,
     public_work: UUID | None = None,
     public_wallet: UUID | None = None,
+    public_recurring: UUID | None = None,
+    public_review_state: str = "",
+    public_reopen_state: str = "",
     public_collection: UUID | None = None,
     private_collection: UUID | None = None,
 ) -> list[Request]:
@@ -234,13 +241,21 @@ def requests(
     prev_month = today.replace(day=1) - timedelta(days=1)
     for token, value in (
         (TODAY, today.isoformat()),
+        (SEVEN_DAYS_AGO, (today - timedelta(days=7)).isoformat()),
         (THIS_MONTH, f"{today:%Y-%m}"),
         (LAST_MONTH, f"{prev_month:%Y-%m}"),
         (THIS_YEAR, f"{today:%Y}"),
+        (PUBLIC_REVIEW_STATE, public_review_state),
+        (PUBLIC_REOPEN_STATE, public_reopen_state),
     ):
         if token in f"{probe.path} {probe.body}":
             body = probe.body.replace(token, value) if probe.body else None
             probe = replace(probe, path=probe.path.replace(token, value), body=body)
+    if PUBLIC_RECURRING in f"{probe.path} {probe.body}":
+        assert public_recurring is not None
+        rec = str(public_recurring)
+        body = probe.body.replace(PUBLIC_RECURRING, rec) if probe.body else None
+        probe = replace(probe, path=probe.path.replace(PUBLIC_RECURRING, rec), body=body)
     if probe.body is not None and PUBLIC_ENTRY in probe.body:
         probe = replace(probe, body=probe.body.replace(PUBLIC_ENTRY, str(public_entry)))
     if PUBLIC_PERSON in f"{probe.path} {probe.body}":
@@ -328,6 +343,9 @@ def all_requests(probe: Probe, fixtures: Fixtures) -> list[Request]:
         public_person=fixtures.public_person,
         public_work=fixtures.public_work,
         public_wallet=fixtures.public_wallet,
+        public_recurring=fixtures.public_recurring,
+        public_review_state=fixtures.public_review_state,
+        public_reopen_state=fixtures.public_reopen_state,
         public_collection=fixtures.public_collection,
         private_collection=fixtures.private_collection,
     )
@@ -342,6 +360,9 @@ def sampled_requests(probe: Probe, fixtures: Fixtures) -> list[Request]:
         public_person=fixtures.public_person,
         public_work=fixtures.public_work,
         public_wallet=fixtures.public_wallet,
+        public_recurring=fixtures.public_recurring,
+        public_review_state=fixtures.public_review_state,
+        public_reopen_state=fixtures.public_reopen_state,
         public_collection=fixtures.public_collection,
         private_collection=fixtures.private_collection,
     )

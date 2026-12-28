@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import date
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import UUID
@@ -11,18 +12,31 @@ from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.options import IS_POPUP_VAR
 from django.contrib.admin.utils import flatten_fieldsets
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.db.models import Q, QuerySet
-from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
+from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, QueryDict
 from django.urls import reverse
+from django.utils import timezone
 
-from apps.finance import budgets, checks, displays, periods, selectors, services
+from apps.finance import checks, displays, periods, recurring, selectors, services
 from apps.finance.admin.budgets import LedgerBudgetsAdminMixin
 from apps.finance.admin.categories import CategoryChoiceField
 from apps.finance.admin.duplicates import LedgerDuplicatesAdminMixin, parse_query_uuid
+from apps.finance.admin.helpers import notify_entry_budgets, single_value
 from apps.finance.admin.report import LedgerReportAdminMixin
+from apps.finance.admin.review import LedgerReviewAdminMixin
 from apps.finance.admin.wallets import currency_label
 from apps.finance.displays import category_path, ledger_rate
-from apps.finance.models import Category, LedgerEntry, LedgerFlow, Wallet, WalletCheck
+from apps.finance.models import (
+    Category,
+    LedgerEntry,
+    LedgerFlow,
+    LedgerSource,
+    Recurring,
+    Wallet,
+    WalletCheck,
+)
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.admin_kit import StaleDeleteMixin, StaleFormMixin
@@ -30,7 +44,13 @@ from shared.money import format_amount
 from shared.privacy import PrivacyMode, request_mode
 
 CHECK_DIFFERENCE_FIELD = "pv_difference"
+REPEAT_ID_FIELD = "pv_repeat"
+REPEAT_DUE_FIELD = "pv_due"
+REPEAT_STATE_FIELD = "pv_repeat_state"
+_REPEAT_FIELDS = (REPEAT_ID_FIELD, REPEAT_DUE_FIELD, REPEAT_STATE_FIELD)
 _CHECK_DETAIL_CACHE_ATTR = "_pv_ledger_check_detail"
+_REPEAT_ADD_ATTR = "_pv_ledger_repeat_add"
+_REPEAT_RECORDED_ATTR = "_pv_ledger_repeat_recorded"
 CHECK_ALREADY_MATCHED_MESSAGE = (
     "Lần đối chiếu này đã khớp nên chưa ghi gì: có thể khoản này vừa được ghi hoặc đồng bộ về. "
     "Vẫn muốn ghi thì vào Giao dịch → Thêm."
@@ -283,8 +303,41 @@ class LedgerPeriodFilter(admin.SimpleListFilter):
         return selectors.filter_ledger_period(queryset, first, last)
 
 
+class LedgerSourceFilter(admin.SimpleListFilter):
+    title = "nguồn"
+    parameter_name = "source"
+
+    def lookups(
+        self, request: HttpRequest, model_admin: admin.ModelAdmin[Any]
+    ) -> list[tuple[str, str]]:
+        return list(LedgerSource.choices)
+
+    def queryset(
+        self, request: HttpRequest, queryset: QuerySet[LedgerEntry]
+    ) -> QuerySet[LedgerEntry]:
+        selected = self.value()
+        if selected is None:
+            return queryset
+        return selectors.filter_ledger_source(queryset, selected)
+
+
+def _parse_repeat_triple(
+    mapping: QueryDict, *, keys: tuple[str, str, str]
+) -> tuple[UUID, date, str] | None:
+    raw_id = single_value(mapping, keys[0])
+    raw_due = single_value(mapping, keys[1])
+    raw_state = single_value(mapping, keys[2])
+    if not raw_id or not raw_due or not raw_state or len(raw_due) != 10:
+        return None
+    try:
+        return UUID(raw_id), date.fromisoformat(raw_due), raw_state
+    except ValueError:
+        return None
+
+
 @admin.register(LedgerEntry)
 class LedgerEntryAdmin(
+    LedgerReviewAdminMixin,
     LedgerBudgetsAdminMixin,
     LedgerReportAdminMixin,
     LedgerDuplicatesAdminMixin,
@@ -297,6 +350,7 @@ class LedgerEntryAdmin(
     list_display = ["occurred_on", "flow", "wallet_text", "category_text", "amount_text", "note"]
     list_filter = [
         "flow",
+        LedgerSourceFilter,
         LedgerWalletFilter,
         LedgerCurrencyFilter,
         LedgerCategoryFilter,
@@ -374,9 +428,74 @@ class LedgerEntryAdmin(
                 context["preserved_qsl"] = preserved
         return super().render_change_form(request, context, add, change, form_url, obj)
 
+    def _is_repeat_add_request(self, request: HttpRequest) -> bool:
+        if any(key in request.GET for key in ("repeat", "due", "state")):
+            return True
+        return request.method == "POST" and any(key in request.POST for key in _REPEAT_FIELDS)
+
+    def _repeat_add_context(self, request: HttpRequest) -> tuple[Recurring, date, str] | None:
+        return cast(tuple[Recurring, date, str] | None, getattr(request, _REPEAT_ADD_ATTR, None))
+
+    def add_view(
+        self,
+        request: HttpRequest,
+        form_url: str = "",
+        extra_context: dict[str, Any] | None = None,
+    ) -> HttpResponse:
+        if not self._is_repeat_add_request(request):
+            return super().add_view(request, form_url, extra_context)
+        if not self.has_add_permission(request):
+            raise PermissionDenied
+        refused = self.keep_page_mode(request)
+        if refused is not None:
+            return refused
+        mode = request_mode(request)
+        today = timezone.localdate(vault.clock.now())
+        review_url = reverse("admin:finance_ledger_review")
+        with transaction.atomic():
+            parsed = (
+                _parse_repeat_triple(request.POST, keys=_REPEAT_FIELDS)
+                if request.method == "POST"
+                else _parse_repeat_triple(request.GET, keys=("repeat", "due", "state"))
+            )
+            if parsed is None:
+                messages.warning(request, services.TurnChangedMeanwhile.public_message)
+                return HttpResponseRedirect(review_url)
+            repeat_id, due_on, token = parsed
+            row = recurring.review_row_for(repeat_id, due_on, mode=mode, today=today)
+            if row is None or row.state != token:
+                messages.warning(request, services.TurnChangedMeanwhile.public_message)
+                return HttpResponseRedirect(review_url)
+            setattr(request, _REPEAT_ADD_ATTR, (row.recurring, due_on, token))
+            try:
+                return super().add_view(request, form_url, extra_context)
+            except services.TurnChangedMeanwhile as error:
+                messages.warning(request, error.public_message)
+                return HttpResponseRedirect(review_url)
+
     def get_changeform_initial_data(self, request: HttpRequest) -> dict[str, str | list[str]]:
         initial = super().get_changeform_initial_data(request)
-        initial.pop("check", None)
+        for key in ("check", "repeat", "due", "state"):
+            initial.pop(key, None)
+        repeat_ctx = self._repeat_add_context(request)
+        if repeat_ctx is not None:
+            repeat, due_on, _ = repeat_ctx
+            initial["flow"] = repeat.flow
+            if repeat.wallet.closed:
+                initial["wallet"] = ""
+            else:
+                initial["wallet"] = str(repeat.wallet_id)
+                if repeat.amount is not None:
+                    initial["amount"] = format_amount(
+                        repeat.amount, minor_units=repeat.wallet.currency.minor_units
+                    )
+            if repeat.to_wallet is not None:
+                initial["to_wallet"] = "" if repeat.to_wallet.closed else str(repeat.to_wallet_id)
+            if repeat.category_id is not None:
+                initial["category"] = str(repeat.category_id)
+            initial["occurred_on"] = due_on.isoformat()
+            initial["note"] = repeat.name
+            return initial
         detail = self._check_detail(request)
         if detail is None or detail.result.state is not checks.CheckState.OFF:
             return initial
@@ -396,6 +515,8 @@ class LedgerEntryAdmin(
         return initial
 
     def _uses_difference_field(self, request: HttpRequest) -> bool:
+        if self._repeat_add_context(request) is not None:
+            return False
         detail = self._check_detail(request)
         return (detail is not None and detail.result.state is checks.CheckState.OFF) or (
             request.method == "POST" and CHECK_DIFFERENCE_FIELD in request.POST
@@ -403,6 +524,13 @@ class LedgerEntryAdmin(
 
     def get_fieldsets(self, request: HttpRequest, obj: Any = None) -> Any:
         fieldsets = list(super().get_fieldsets(request, obj))
+        if obj is None and self._repeat_add_context(request) is not None:
+            name, options = fieldsets[-1]
+            fieldsets[-1] = (
+                name,
+                {**options, "fields": (*options["fields"], *_REPEAT_FIELDS)},
+            )
+            return fieldsets
         if obj is None and self._uses_difference_field(request):
             name, options = fieldsets[-1]
             fieldsets[-1] = (
@@ -423,12 +551,16 @@ class LedgerEntryAdmin(
             if "fields" in kwargs
             else flatten_fieldsets(self.get_fieldsets(request, obj))
         )
-        if fields is not None and CHECK_DIFFERENCE_FIELD in fields:
-            kwargs["fields"] = [name for name in fields if name != CHECK_DIFFERENCE_FIELD]
+        excluded = {CHECK_DIFFERENCE_FIELD, *_REPEAT_FIELDS}
+        if fields is not None and excluded & set(fields):
+            kwargs["fields"] = [name for name in fields if name not in excluded]
         form_class = cast(type[LedgerForm], super().get_form(request, obj, change, **kwargs))
         mode = request_mode(request)
-        detail = None if change else self._check_detail(request)
-        has_difference_field = False if change else self._uses_difference_field(request)
+        repeat_ctx = None if change else self._repeat_add_context(request)
+        detail = None if (change or repeat_ctx is not None) else self._check_detail(request)
+        has_difference_field = (
+            False if (change or repeat_ctx is not None) else self._uses_difference_field(request)
+        )
         expected_difference = (
             str(detail.result.difference)
             if detail is not None
@@ -440,6 +572,17 @@ class LedgerEntryAdmin(
         class RequestLedgerForm(form_class):  # type: ignore[valid-type, misc]
             def __init__(self, *args: Any, **kwargs: Any) -> None:
                 super().__init__(*args, mode=mode, **kwargs)
+                if repeat_ctx is not None:
+                    repeat, due_on, token = repeat_ctx
+                    self.fields[REPEAT_ID_FIELD] = forms.CharField(
+                        required=False, widget=forms.HiddenInput, initial=str(repeat.pk)
+                    )
+                    self.fields[REPEAT_DUE_FIELD] = forms.CharField(
+                        required=False, widget=forms.HiddenInput, initial=due_on.isoformat()
+                    )
+                    self.fields[REPEAT_STATE_FIELD] = forms.CharField(
+                        required=False, widget=forms.HiddenInput, initial=token
+                    )
                 if has_difference_field:
                     self.fields[CHECK_DIFFERENCE_FIELD] = forms.CharField(
                         required=False, widget=forms.HiddenInput, initial=expected_difference or ""
@@ -483,6 +626,21 @@ class LedgerEntryAdmin(
         self, request: HttpRequest, obj: LedgerEntry, form: LedgerForm, change: bool
     ) -> None:
         mode, values = request_mode(request), form.values()
+        repeat_ctx = None if change else self._repeat_add_context(request)
+        if repeat_ctx is not None:
+            repeat, due_on, token = repeat_ctx
+            turn = services.record_turn(
+                repeat.pk,
+                due_on,
+                mode=mode,
+                now=form.now,
+                values=values,
+                expected_state=token,
+            )
+            if turn.entry is not None:
+                obj.pk = turn.entry.pk
+            setattr(request, _REPEAT_RECORDED_ATTR, (repeat.name, due_on))
+            return
         if change:
             saved = services.update_ledger_entry(obj.pk, mode=mode, now=form.now, changes=values)
         else:
@@ -542,15 +700,17 @@ class LedgerEntryAdmin(
     def _notify_budgets(self, request: HttpRequest, obj: LedgerEntry) -> None:
         if IS_POPUP_VAR in request.POST:
             return
-        for notice in budgets.entry_budget_notices(obj.pk, mode=request_mode(request)):
-            if notice.is_over:
-                messages.warning(request, notice.text)
-            else:
-                messages.info(request, notice.text)
+        notify_entry_budgets(request, obj.pk)
 
     def response_add(
         self, request: HttpRequest, obj: LedgerEntry, post_url_continue: str | None = None
     ) -> HttpResponse:
+        recorded = cast(tuple[str, date] | None, getattr(request, _REPEAT_RECORDED_ATTR, None))
+        if recorded is not None and IS_POPUP_VAR not in request.POST:
+            repeat_name, due_on = recorded
+            messages.success(request, f"Đã ghi “{repeat_name}” ngày {due_on:%d/%m/%Y}.")
+            self._notify_budgets(request, obj)
+            return HttpResponseRedirect(reverse("admin:finance_ledger_review"))
         response = self._clean_addanother_redirect(
             request, super().response_add(request, obj, post_url_continue)
         )

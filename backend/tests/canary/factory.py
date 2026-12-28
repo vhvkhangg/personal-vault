@@ -29,6 +29,7 @@ from apps.fiction.models import Chapter, FictionFormat
 from apps.fiction.services import add_chapter, create_fiction
 from apps.film.models import Episode, FilmFormat, FilmStyle
 from apps.film.services import add_episodes, create_film, update_episode, update_film
+from apps.finance import recurring as finance_recurring
 from apps.finance import services as finance
 from apps.finance.models import (
     Budget,
@@ -36,6 +37,8 @@ from apps.finance.models import (
     CategoryFlow,
     LedgerEntry,
     LedgerFlow,
+    Recurring,
+    RepeatUnit,
     Wallet,
     WalletCheck,
     WalletType,
@@ -117,6 +120,9 @@ class Fixtures:
     public_collection: UUID | None = None  # one fixed PUBLIC parent for item writes
     private_collection: UUID | None = None  # the live NSFW one
     public_wallet: UUID | None = None  # source for ledger writes with a second id
+    public_recurring: UUID | None = None  # one waiting repeat with a look-alike and a past turn
+    public_review_state: str = ""  # row token for public_recurring on today
+    public_reopen_state: str = ""  # turn token for public_recurring 7 days ago
     feed_fetcher: FakeFetcher = field(default_factory=FakeFetcher)
     # Probe ids by target, worked out once while every fixture exists (the differential
     # check deletes the PRIVATE ones and must send the same requests again).
@@ -880,8 +886,33 @@ def _ledger(fixtures: Fixtures) -> None:
         only_this_month=False,
     )
     budget = Budget.objects.get(category=expense, currency=vnd, month=this_month)
+    today = timezone.localdate(now)
+    week_ago = today - timedelta(days=7)
+    repeat = finance.create_recurring(
+        mode=mode,
+        now=now - timedelta(days=7),
+        name="Synthetic repeat",
+        flow=LedgerFlow.EXPENSE,
+        wallet_id=cash.pk,
+        category_id=expense.pk,
+        amount="45000",
+        unit=RepeatUnit.WEEK,
+        every=1,
+        first_on=week_ago,
+    )
+    past_turn = finance.skip_turn(repeat.pk, week_ago, mode=mode, now=now)
+    review_state = finance_recurring.waiting_row_state(
+        repeat.pk, today, mode=PrivacyMode.PUBLIC, today=today
+    )
+    assert review_state is not None
+    reopen_state = finance_recurring.row_state(repeat, week_ago, turn=past_turn, look_alike=None)
     fixtures.public_wallet = cash.pk
-    fixtures.public_ids.extend([*(entry.pk for entry in rows), check.pk, budget.pk])
+    fixtures.public_recurring = repeat.pk
+    fixtures.public_review_state = review_state
+    fixtures.public_reopen_state = reopen_state
+    fixtures.public_ids.extend(
+        [*(entry.pk for entry in rows), check.pk, budget.pk, repeat.pk, past_turn.pk]
+    )
     finance.update_wallet(bank.pk, mode=mode, now=now, changes={"closed": True})
 
 
@@ -911,7 +942,18 @@ def _received_trashed_wallet_ledger(fixtures: Fixtures) -> None:
         ),
     ]
     trashed_check = WalletCheck.objects.create(wallet=trash, checked_on=today, balance=0)
-    fixtures.public_ids.extend([*(entry.pk for entry in rows), trashed_check.pk])
+    trashed_repeat = Recurring.objects.create(
+        name="Synthetic trashed repeat",
+        flow=LedgerFlow.EXPENSE,
+        wallet=trash,
+        category=expense,
+        amount=45000,
+        unit=RepeatUnit.MONTH,
+        every=1,
+        first_on=today,
+        remind_from=today,
+    )
+    fixtures.public_ids.extend([*(entry.pk for entry in rows), trashed_check.pk, trashed_repeat.pk])
 
 
 def delete_private(fixtures: Fixtures) -> None:

@@ -64,6 +64,13 @@ class WalletHasEntries(vault_reads.VaultError):
     )
 
 
+class WalletHasRepeats(vault_reads.VaultError):
+    public_message = (
+        "Ví đang dùng cho khoản lặp lại nên không xóa được. "
+        "Sửa khoản đó để chọn ví khác, hoặc xóa khoản đó trước."
+    )
+
+
 class WalletStartAfterEntries(vault_reads.VaultError):
     public_message = (
         "Ví có giao dịch trước ngày này: chọn ngày bắt đầu không sau giao dịch đầu tiên của ví."
@@ -139,6 +146,8 @@ def create_wallet(
 def check_wallet_delete(wallet_id: UUID) -> None:
     if selectors.wallet_has_entries(wallet_id):
         raise WalletHasEntries
+    if selectors.wallet_has_repeats(wallet_id):
+        raise WalletHasRepeats
 
 
 def check_wallet_entry_guards(wallet: Wallet, *, currency_id: UUID, opened_on: date) -> None:

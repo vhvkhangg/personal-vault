@@ -139,8 +139,10 @@ def insert_record(row: SyncedRow, *, rev: UUID | None = None) -> None:
     """Insert a new synced row (not an entry) with a fresh rev, and record it.
 
     `rev` is only for a deterministic rev from `shared.ids.next_rev`; it is used only when
-    this machine never wrote and never received a change of that id, so a record made again
-    after a delete never carries a version the other machine already knows.
+    this machine never wrote and never received a change of that id and was never restored
+    from a backup (a restored machine has forgotten earlier writes and received changes),
+    so a record made again after a delete never carries a version the other machine has
+    already passed.
     """
     entity = entity_of(row)
     if (

@@ -96,7 +96,7 @@ ALLOWED_NAMES = {
     "apps.vault.search_sources": {"register"},  # a module adds its text to search
     # A module acts around backup and sync, adds page lines, and says which fields hold money and
     # which say something only together.
-    "apps.sync.hooks": {"register", "register_amounts", "register_together"},
+    "apps.sync.hooks": {"register", "register_amounts", "register_names", "register_together"},
     "apps.reader.scan_hooks": {"ScannedText", "register"},  # assistant receives each scan
     "apps.reader.schemas": {"ErrorOut"},  # Reader and assistant return the same 404
     "apps.reader.sources": {"IDEAVERSE_KEY", "label_of", "location_of"},
@@ -189,7 +189,18 @@ ALLOWED_NAMES = {
 }
 
 
-def foreign_import_violations(source: str, *, own_app: str) -> list[str]:
+ADMIN_ONLY_MODULES = {"apps.vault.admin_kit"}
+
+
+def _is_admin_or_form_path(path: Path) -> bool:
+    return (
+        any(part in ("admin", "templatetags") for part in path.parts)
+        or path.stem == "forms"
+        or path.stem.startswith("admin")
+    )
+
+
+def foreign_import_violations(source: str, *, own_app: str, path: Path | None = None) -> list[str]:
     """Return `apps.<other>...` imports that reach past services/selectors."""
     violations: list[str] = []
     for node in ast.walk(ast.parse(source)):
@@ -201,7 +212,16 @@ def foreign_import_violations(source: str, *, own_app: str) -> list[str]:
             continue
         elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
             allowed = ALLOWED_NAMES.get(node.module)
-            if allowed is not None and {alias.name for alias in node.names} <= allowed:
+            admin_only_blocked = (
+                node.module in ADMIN_ONLY_MODULES
+                and path is not None
+                and not _is_admin_or_form_path(path)
+            )
+            if (
+                not admin_only_blocked
+                and allowed is not None
+                and {alias.name for alias in node.names} <= allowed
+            ):
                 continue
             names = [node.module]
             # A package's `_` names and its submodules are its own, even when the module
@@ -380,13 +400,39 @@ def test_checker_flags_reaching_into_a_package() -> None:
     ]
 
 
+def test_admin_kit_is_only_allowed_in_admin_forms_and_templatetags() -> None:
+    source = "from apps.vault.admin_kit import record_token\n"
+    assert foreign_import_violations(
+        source, own_app="finance", path=Path("finance/recurring.py")
+    ) == ["apps.vault.admin_kit"]
+    assert (
+        foreign_import_violations(source, own_app="finance", path=Path("finance/admin/review.py"))
+        == []
+    )
+    assert foreign_import_violations(source, own_app="feed", path=Path("feed/forms.py")) == []
+    assert (
+        foreign_import_violations(
+            source, own_app="portability", path=Path("portability/templatetags/portability.py")
+        )
+        == []
+    )
+    assert (
+        foreign_import_violations(
+            source, own_app="portability", path=Path("portability/summaries/admin_views.py")
+        )
+        == []
+    )
+
+
 def test_apps_import_other_apps_only_through_services_and_selectors() -> None:
     problems: list[str] = []
     for path in APPS_DIR.glob("*/**/*.py"):
         rel = path.relative_to(APPS_DIR)
         if "migrations" in rel.parts or "tests" in rel.parts:
             continue  # tests set up and inspect any app's rows; the rule guards app code
-        found = foreign_import_violations(path.read_text(encoding="utf-8"), own_app=rel.parts[0])
+        found = foreign_import_violations(
+            path.read_text(encoding="utf-8"), own_app=rel.parts[0], path=rel
+        )
         problems += [f"{rel.as_posix()}: {name}" for name in found]
     assert problems == []
 
@@ -428,6 +474,7 @@ PURE_SELECTOR_HELPERS = {
     ("vault/selectors/arcs.py", "work_sections"),
     ("vault/selectors/entries.py", "kind_label"),
     ("vault/selectors/outbox.py", "record_label"),
+    ("vault/selectors/tokens.py", "record_token"),
     ("vault/selectors/works.py", "in_run_order"),
     ("vault/selectors/works.py", "run_lines"),
     ("vault/selectors/works.py", "run_text"),
@@ -447,9 +494,14 @@ FINANCE_SELECTORS_OF_BOTH_MODES = {
     ("finance/selectors.py", name)
     for name in (
         "category_rows", "list_categories", "ordered_category_rows", "get_category",
-        "stored_wallet", "wallet_has_entries", "wallet_entry_dates",
-        "categories_with_ledger_entries", "filter_ledger_wallet", "filter_ledger_currency",
-        "filter_ledger_category", "filter_ledger_period", "ledger_sum",
+        "stored_wallet", "wallet_has_entries", "wallet_has_repeats", "wallet_entry_dates",
+        "categories_with_ledger_entries", "categories_with_recurring",
+        # Returns transaction ids only across every recorded turn (including repeats whose wallet
+        # is in the trash) so nothing about such a repeat shows and restoring never clashes.
+        "taken_entry_ids",
+        "filter_ledger_wallet", "filter_ledger_currency",
+        "filter_ledger_category", "filter_ledger_period", "filter_ledger_source",
+        "ledger_sum",
         "ledger_category_options",
     )
 }  # fmt: skip
@@ -567,11 +619,24 @@ def test_finance_report_uses_mode_aware_selectors() -> None:
                 "passed_budgets_text",
             },
         ),
+        (
+            "recurring.py",
+            {
+                "turn_id",
+                "turn_rev",
+                "row_state",
+                "split_row_state",
+                "displaced_turn_ids",
+                "is_turn_settled",
+                "matches_look_alike",
+            },
+        ),
     ):
         source = (APPS_DIR / "finance" / name).read_text(encoding="utf-8")
         assert orm_bypasses(source) == []
         assert set(selector_functions_missing_mode(source)) <= allowed
     assert orm_bypasses((APPS_DIR / "finance" / "periods.py").read_text(encoding="utf-8")) == []
+    assert orm_bypasses((APPS_DIR / "finance" / "schedule.py").read_text(encoding="utf-8")) == []
 
 
 @pytest.mark.django_db
@@ -1148,6 +1213,10 @@ NO_EDIT_CHECK = {
         "every pair of amounts is valid, and taking an old month back out of a backup is the "
         "owner's own choice"
     ),
+    "finance.recurringturn": (
+        "its state and entry are one choice, and the database checks that an entry belongs "
+        "only to a recorded turn"
+    ),
     "finance.walletcheck": "never edited; any version is one somebody typed",
     "knowledge.note": "no rule over two fields",
     "location.place": "its address is one choice, and so are its coordinates",
@@ -1175,7 +1244,7 @@ def test_every_synced_record_has_an_edit_check_or_a_reason() -> None:
     checked = {model._meta.label_lower for model in record_checks._edit_checks}
     assert checked == {
         "vault.entry", "vault.taggroup", "finance.wallet", "finance.ledgerentry",
-        "finance.category", "feed.source", "people.person",
+        "finance.category", "finance.recurring", "feed.source", "people.person",
     }  # fmt: skip
     assert not checked & set(NO_EDIT_CHECK)
     assert checked | set(NO_EDIT_CHECK) == kinds

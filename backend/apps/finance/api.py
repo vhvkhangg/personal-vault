@@ -1,5 +1,6 @@
 """Wallet, category and ledger HTTP routes (docs/modules/finance.md → API)."""
 
+from datetime import date
 from uuid import UUID
 
 from django.db.models import QuerySet
@@ -8,8 +9,17 @@ from django.utils import timezone
 from ninja import Query, Router, Status
 from ninja.pagination import LimitOffsetPagination, paginate
 
-from apps.finance import budgets, checks, duplicates, periods, reports, selectors, services
-from apps.finance.models import Category, CategoryFlow, LedgerEntry, Wallet, WalletType
+from apps.finance import (
+    budgets,
+    checks,
+    duplicates,
+    periods,
+    recurring,
+    reports,
+    selectors,
+    services,
+)
+from apps.finance.models import Category, CategoryFlow, LedgerEntry, TurnState, Wallet, WalletType
 from apps.finance.schemas import (
     BudgetFilters,
     BudgetPageOut,
@@ -17,14 +27,23 @@ from apps.finance.schemas import (
     CategoryIn,
     CategoryOut,
     CategoryPatch,
+    ComingRepeatOut,
     DuplicateGroupOut,
     LedgerFilters,
     LedgerIn,
     LedgerOut,
     LedgerPatch,
     NotDuplicatesIn,
+    RecurringDetailOut,
+    RecurringIn,
+    RecurringOut,
+    RecurringPatch,
     ReportFilters,
     ReportOut,
+    ReviewOut,
+    TurnAction,
+    TurnActionIn,
+    TurnActionOut,
     WalletCheckDetailOut,
     WalletCheckIn,
     WalletCheckOut,
@@ -33,6 +52,7 @@ from apps.finance.schemas import (
     WalletOut,
     WalletPatch,
     check_detail_payload,
+    review_row_payload,
 )
 from apps.vault import services as vault
 from apps.vault.schemas import MAX_TAG_FILTER, ErrorOut
@@ -42,6 +62,7 @@ wallets_router = Router(tags=["finance"])
 categories_router = Router(tags=["finance"])
 ledger_router = Router(tags=["finance"])
 budgets_router = Router(tags=["finance"])
+recurring_router = Router(tags=["finance"])
 
 
 @wallets_router.get("", response=list[WalletOut], summary="Wallets visible in this mode")
@@ -229,6 +250,19 @@ def mark_not_duplicates(request: HttpRequest, payload: NotDuplicatesIn) -> Statu
     return Status(204, None)
 
 
+@ledger_router.get("/review", response=ReviewOut, summary="Due and coming repeats to review")
+def get_ledger_review(request: HttpRequest) -> dict[str, object]:
+    mode = request_mode(request)
+    today = timezone.localdate(vault.clock.now())
+    found = recurring.review_rows(mode=mode, today=today)
+    coming = recurring.coming_rows(mode=mode, today=today)
+    return {
+        "repeats": [review_row_payload(row) for row in found.rows],
+        "total": found.total,
+        "coming": [ComingRepeatOut.from_row(row) for row in coming],
+    }
+
+
 @ledger_router.get(
     "/{entry_id}", response={200: LedgerOut, 404: ErrorOut}, summary="One ledger entry"
 )
@@ -293,3 +327,147 @@ def put_budgets(request: HttpRequest, payload: BudgetsPutIn) -> BudgetPageOut:
     return BudgetPageOut.from_page(
         page, editable=budgets.is_editable_month(payload.month, today=today)
     )
+
+
+@recurring_router.get("", response=list[RecurringOut], summary="Repeats visible in this mode")
+def list_recurring(request: HttpRequest) -> list[RecurringOut]:
+    mode = request_mode(request)
+    today = timezone.localdate(vault.clock.now())
+    rows = recurring.list_recurring(mode=mode)
+    next_due = recurring.next_due_for_list(rows, mode=mode, today=today)
+    return [RecurringOut.from_repeat(row, next_due=next_due.get(row.pk)) for row in rows]
+
+
+@recurring_router.post(
+    "", response={201: RecurringDetailOut, 400: ErrorOut, 404: ErrorOut}, summary="Add repeat"
+)
+def create_recurring(request: HttpRequest, payload: RecurringIn) -> Status[RecurringDetailOut]:
+    mode = request_mode(request)
+    now = vault.clock.now()
+    today = timezone.localdate(now)
+    created = services.create_recurring(
+        mode=mode,
+        now=now,
+        name=payload.name,
+        flow=payload.flow,
+        wallet_id=payload.wallet,
+        amount=payload.amount,
+        category_id=payload.category,
+        to_wallet_id=payload.to_wallet,
+        unit=payload.unit,
+        every=payload.every,
+        first_on=payload.first_on,
+        last_on=payload.last_on,
+    )
+    repeat = recurring.get_recurring(created.pk, mode=mode)
+    next_due = recurring.next_due_for_list((repeat,), mode=mode, today=today).get(repeat.pk)
+    history = recurring.recurring_turns(repeat, mode=mode, today=today, limit=None)
+    return Status(
+        201,
+        RecurringDetailOut.from_detail(repeat, next_due=next_due, turns=list(history.rows)),
+    )
+
+
+@recurring_router.get(
+    "/{recurring_id}",
+    response={200: RecurringDetailOut, 404: ErrorOut},
+    summary="One repeat with its turns",
+)
+def get_recurring(request: HttpRequest, recurring_id: UUID) -> RecurringDetailOut:
+    mode = request_mode(request)
+    today = timezone.localdate(vault.clock.now())
+    repeat = recurring.get_recurring(recurring_id, mode=mode)
+    next_due = recurring.next_due_for_list((repeat,), mode=mode, today=today).get(repeat.pk)
+    history = recurring.recurring_turns(repeat, mode=mode, today=today, limit=None)
+    return RecurringDetailOut.from_detail(repeat, next_due=next_due, turns=list(history.rows))
+
+
+@recurring_router.patch(
+    "/{recurring_id}",
+    response={200: RecurringDetailOut, 400: ErrorOut, 404: ErrorOut},
+    summary="Change repeat",
+)
+def update_recurring(
+    request: HttpRequest, recurring_id: UUID, payload: RecurringPatch
+) -> RecurringDetailOut:
+    mode = request_mode(request)
+    now = vault.clock.now()
+    today = timezone.localdate(now)
+    services.update_recurring(
+        recurring_id,
+        mode=mode,
+        now=now,
+        changes=payload.model_dump(exclude_unset=True),
+    )
+    repeat = recurring.get_recurring(recurring_id, mode=mode)
+    next_due = recurring.next_due_for_list((repeat,), mode=mode, today=today).get(repeat.pk)
+    history = recurring.recurring_turns(repeat, mode=mode, today=today, limit=None)
+    return RecurringDetailOut.from_detail(repeat, next_due=next_due, turns=list(history.rows))
+
+
+@recurring_router.delete(
+    "/{recurring_id}", response={204: None, 404: ErrorOut}, summary="Delete repeat"
+)
+def delete_recurring(request: HttpRequest, recurring_id: UUID) -> Status[None]:
+    services.delete_recurring(recurring_id, mode=request_mode(request))
+    return Status(204, None)
+
+
+@recurring_router.post(
+    "/{recurring_id}/turns/{due_on}",
+    response={200: TurnActionOut, 400: ErrorOut, 404: ErrorOut},
+    summary="Record, skip, attach or reopen a repeat turn",
+)
+def act_on_recurring_turn(
+    request: HttpRequest, recurring_id: UUID, due_on: date, payload: TurnActionIn
+) -> dict[str, object]:
+    mode = request_mode(request)
+    now = vault.clock.now()
+    today = timezone.localdate(now)
+    match payload.action:
+        case TurnAction.RECORD:
+            values = {"amount": payload.amount} if payload.amount is not None else None
+            turn = services.record_turn(
+                recurring_id,
+                due_on,
+                mode=mode,
+                now=now,
+                values=values,
+                expected_state=payload.state,
+            )
+        case TurnAction.SKIP:
+            turn = services.skip_turn(
+                recurring_id, due_on, mode=mode, now=now, expected_state=payload.state
+            )
+        case TurnAction.TAKE:
+            if payload.entry is None:
+                raise services.SuggestedEntryChanged
+            turn = services.take_turn(
+                recurring_id,
+                due_on,
+                entry_id=payload.entry,
+                mode=mode,
+                now=now,
+                expected_state=payload.state,
+            )
+        case TurnAction.REOPEN:
+            turn = services.reopen_turn(
+                recurring_id, due_on, mode=mode, now=now, expected_state=payload.state
+            )
+    repeat = recurring.get_recurring(recurring_id, mode=mode)
+    if turn.state == TurnState.OPEN:
+        new_state = recurring.waiting_row_state(
+            repeat.pk, due_on, mode=mode, today=today
+        ) or recurring.row_state(repeat, due_on, turn=turn, look_alike=None)
+    else:
+        new_state = recurring.row_state(repeat, due_on, turn=turn, look_alike=None)
+    entry_obj = (
+        selectors.get_ledger_entry(turn.entry.pk, mode=mode) if turn.entry is not None else None
+    )
+    return {
+        "recurring_id": repeat.pk,
+        "due_on": due_on,
+        "decision": TurnState(turn.state),
+        "entry": entry_obj,
+        "state": new_state,
+    }

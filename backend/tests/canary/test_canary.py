@@ -462,6 +462,28 @@ def test_the_put_budgets_probe_updates_at_least_one_category(
     assert any(row["amount"] == "200000" for answer in ok_answers for row in answer["budgets"])
 
 
+@pytest.mark.django_db
+def test_the_recurring_write_probes_succeed_at_least_once(
+    owner: Client, fixtures: Fixtures
+) -> None:
+    recurring_writes = [
+        probe
+        for probe in PROBES
+        if probe.mutates and probe.endpoint[1].startswith("/api/recurring")
+    ]
+    assert len(recurring_writes) == 8
+    for probe in recurring_writes:
+        expected = (
+            204
+            if probe.endpoint[0] == "DELETE"
+            else (201 if probe.endpoint == ("POST", "/api/recurring") else 200)
+        )
+        statuses = [send(owner, probe, req).status_code for req in all_requests(probe, fixtures)]
+        assert expected in statuses, (
+            f"{probe.endpoint} {probe.body} never returned {expected}: {set(statuses)}"
+        )
+
+
 def test_every_endpoint_is_probed_or_allowlisted() -> None:
     known = endpoints()
     probed = {probe.endpoint for probe in PROBES}

@@ -9,6 +9,7 @@ from django import forms
 from django.contrib import admin
 from django.db.models import Model, QuerySet
 from django.http import HttpRequest
+from django.urls import reverse
 from django.utils.html import format_html
 
 from apps.finance import selectors, services
@@ -154,6 +155,7 @@ class CategoryAdmin(StaleDeleteMixin, StaleFormMixin, CategoryAdminBase):
             ids = [obj.pk for obj in objects]
             children = selectors.ordered_category_rows().filter(parent_id__in=ids)
             blocked = selectors.categories_with_ledger_entries(ids)
+            blocked_repeats = selectors.categories_with_recurring(ids)
             protected = list(children.values_list("name", flat=True))
             protected.extend(
                 format_html(
@@ -163,6 +165,15 @@ class CategoryAdmin(StaleDeleteMixin, StaleFormMixin, CategoryAdminBase):
                 )
                 for pk in ids
                 if pk in blocked
+            )
+            protected.extend(
+                format_html(
+                    '{} <a href="{}">Khoản lặp lại</a>',
+                    services.CategoryInRepeat.public_message,
+                    reverse("admin:finance_recurring_changelist"),
+                )
+                for pk in ids
+                if pk in blocked_repeats
             )
         return [self._describe(obj) for obj in objects], counts, permissions, protected
 

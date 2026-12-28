@@ -1,0 +1,52 @@
+{% extends "admin/change_form.html" %}
+
+{% block content %}
+  {{ block.super }}
+  {% if change and not is_popup and turn_rows %}
+    <section style="margin-top: 2rem;">
+      <h2>Các lần đến hạn</h2>
+      <div class="results" style="overflow-x: auto;">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Ngày</th>
+              <th scope="col">Trạng thái</th>
+              <th scope="col">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in turn_rows %}
+              <tr>
+                <td style="white-space: nowrap;">{{ row.date_text }}</td>
+                <td>
+                  {{ row.status_label }}
+                  {% if row.entry_url %}
+                    — <a href="{{ row.entry_url }}">{{ row.entry_text }}</a>
+                  {% elif row.entry_deleted %}
+                    — giao dịch đã xóa
+                  {% endif %}
+                </td>
+                <td>
+                  {% if row.can_reopen and can_reopen %}
+                    <form method="post" action="{{ reopen_url }}" style="display: inline;">
+                      {% csrf_token %}
+                      <input type="hidden" name="due_on" value="{{ row.due_on }}">
+                      <input type="hidden" name="pv_state" value="{{ row.state_token }}">
+                      {% if turns_all %}<input type="hidden" name="turns" value="all">{% endif %}
+                      <button type="submit" class="button">Nhắc lại</button>
+                    </form>
+                  {% else %}
+                    —
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if has_more_turns %}
+        <p style="margin-top: 0.75rem;"><a href="?turns=all">Xem tất cả</a></p>
+      {% endif %}
+    </section>
+  {% endif %}
+{% endblock %}

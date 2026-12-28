@@ -189,6 +189,66 @@ def test_budget_amounts_read_as_money_and_stand_together_as_one_choice(
     assert comparison.choices_of(detail_rows) == {"finance.budget.amount"}
 
 
+def test_recurring_amount_and_turn_entry_name_in_conflict() -> None:
+    from datetime import UTC, datetime
+
+    from apps.finance import services as finance
+    from apps.finance.models import LedgerFlow, RecurringTurn, TurnState
+
+    wallet = make_wallet("Ngân hàng A")
+    cat = make_category("Nhà ở")
+    day = date(2027, 1, 5)
+    at_day = datetime(2027, 1, 5, 2, 0, tzinfo=UTC)
+    repeat = finance.create_recurring(
+        mode=PRIVATE,
+        now=at_day,
+        name="Tiền nhà",
+        flow=LedgerFlow.EXPENSE,
+        wallet_id=wallet.pk,
+        category_id=cat.pk,
+        amount="4000000",
+        first_on=day,
+    )
+
+    def other_amount(record: dict[str, Any]) -> None:
+        record["row"]["amount"] = 4_500_000
+
+    assert _rows("finance.recurring", repeat.pk, other_amount)["Số tiền"] == (
+        "4000000 VND",
+        "4500000 VND",
+        True,
+    )
+
+    turn = finance.record_turn(repeat.pk, day, mode=PRIVATE, now=at_day)
+    second = finance.create_ledger_entry(
+        mode=PRIVATE,
+        now=at_day,
+        flow=LedgerFlow.EXPENSE,
+        wallet_id=wallet.pk,
+        category_id=cat.pk,
+        amount="4200000",
+        occurred_on=day,
+        note="Tiền nhà máy kia",
+    )
+    assert isinstance(turn, RecurringTurn)
+
+    def other_turn(record: dict[str, Any]) -> None:
+        record["row"]["state"] = TurnState.RECORDED
+        record["row"]["entry_id"] = second.pk
+
+    turn_rows = _rows("finance.recurringturn", turn.pk, other_turn)
+    assert turn_rows["Giao dịch"] == (
+        "05/01/2027 · 4 000 000 VND · Ngân hàng A mẫu · Tiền nhà",
+        "05/01/2027 · 4 200 000 VND · Ngân hàng A mẫu · Tiền nhà máy kia",
+        True,
+    )
+    Conflict.objects.filter(entity="finance.recurringturn", entity_id=turn.pk).delete()
+    peer = record_of("finance.recurringturn", turn.pk)
+    peer["row"] |= {"state": TurnState.SKIPPED, "entry_id": None}
+    detail_rows = detail_of(hold("finance.recurringturn", turn.pk, peer)).rows
+    assert comparison.choices_of(detail_rows) == {"finance.recurringturn.state"}
+
+
 def test_an_amount_whose_currency_is_not_found_says_so() -> None:
     wallet = make_wallet()
     entry = book(wallet, make_category(), "45000", occurred_on=DAY)
@@ -241,6 +301,21 @@ TOGETHER = {
      "finance.ledgerentry.category_id", "finance.ledgerentry.to_wallet_id",
      "finance.ledgerentry.to_amount", "finance.ledgerentry.not_duplicate"),
     ("finance.budget.amount", "finance.budget.month_amount"),
+    (
+        "finance.recurring.flow",
+        "finance.recurring.wallet_id",
+        "finance.recurring.amount",
+        "finance.recurring.category_id",
+        "finance.recurring.to_wallet_id",
+    ),
+    (
+        "finance.recurring.unit",
+        "finance.recurring.every",
+        "finance.recurring.first_on",
+        "finance.recurring.last_on",
+        "finance.recurring.remind_from",
+    ),
+    ("finance.recurringturn.state", "finance.recurringturn.entry_id"),
     ("people.credit.role", "people.credit.character"),
     ("feed.article.url", "feed.article.site"),
 }  # fmt: skip

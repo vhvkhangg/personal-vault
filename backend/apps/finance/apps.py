@@ -8,19 +8,21 @@ class FinanceConfig(AppConfig):
 
     def ready(self) -> None:
         from apps.finance.exports import EXPORTER, LEDGER_EXPORTER
-        from apps.finance.models import Category, LedgerEntry, Wallet
+        from apps.finance.models import Category, LedgerEntry, Recurring, Wallet
         from apps.finance.search_sources import wallet_text
         from apps.finance.services import check_wallet_delete
         from apps.finance.sync_checks import (
             check_edited_category,
             check_edited_ledger_entry,
+            check_edited_recurring,
             check_edited_wallet,
             check_received_category,
             check_received_wallet,
             check_received_wallet_delete,
+            ledger_entry_names,
         )
         from apps.portability.exporters import register as register_export
-        from apps.sync.hooks import register_amounts, register_together
+        from apps.sync.hooks import register_amounts, register_names, register_together
         from apps.vault.delete_guards import register as register_delete_guard
         from apps.vault.kinds import register as register_kind
         from apps.vault.record_checks import register as register_check
@@ -38,6 +40,7 @@ class FinanceConfig(AppConfig):
         register_edit(Category, check_edited_category)
         register_edit(Wallet, check_edited_wallet)
         register_edit(LedgerEntry, check_edited_ledger_entry)
+        register_edit(Recurring, check_edited_recurring)
         register_together(
             (
                 "finance.wallet.currency_id",
@@ -57,6 +60,24 @@ class FinanceConfig(AppConfig):
                 "finance.budget.amount",
                 "finance.budget.month_amount",
             ),
+            (
+                "finance.recurring.flow",
+                "finance.recurring.wallet_id",
+                "finance.recurring.amount",
+                "finance.recurring.category_id",
+                "finance.recurring.to_wallet_id",
+            ),
+            (
+                "finance.recurring.unit",
+                "finance.recurring.every",
+                "finance.recurring.first_on",
+                "finance.recurring.last_on",
+                "finance.recurring.remind_from",
+            ),
+            (
+                "finance.recurringturn.state",
+                "finance.recurringturn.entry_id",
+            ),
         )
         register_delete_guard(Wallet.entry_kind(), check_wallet_delete)
         register_amounts(
@@ -67,5 +88,7 @@ class FinanceConfig(AppConfig):
                 ("finance.walletcheck", "balance"): ("wallet", "currency"),
                 ("finance.budget", "amount"): ("currency",),
                 ("finance.budget", "month_amount"): ("currency",),
+                ("finance.recurring", "amount"): ("wallet", "currency"),
             }
         )
+        register_names("finance.ledgerentry", ledger_entry_names)

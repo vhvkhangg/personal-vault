@@ -1,0 +1,119 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block breadcrumbs %}
+  <ol class="breadcrumbs">
+    <li><a href="{% url 'admin:index' %}">{% translate 'Home' %}</a></li>
+    <li><a href="{% url 'admin:app_list' app_label='finance' %}">Tài chính</a></li>
+    <li><a href="{% url 'admin:finance_ledgerentry_changelist' %}">Giao dịch</a></li>
+    <li aria-current="page">Cần xem lại</li>
+  </ol>
+{% endblock %}
+
+{% block content %}
+  <p><a href="{% url 'admin:finance_recurring_changelist' %}">Quản lý khoản lặp lại</a></p>
+
+  <h2>Khoản đến hạn</h2>
+  {% if total > rows|length %}
+    <p>Đang hiện {{ rows|length }} khoản cũ nhất trong {{ total }}.</p>
+  {% endif %}
+
+  {% if rows %}
+    <div class="results" style="overflow-x: auto;">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Ngày</th>
+            <th scope="col">Khoản</th>
+            <th scope="col">Ví</th>
+            <th scope="col">Danh mục</th>
+            <th scope="col">Số tiền</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+            <tr>
+              <td style="white-space: nowrap;">{{ row.date_text }}</td>
+              <td>{{ row.name }}</td>
+              <td>{{ row.wallet_text }}</td>
+              <td>{{ row.category_text }}</td>
+              <td>
+                {% if can_change %}
+                  <form method="post" action="{% url 'admin:finance_ledger_review' %}" novalidate>
+                    {% csrf_token %}
+                    <input type="hidden" name="recurring_id" value="{{ row.recurring_id }}">
+                    <input type="hidden" name="due_on" value="{{ row.due_on }}">
+                    <input type="hidden" name="pv_state" value="{{ row.state }}">
+                    {% if can_add %}
+                      <input type="text" inputmode="decimal" autocomplete="off"
+                             name="amount" value="{{ row.amount_input }}"
+                             aria-label="Số tiền cho {{ row.name }} ngày {{ row.date_text }}">
+                      {{ row.currency_code }}
+                      <button type="submit" name="action" value="record" class="button default">Ghi</button>
+                      <a href="{{ row.edit_url }}" class="button">Sửa rồi ghi</a>
+                    {% else %}
+                      {{ row.amount_display }}
+                    {% endif %}
+                    <button type="submit" name="action" value="skip" class="button">Bỏ qua</button>
+                    {% if row.error %}
+                      <ul class="errorlist"><li>{{ row.error }}</li></ul>
+                    {% endif %}
+                  </form>
+                {% else %}
+                  {{ row.amount_display }}
+                {% endif %}
+              </td>
+            </tr>
+            {% if row.look_alike %}
+              <tr>
+                <td colspan="5">
+                  Đã có giao dịch giống vậy: {{ row.look_alike.text }}
+                  {% if can_change %}
+                    <form method="post" action="{% url 'admin:finance_ledger_review' %}" style="display: inline; margin-inline-start: 0.5rem;">
+                      {% csrf_token %}
+                      <input type="hidden" name="recurring_id" value="{{ row.recurring_id }}">
+                      <input type="hidden" name="due_on" value="{{ row.due_on }}">
+                      <input type="hidden" name="pv_state" value="{{ row.state }}">
+                      <input type="hidden" name="entry_id" value="{{ row.look_alike.id }}">
+                      <button type="submit" name="action" value="take" class="button">Là giao dịch này</button>
+                    </form>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endif %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p>Không có khoản nào cần xem lại.</p>
+  {% endif %}
+
+  {% if coming %}
+    <h2 style="margin-top: 2rem;">Sắp tới</h2>
+    <div class="results" style="overflow-x: auto;">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Ngày</th>
+            <th scope="col">Khoản</th>
+            <th scope="col">Ví</th>
+            <th scope="col">Danh mục</th>
+            <th scope="col">Số tiền</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in coming %}
+            <tr>
+              <td style="white-space: nowrap;">{{ row.date_text }}</td>
+              <td>{{ row.name }}</td>
+              <td>{{ row.wallet_text }}</td>
+              <td>{{ row.category_text }}</td>
+              <td style="white-space: nowrap;">{{ row.amount_display }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+{% endblock %}

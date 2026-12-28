@@ -5,10 +5,11 @@ register here (Pattern: Registry, as `vault.delete_guards`)."""
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Protocol
+from uuid import UUID
 
 from shared.privacy import PrivacyMode
 
@@ -21,6 +22,10 @@ class AfterSync(Protocol):
 
 class Notes(Protocol):
     def __call__(self, *, mode: PrivacyMode) -> list[str]: ...
+
+
+class RecordNames(Protocol):
+    def __call__(self, ids: Collection[UUID], *, mode: PrivacyMode) -> dict[UUID, str]: ...
 
 
 @dataclass(frozen=True)
@@ -65,6 +70,19 @@ def register_together(*groups: tuple[str, ...]) -> None:
 
 def group_of(field: str) -> tuple[str, ...] | None:
     return _groups.get(field)
+
+
+# Pattern: Registry — display names for synced records without a name column.
+_names: dict[str, RecordNames] = {}
+
+
+def register_names(label: str, names: RecordNames) -> None:
+    """Register a mode-aware name formatter for a synced record kind without a name field."""
+    _names[label] = names
+
+
+def names_for(label: str) -> RecordNames | None:
+    return _names.get(label)
 
 
 @contextmanager

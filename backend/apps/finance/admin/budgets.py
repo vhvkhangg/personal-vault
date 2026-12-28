@@ -18,13 +18,13 @@ from django.http import (
     HttpResponse,
     HttpResponseNotAllowed,
     HttpResponseRedirect,
-    QueryDict,
 )
 from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils import timezone
 
 from apps.finance import budgets, selectors, services
+from apps.finance.admin.helpers import single_value
 from apps.finance.models import FIRST_BUDGET_MONTH, CategoryFlow, LedgerEntry
 from apps.finance.periods import offset_month
 from apps.vault import selectors as vault_reads
@@ -72,11 +72,6 @@ class _BudgetTotalView:
     spent_display: str
     status_text: str
     spent_before_display: str
-
-
-def _single_post_value(post: QueryDict, key: str) -> str | None:
-    values = post.getlist(key)
-    return values[0] if len(values) == 1 else None
 
 
 def _parse_currency(raw: str | None, *, mode: PrivacyMode) -> Currency | None:
@@ -277,14 +272,12 @@ class LedgerBudgetsAdminMixin(_LedgerAdminBase):
         base_url = reverse("admin:finance_ledger_budgets")
 
         with transaction.atomic():
-            raw_month = _single_post_value(request.POST, "month")
+            raw_month = single_value(request.POST, "month")
             posted_month = None if raw_month is None else budgets.parse_month_day(raw_month)
             if posted_month is None:
                 messages.error(request, services.InvalidBudgetMonth.public_message)
                 return HttpResponseRedirect(base_url)
-            posted_currency = _parse_currency(
-                _single_post_value(request.POST, "currency"), mode=mode
-            )
+            posted_currency = _parse_currency(single_value(request.POST, "currency"), mode=mode)
             if posted_currency is None:
                 messages.error(request, services.InvalidBudgetValue.public_message)
                 return HttpResponseRedirect(base_url)
@@ -296,7 +289,7 @@ class LedgerBudgetsAdminMixin(_LedgerAdminBase):
                 currency_id=posted_currency.pk,
                 mode=mode,
             )
-            if _single_post_value(request.POST, STALE_CHECK_FIELD) != expected:
+            if single_value(request.POST, STALE_CHECK_FIELD) != expected:
                 messages.warning(request, BUDGETS_STALE_MESSAGE)
                 target_month = posted_month if posted_month <= latest_month else current_month
                 return HttpResponseRedirect(
@@ -313,7 +306,7 @@ class LedgerBudgetsAdminMixin(_LedgerAdminBase):
                     )
                 )
 
-            raw_scope = _single_post_value(request.POST, "scope")
+            raw_scope = single_value(request.POST, "scope")
             if raw_scope not in (SCOPE_FROM_HERE, SCOPE_ONLY_THIS_MONTH):
                 messages.error(request, services.InvalidBudgetValue.public_message)
                 return HttpResponseRedirect(
@@ -326,7 +319,7 @@ class LedgerBudgetsAdminMixin(_LedgerAdminBase):
             typed: dict[UUID, str] = {}
             errors: dict[UUID, str] = {}
             for cat in categories:
-                raw_value = _single_post_value(request.POST, f"amount_{cat.pk}")
+                raw_value = single_value(request.POST, f"amount_{cat.pk}")
                 if raw_value is None:
                     messages.error(request, services.InvalidBudgetValue.public_message)
                     return HttpResponseRedirect(

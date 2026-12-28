@@ -21,7 +21,15 @@ from apps.collection.models import Collection, CollectionItem
 from apps.feed.models import Article, Item, Source
 from apps.fiction.models import Chapter, Fiction
 from apps.film.models import Episode, Film
-from apps.finance.models import Budget, Category, LedgerEntry, Wallet, WalletCheck
+from apps.finance.models import (
+    Budget,
+    Category,
+    LedgerEntry,
+    Recurring,
+    RecurringTurn,
+    Wallet,
+    WalletCheck,
+)
 from apps.knowledge.models import Note
 from apps.location.admin_units import read_units
 from apps.location.models import Place
@@ -60,8 +68,12 @@ PUBLIC_WORK = "{public_work}"  # one fixed PUBLIC story (path or body)
 PUBLIC_COLLECTION = "{public_collection}"  # one fixed PUBLIC collection (path)
 PRIVATE_COLLECTION = "{private_collection}"  # one fixed live NSFW collection (path)
 PUBLIC_WALLET = "{public_wallet}"  # one fixed source wallet in a ledger POST
+PUBLIC_RECURRING = "{public_recurring}"  # one waiting repeat for turn POST
+PUBLIC_REVIEW_STATE = "{public_review_state}"  # row token for PUBLIC_RECURRING today
+PUBLIC_REOPEN_STATE = "{public_reopen_state}"  # turn token for PUBLIC_RECURRING 7 days ago
 # Expanded when each test runs, never at import time.
 TODAY = "{today}"
+SEVEN_DAYS_AGO = "{seven_days_ago}"
 THIS_MONTH = "{this_month}"
 LAST_MONTH = "{last_month}"
 THIS_YEAR = "{this_year}"
@@ -75,6 +87,8 @@ NEVER_HIDDEN: frozenset[type[Model]] = frozenset(
         Budget,
         LedgerEntry,
         Category,
+        Recurring,
+        RecurringTurn,
         Note,
         Place,
         Source,
@@ -1411,6 +1425,94 @@ PROBES = [
                 (Budget,),
             ),
         )
+    ),
+    shown(endpoint=("GET", "/api/ledger/review"), path="/api/ledger/review"),
+    shown(endpoint=("GET", "/api/recurring"), path="/api/recurring"),
+    *(
+        shown(
+            endpoint=("POST", "/api/recurring"),
+            path="/api/recurring",
+            body=json.dumps(body),
+            mutates=True,
+            targets=targets,
+            differential_ignore=("id", "turns"),
+        )
+        for body, targets in (
+            (
+                {
+                    "name": "Synthetic new repeat",
+                    "flow": "expense",
+                    "wallet": ID,
+                    "category": "01a26cdb-d37f-7551-a269-f33a2b7be60b",
+                    "amount": "45000",
+                    "unit": "month",
+                    "every": 1,
+                    "first_on": TODAY,
+                },
+                (Wallet,),
+            ),
+            (
+                {
+                    "name": "Synthetic repeat category",
+                    "flow": "expense",
+                    "wallet": PUBLIC_WALLET,
+                    "category": ID,
+                    "amount": "45000",
+                    "unit": "month",
+                    "every": 1,
+                    "first_on": TODAY,
+                },
+                (Category,),
+            ),
+        )
+    ),
+    shown(
+        endpoint=("GET", "/api/recurring/{recurring_id}"),
+        path=f"/api/recurring/{ID}",
+        targets=(Recurring,),
+    ),
+    shown(
+        endpoint=("PATCH", "/api/recurring/{recurring_id}"),
+        path=f"/api/recurring/{ID}",
+        body='{"name": "Synthetic edited repeat"}',
+        mutates=True,
+        targets=(Recurring,),
+        differential_ignore=("turns",),
+    ),
+    shown(
+        endpoint=("DELETE", "/api/recurring/{recurring_id}"),
+        path=f"/api/recurring/{ID}",
+        mutates=True,
+        targets=(Recurring,),
+    ),
+    shown(
+        endpoint=("POST", "/api/recurring/{recurring_id}/turns/{due_on}"),
+        path=f"/api/recurring/{ID}/turns/{TODAY}",
+        body=json.dumps({"action": "skip", "state": PUBLIC_REVIEW_STATE}),
+        mutates=True,
+        targets=(Recurring,),
+    ),
+    shown(
+        endpoint=("POST", "/api/recurring/{recurring_id}/turns/{due_on}"),
+        path=f"/api/recurring/{ID}/turns/{TODAY}",
+        body=json.dumps({"action": "record", "state": PUBLIC_REVIEW_STATE}),
+        mutates=True,
+        targets=(Recurring,),
+        differential_ignore=("entry", "state"),
+    ),
+    shown(
+        endpoint=("POST", "/api/recurring/{recurring_id}/turns/{due_on}"),
+        path=f"/api/recurring/{PUBLIC_RECURRING}/turns/{TODAY}",
+        body=json.dumps({"action": "take", "state": PUBLIC_REVIEW_STATE, "entry": ID}),
+        mutates=True,
+        targets=(LedgerEntry,),
+    ),
+    shown(
+        endpoint=("POST", "/api/recurring/{recurring_id}/turns/{due_on}"),
+        path=f"/api/recurring/{ID}/turns/{SEVEN_DAYS_AGO}",
+        body=json.dumps({"action": "reopen", "state": PUBLIC_REOPEN_STATE}),
+        mutates=True,
+        targets=(Recurring,),
     ),
     # Every PRIVATE name asked for in a kind that has no hidden entry: no match to show,
     # but the flags cover every kind (vault `find_duplicates`), so they differ by design.

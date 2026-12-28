@@ -7,10 +7,8 @@ The architecture test lists the shared pieces other apps may import (ADR-0005).
 
 from __future__ import annotations
 
-import json
 import unicodedata
 from collections.abc import Iterable, Sequence
-from hashlib import sha256
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlencode
 from uuid import UUID
@@ -33,6 +31,7 @@ from apps.vault import delete_guards, selectors, services
 from apps.vault.kinds import can_be_nsfw
 from apps.vault.models import NAME_MAX_LENGTH, Entry
 from apps.vault.selectors import PRIMARY_NAME
+from apps.vault.selectors import record_token as record_token
 from shared.privacy import PrivacyMode, handle_as_public, request_mode
 
 if TYPE_CHECKING:
@@ -103,16 +102,6 @@ def check_page_mode(request: HttpRequest, *, back_to: str | None = None) -> Http
         messages.warning(request, PAGE_CLOSED_MESSAGE)
         return pin_page(request, back_to=back_to)
     return None
-
-
-def record_token(rows: Iterable[Model]) -> str:
-    """Hash the id, revision and NSFW mark of the rows a change form shows (sync can bring the
-    mark without a new revision)."""
-    parts = [
-        [str(row.pk), str(getattr(row, "rev", "")), str(getattr(row, NSFW_FIELD, ""))]
-        for row in rows
-    ]
-    return sha256(json.dumps(parts, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
 class NamedEntryForm(FormBase):

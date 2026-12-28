@@ -5,7 +5,7 @@ from uuid import UUID
 
 import pytest
 from django.core.management import call_command
-from django.db import IntegrityError, connection
+from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 
 from apps.vault import services
@@ -919,6 +919,93 @@ def test_finance_budget_migrates_forward_and_backward() -> None:
             Budget.objects.create(
                 category=category, currency=currency, month=date(2027, 1, 15), amount=10_000
             )
+    finally:
+        call_command("migrate", "finance", verbosity=0)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_finance_repeats_migrates_forward_and_backward() -> None:
+    from datetime import date
+
+    from apps.finance.models import (
+        Category,
+        CategoryFlow,
+        LedgerEntry,
+        LedgerFlow,
+        LedgerSource,
+        Recurring,
+        RecurringTurn,
+        RepeatUnit,
+        TurnState,
+        Wallet,
+    )
+    from apps.vault.models import Currency
+
+    currency = Currency.objects.create(
+        code="TRP", name_vi="Thử lặp lại", name_en="Repeat test", symbol="R", minor_units=0
+    )
+    wallet = Wallet.objects.create(
+        kind="finance.wallet",
+        wallet_type="cash",
+        currency=currency,
+        opening_balance=100_000,
+        opened_on=date(2026, 1, 1),
+    )
+    category = Category.objects.create(
+        name="Thử lặp lại", normalized="thu lap lai", flow=CategoryFlow.EXPENSE
+    )
+    previous = ("finance", "0009_budget")
+    call_command("migrate", *previous, verbosity=0)
+    old_apps = MigrationExecutor(connection).loader.project_state([previous]).apps
+    old_ledger = old_apps.get_model("finance", "LedgerEntry")
+    entry_id = old_ledger.objects.create(
+        flow="expense",
+        wallet_id=wallet.pk,
+        category_id=category.pk,
+        amount=45_000,
+        occurred_on=date(2026, 12, 1),
+        note="Giao dịch trước lặp lại",
+    ).pk
+    try:
+        assert "finance_recurring" not in connection.introspection.table_names()
+        assert "finance_recurringturn" not in connection.introspection.table_names()
+
+        call_command("migrate", "finance", verbosity=0)
+        assert "finance_recurring" in connection.introspection.table_names()
+        assert "finance_recurringturn" in connection.introspection.table_names()
+        migrated = LedgerEntry.objects.get(pk=entry_id)
+        assert migrated.source == LedgerSource.MANUAL
+
+        repeat = Recurring.objects.create(
+            name="Tiền nhà",
+            flow=LedgerFlow.EXPENSE,
+            wallet=wallet,
+            category=category,
+            amount=4_000_000,
+            unit=RepeatUnit.MONTH,
+            every=1,
+            first_on=date(2027, 1, 5),
+            remind_from=date(2027, 1, 1),
+        )
+        turn = RecurringTurn.objects.create(
+            recurring=repeat,
+            due_on=date(2027, 1, 5),
+            state=TurnState.RECORDED,
+            entry=migrated,
+        )
+        assert turn.entry_id == migrated.pk
+        with pytest.raises(IntegrityError), transaction.atomic():
+            RecurringTurn.objects.create(
+                recurring=repeat,
+                due_on=date(2027, 2, 5),
+                state=TurnState.SKIPPED,
+                entry=migrated,
+            )
+
+        call_command("migrate", *previous, verbosity=0)
+        assert "finance_recurring" not in connection.introspection.table_names()
+        assert "finance_recurringturn" not in connection.introspection.table_names()
+        assert old_ledger.objects.filter(pk=entry_id).exists()
     finally:
         call_command("migrate", "finance", verbosity=0)
 

@@ -131,6 +131,18 @@ def populate() -> UUID:
         amounts={category.pk: "500000"},
         only_this_month=False,
     )
+    repeat_day = FINANCE_NOW.date() + timedelta(days=1)
+    repeat = finance.create_recurring(
+        mode=PRIVATE,
+        now=FINANCE_NOW,
+        name="Lặp thử CANARY-PRIVATE",
+        flow=LedgerFlow.EXPENSE,
+        wallet_id=wallet.pk,
+        category_id=category.pk,
+        amount="100000",
+        first_on=repeat_day,
+    )
+    finance.skip_turn(repeat.pk, repeat_day, mode=PRIVATE, now=FINANCE_NOW)
     make_category("Con", parent_id=category.pk)
     story = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
     fiction.add_chapter(

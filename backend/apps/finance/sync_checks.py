@@ -2,15 +2,17 @@
 version the owner mixed in a conflict (`record_checks.register_edit`) that an edit by hand could
 not make."""
 
+from collections.abc import Collection
 from uuid import UUID
 
 from django.db import IntegrityError
 
-from apps.finance import selectors, services
-from apps.finance.models import Category, LedgerEntry, Wallet
+from apps.finance import displays, selectors, services
+from apps.finance.models import Category, LedgerEntry, Recurring, Wallet
 from apps.vault.record_checks import Edit
 from apps.vault.selectors import VaultError
 from shared.money import format_amount
+from shared.privacy import PrivacyMode
 
 
 def check_received_category(category: Category) -> None:
@@ -31,11 +33,15 @@ def check_received_wallet(wallet: Wallet) -> None:
         raise IntegrityError(services.WalletCurrencyFixed.public_message)
     if wallet.deleted_at is not None and selectors.wallet_has_entries(wallet.pk):
         raise IntegrityError(services.WalletHasEntries.public_message)
+    if wallet.deleted_at is not None and selectors.wallet_has_repeats(wallet.pk):
+        raise IntegrityError(services.WalletHasRepeats.public_message)
 
 
 def check_received_wallet_delete(wallet_id: UUID) -> None:
     if selectors.wallet_has_entries(wallet_id):
         raise IntegrityError(services.WalletHasEntries.public_message)
+    if selectors.wallet_has_repeats(wallet_id):
+        raise IntegrityError(services.WalletHasRepeats.public_message)
 
 
 def check_edited_category(edit: Edit[Category]) -> None:
@@ -70,7 +76,39 @@ def check_edited_ledger_entry(edit: Edit[LedgerEntry]) -> None:
     )  # fmt: skip
 
 
-def _typed(edit: Edit[LedgerEntry], amount: int | None, wallet_id: UUID | None) -> str | None:
+def check_edited_recurring(edit: Edit[Recurring]) -> None:
+    """Validate a mixed repeat in a conflict with the rules of an edit by hand."""
+    repeat = edit.row
+    services.check_recurring(
+        mode=edit.mode,
+        now=edit.now,
+        recurring_id=repeat.pk,
+        values={
+            "name": repeat.name,
+            "flow": repeat.flow,
+            "wallet": repeat.wallet_id,
+            "amount": _typed(edit, repeat.amount, repeat.wallet_id),
+            "category": repeat.category_id,
+            "to_wallet": repeat.to_wallet_id,
+            "unit": repeat.unit,
+            "every": repeat.every,
+            "first_on": repeat.first_on,
+            "last_on": repeat.last_on,
+        },
+    )
+
+
+def ledger_entry_names(ids: Collection[UUID], *, mode: PrivacyMode) -> dict[UUID, str]:
+    """Human-readable transaction summary for turn conflicts, read through visible selectors."""
+    rows = selectors.with_ledger_wallet_names(
+        selectors.ledger_rows(mode=mode).filter(pk__in=ids), mode=mode
+    )
+    return {entry.pk: displays.ledger_conflict_name(entry) for entry in rows}
+
+
+def _typed(
+    edit: Edit[LedgerEntry] | Edit[Recurring], amount: int | None, wallet_id: UUID | None
+) -> str | None:
     """An amount as the owner would type it for that wallet."""
     if amount is None or wallet_id is None:
         return None

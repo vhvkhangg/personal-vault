@@ -94,7 +94,9 @@ def leaky_get_note(request: HttpRequest, note_id: UUID) -> CanaryNote:
 def leaky_empty_trash(request: HttpRequest) -> Status[None]:
     # WRONG ON PURPOSE: empties the whole trash, PRIVATE entries too, and still answers a
     # bare 204. The scan must flag the change to PRIVATE rows despite the rollback.
-    Entry.objects.filter(deleted_at__isnull=False).delete()
+    # Leave wallets out: finance's trashed canary wallet is protected by a repeat (`PROTECT`),
+    # and wallets can never be NSFW anyway.
+    Entry.objects.filter(deleted_at__isnull=False).exclude(kind="finance.wallet").delete()
     return Status(204, None)
 
 

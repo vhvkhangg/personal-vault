@@ -21,6 +21,7 @@ from apps.finance.models import (
     Category,
     LedgerEntry,
     LedgerFlow,
+    LedgerSource,
     Wallet,
 )
 from apps.finance.services.wallets import FinanceAmountOutOfRange
@@ -263,18 +264,31 @@ def check_ledger_entry(
 
 
 @transaction.atomic
-def create_ledger_entry(
+def create_entry_from(
     *, mode: PrivacyMode, now: datetime, flow: LedgerFlow, wallet_id: UUID, amount: str,
     category_id: UUID | None = None, to_wallet_id: UUID | None = None, to_amount: str | None = None,
-    occurred_on: date | None = None, note: str = "",
+    occurred_on: date | None = None, note: str = "", source: LedgerSource = LedgerSource.MANUAL,
 ) -> LedgerEntry:  # fmt: skip
     fields = _checked_entry(mode=mode, now=now, values={
         "flow": flow, "wallet": wallet_id, "amount": amount, "category": category_id,
         "to_wallet": to_wallet_id, "to_amount": to_amount, "occurred_on": occurred_on, "note": note,
     })  # fmt: skip
-    entry = LedgerEntry(**fields)
+    entry = LedgerEntry(**fields, source=source)
     vault.insert_record(entry)
     return entry
+
+
+@transaction.atomic
+def create_ledger_entry(
+    *, mode: PrivacyMode, now: datetime, flow: LedgerFlow, wallet_id: UUID, amount: str,
+    category_id: UUID | None = None, to_wallet_id: UUID | None = None, to_amount: str | None = None,
+    occurred_on: date | None = None, note: str = "",
+) -> LedgerEntry:  # fmt: skip
+    return create_entry_from(
+        mode=mode, now=now, flow=flow, wallet_id=wallet_id, amount=amount,
+        category_id=category_id, to_wallet_id=to_wallet_id, to_amount=to_amount,
+        occurred_on=occurred_on, note=note, source=LedgerSource.MANUAL,
+    )  # fmt: skip
 
 
 @transaction.atomic

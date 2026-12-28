@@ -26,6 +26,7 @@ from uuid import UUID
 import pytest
 from django.apps import apps as django_apps
 from django.db import models
+from django.utils import timezone
 
 from apps.collection import services as collection
 from apps.feed import selectors as feed_reads
@@ -75,6 +76,7 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "people.person": ENTRY, "people.account": ENTRY,
     "finance.wallet": ENTRY, "finance.category": RECORD, "finance.ledgerentry": RECORD,
     "finance.walletcheck": RECORD, "finance.budget": RECORD,
+    "finance.recurring": RECORD, "finance.recurringturn": RECORD,
     "knowledge.note": ENTRY,
     "feed.source": ENTRY,
     "feed.article": ENTRY,
@@ -145,6 +147,7 @@ NOT_WRITES = {
     "check_identity": "a check", "check_platform_name": "a check",
     "check_category_name": "a check", "check_category_parent": "a check",
     "check_budget_amount": "a check",
+    "check_recurring": "a check",
     "check_opening_balance": "a check",
     "check_opened_on": "a check", "check_ledger_entry": "a check",
     "check_wallet_entry_guards": "a check", "check_wallet_delete": "a check",
@@ -391,6 +394,27 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
             ctx['wallet'].pk, mode=PRIVATE, now=T0, balance='10'))),
         ('delete_wallet_check', lambda: finance.delete_wallet_check(
             ctx['wallet_check'].pk, mode=PRIVATE)),
+        ('create_recurring', lambda: put('repeat', finance.create_recurring(
+            mode=PRIVATE, now=T0, name='Lặp CANARY-PRIVATE', flow=LedgerFlow.EXPENSE,
+            wallet_id=ctx['wallet'].pk, category_id=ctx['category'].pk, amount='1',
+            first_on=timezone.localdate(T0)))),
+        ('update_recurring', lambda: finance.update_recurring(
+            ctx['repeat'].pk, mode=PRIVATE, now=T0, changes={'amount': '2'})),
+        ('record_turn', lambda: put('repeat_turn', finance.record_turn(
+            ctx['repeat'].pk, timezone.localdate(T0), mode=PRIVATE, now=T0))),
+        ('reopen_turn', lambda: finance.reopen_turn(
+            ctx['repeat'].pk, timezone.localdate(T0), mode=PRIVATE, now=T0)),
+        ('take_turn', lambda: finance.take_turn(
+            ctx['repeat'].pk, timezone.localdate(T0), entry_id=ctx['repeat_turn'].entry.pk,
+            mode=PRIVATE, now=T0)),
+        ('reopen_turn', lambda: finance.reopen_turn(
+            ctx['repeat'].pk, timezone.localdate(T0), mode=PRIVATE, now=T0)),
+        ('skip_turn', lambda: finance.skip_turn(
+            ctx['repeat'].pk, timezone.localdate(T0), mode=PRIVATE, now=T0)),
+        ('delete_ledger_entry', lambda: finance.delete_ledger_entry(
+            ctx['repeat_turn'].entry.pk, mode=PRIVATE)),
+        ('delete_recurring', lambda: finance.delete_recurring(
+            ctx['repeat'].pk, mode=PRIVATE)),
         ('update_wallet', lambda: finance.update_wallet(
             ctx['wallet'].pk, mode=PRIVATE, now=T0, changes={'closed': True})),
         ('set_budgets', lambda: finance.set_budgets(

@@ -78,6 +78,8 @@ CREDIT = "people.credit"
 ITEM, MEDIA = "collection.collectionitem", "media.media"
 PLATFORM, LEDGER, CATEGORY = "people.platform", "finance.ledgerentry", "finance.category"
 BUDGET = "finance.budget"
+RECURRING = "finance.recurring"
+RECURRING_TURN = "finance.recurringturn"
 WALLET_CHECK = "finance.walletcheck"
 NEVER_EDITED = frozenset({WALLET_CHECK})
 COUNTRY, LANGUAGE, CURRENCY = "vault.country", "vault.language", "vault.currency"
@@ -380,6 +382,51 @@ def _every_kind_examples(
 
         return BUDGET, row.pk, mutate
 
+    def _recurring() -> tuple[str, UUID, Callable[[], None]]:
+        from apps.finance.models import LedgerFlow
+
+        wallet = make_wallet("Ví lặp cũ")
+        cat = make_category("Chi lặp cũ", flow=CategoryFlow.EXPENSE)
+        row = finance.create_recurring(
+            mode=PRIVATE,
+            now=FINANCE_NOW,
+            name="Tiền nhà cũ",
+            flow=LedgerFlow.EXPENSE,
+            wallet_id=wallet.pk,
+            category_id=cat.pk,
+            amount="4000000",
+            first_on=DAY,
+        )
+
+        def mutate() -> None:
+            finance.update_recurring(
+                row.pk, mode=PRIVATE, now=FINANCE_NOW, changes={"name": "Tiền nhà mới"}
+            )
+
+        return RECURRING, row.pk, mutate
+
+    def _recurring_turn() -> tuple[str, UUID, Callable[[], None]]:
+        from apps.finance.models import LedgerFlow
+
+        wallet = make_wallet("Ví lần hạn")
+        cat = make_category("Chi lần hạn", flow=CategoryFlow.EXPENSE)
+        repeat = finance.create_recurring(
+            mode=PRIVATE,
+            now=FINANCE_NOW,
+            name="Tiền mạng",
+            flow=LedgerFlow.EXPENSE,
+            wallet_id=wallet.pk,
+            category_id=cat.pk,
+            amount="250000",
+            first_on=DAY,
+        )
+        turn = finance.skip_turn(repeat.pk, DAY, mode=PRIVATE, now=FINANCE_NOW)
+
+        def mutate() -> None:
+            finance.reopen_turn(repeat.pk, DAY, mode=PRIVATE, now=FINANCE_NOW)
+
+        return RECURRING_TURN, turn.pk, mutate
+
     def _collection_item() -> tuple[str, UUID, Callable[[], None]]:
         shelf, story = make_collection("Kệ thử"), make_fiction("Truyện kệ")
         item = collection.add_item(shelf.pk, mode=PRIVATE, entry_id=story.pk, note="Cũ")
@@ -568,6 +615,8 @@ def _every_kind_examples(
         CATEGORY: _category,
         LEDGER: _ledger,
         BUDGET: _budget,
+        RECURRING: _recurring,
+        RECURRING_TURN: _recurring_turn,
         ITEM: _collection_item,
         MEDIA: _media,
         TAG_GROUP_ENTITY: _tag_group,

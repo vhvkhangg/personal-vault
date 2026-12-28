@@ -3,7 +3,16 @@ from typing import Any
 from uuid import UUID
 
 from apps.finance import services
-from apps.finance.models import Category, CategoryFlow, LedgerEntry, LedgerFlow, Wallet, WalletType
+from apps.finance.models import (
+    Category,
+    CategoryFlow,
+    LedgerEntry,
+    LedgerFlow,
+    Recurring,
+    RepeatUnit,
+    Wallet,
+    WalletType,
+)
 from apps.vault.models import Currency, NameLanguage
 from apps.vault.services import NewName
 from shared.privacy import PrivacyMode
@@ -81,4 +90,34 @@ def receive_ledger_entry(
         to_amount=to_amount,
         occurred_on=occurred_on,
         note=note,
+    )
+
+
+def receive_recurring(
+    *,
+    wallet: Wallet,
+    first_on: date,
+    remind_from: date | None = None,
+    name: str = MARK,
+    flow: LedgerFlow = LedgerFlow.EXPENSE,
+    amount: int | None = 100_000,
+    category: Category | None = None,
+    to_wallet: Wallet | None = None,
+    unit: RepeatUnit = RepeatUnit.MONTH,
+    every: int = 1,
+    last_on: date | None = None,
+) -> Recurring:
+    """Simulate a peer repeat arriving after one of its wallets was trashed locally."""
+    return Recurring.objects.create(
+        name=name,
+        flow=flow,
+        wallet=wallet,
+        amount=amount,
+        category=category,
+        to_wallet=to_wallet,
+        unit=unit,
+        every=every,
+        first_on=first_on,
+        last_on=last_on,
+        remind_from=first_on if remind_from is None else remind_from,
     )
