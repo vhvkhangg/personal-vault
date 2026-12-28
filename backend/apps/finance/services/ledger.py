@@ -9,7 +9,7 @@ from uuid import UUID
 from django.db import transaction
 from django.utils import timezone
 
-from apps.finance import duplicates, selectors
+from apps.finance import bank_mails, duplicates, selectors
 from apps.finance.models import (
     FIRST_OPENED_ON,
     LAST_OPENED_ON,
@@ -18,10 +18,13 @@ from apps.finance.models import (
     LEDGER_DATE_RANGE_MESSAGE,
     LEDGER_TRANSFER_MESSAGE,
     NOTE_MAX_LENGTH,
+    WALLET_CLOSED_MESSAGE,
+    BankMail,
     Category,
     LedgerEntry,
     LedgerFlow,
     LedgerSource,
+    MailProblem,
     Wallet,
 )
 from apps.finance.services.wallets import FinanceAmountOutOfRange
@@ -94,7 +97,7 @@ class LedgerBeforeWalletStart(vault_reads.VaultError):
 
 
 class WalletClosed(vault_reads.VaultError):
-    public_message = 'Ví đã đóng: bỏ chọn "Đã đóng" ở ví rồi mới ghi, sửa hay xóa giao dịch của ví.'
+    public_message = WALLET_CLOSED_MESSAGE
 
 
 class _LedgerValues(TypedDict):
@@ -107,6 +110,7 @@ class _LedgerValues(TypedDict):
     occurred_on: date
     note: str
     not_duplicate: bool
+    remember: bool
 
 
 def _ledger_id(value: object) -> UUID:
@@ -143,6 +147,7 @@ def _checked_entry(
     now: datetime,
     values: Mapping[str, object],
     previous: LedgerEntry | None = None,
+    mail: BankMail | None = None,
 ) -> _LedgerValues:
     wallet = selectors.get_wallet(_ledger_id(values["wallet"]), mode=mode)
     dest_id, category_id = values["to_wallet"], values["category"]
@@ -232,15 +237,32 @@ def _checked_entry(
         or occurred_on != previous.occurred_on
     ):
         not_duplicate = False
+    raw_remember = values.get("remember", False) if previous is None else values["remember"]
+    if not isinstance(raw_remember, bool):
+        raise InvalidLedgerValue
+    effective_mail = mail if previous is None else previous.mail
+    if raw_remember and effective_mail is None:
+        raise InvalidLedgerValue
+    remember = (
+        False
+        if effective_mail is not None
+        and (
+            effective_mail.problem != MailProblem.NONE
+            or bank_mails.is_momo_transfer(effective_mail.kind, effective_mail.payee)
+        )
+        else raw_remember
+    )
     return {
         "flow": flow, "wallet": wallet, "amount": amount, "category": category,
         "to_wallet": to_wallet, "to_amount": to_amount, "occurred_on": occurred_on, "note": note,
-        "not_duplicate": not_duplicate,
+        "not_duplicate": not_duplicate, "remember": remember,
     }  # fmt: skip
 
 
 def _merged_entry(entry: LedgerEntry, changes: Mapping[str, object]) -> Mapping[str, object]:
-    if changes.keys() - {*LEDGER_FIELDS, "not_duplicate"}:
+    if changes.keys() - {*LEDGER_FIELDS, "not_duplicate", "remember"}:
+        raise InvalidLedgerValue
+    if "remember" in changes and entry.mail_id is None:
         raise InvalidLedgerValue
     return {
         "flow": entry.flow, "wallet": entry.wallet_id, "amount": _UNCHANGED_AMOUNT,
@@ -248,8 +270,20 @@ def _merged_entry(entry: LedgerEntry, changes: Mapping[str, object]) -> Mapping[
         "to_amount": _UNCHANGED_AMOUNT if entry.to_amount is not None else None,
         "occurred_on": entry.occurred_on, "note": entry.note,
         "not_duplicate": entry.not_duplicate,
+        "remember": entry.remember if entry.mail_id is not None else False,
         **changes,
     }  # fmt: skip
+
+
+def checked_entry_values(
+    *,
+    mode: PrivacyMode,
+    now: datetime,
+    values: Mapping[str, object],
+    mail: BankMail | None = None,
+) -> _LedgerValues:
+    """Validate new ledger entry values and return them in stored units (for mail entry_rev)."""
+    return _checked_entry(mode=mode, now=now, values=values, mail=mail)
 
 
 def check_ledger_entry(
@@ -268,13 +302,22 @@ def create_entry_from(
     *, mode: PrivacyMode, now: datetime, flow: LedgerFlow, wallet_id: UUID, amount: str,
     category_id: UUID | None = None, to_wallet_id: UUID | None = None, to_amount: str | None = None,
     occurred_on: date | None = None, note: str = "", source: LedgerSource = LedgerSource.MANUAL,
+    mail: BankMail | None = None, remember: bool = False, entry_id: UUID | None = None,
+    rev: UUID | None = None,
 ) -> LedgerEntry:  # fmt: skip
     fields = _checked_entry(mode=mode, now=now, values={
         "flow": flow, "wallet": wallet_id, "amount": amount, "category": category_id,
         "to_wallet": to_wallet_id, "to_amount": to_amount, "occurred_on": occurred_on, "note": note,
-    })  # fmt: skip
-    entry = LedgerEntry(**fields, source=source)
-    vault.insert_record(entry)
+        "remember": remember,
+    }, mail=mail)  # fmt: skip
+    if entry_id is not None:
+        entry = LedgerEntry(id=entry_id, **fields, source=source, mail=mail)
+    else:
+        entry = LedgerEntry(**fields, source=source, mail=mail)
+    if mail is not None and rev is not None:
+        vault.insert_worked_out(entry, rev=rev)
+    else:
+        vault.insert_record(entry, rev=rev)
     return entry
 
 
@@ -306,6 +349,8 @@ def update_ledger_entry(
         changed_fields.add("to_amount")
     if fields["not_duplicate"] != entry.not_duplicate:
         changed_fields.add("not_duplicate")
+    if fields["remember"] != entry.remember:
+        changed_fields.add("remember")
     for key, value in fields.items():
         if key in changed_fields:
             setattr(entry, key, value)

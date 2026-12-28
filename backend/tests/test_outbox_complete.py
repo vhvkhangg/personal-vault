@@ -39,8 +39,10 @@ from apps.fiction.tests.factories import T0
 from apps.film import services as film
 from apps.film.models import Episode, FilmFormat, FilmStyle
 from apps.finance import services as finance
-from apps.finance.models import CategoryFlow, LedgerFlow, WalletType
+from apps.finance.adapters import RawMail
+from apps.finance.models import BankMail, CategoryFlow, LedgerFlow, WalletType
 from apps.finance.tests.factories import currency_id
+from apps.finance.tests.mail_samples import mb_card_mail
 from apps.knowledge import services as knowledge
 from apps.location import services as location
 from apps.media import services as media
@@ -77,6 +79,7 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "finance.wallet": ENTRY, "finance.category": RECORD, "finance.ledgerentry": RECORD,
     "finance.walletcheck": RECORD, "finance.budget": RECORD,
     "finance.recurring": RECORD, "finance.recurringturn": RECORD,
+    "finance.bankmail": RECORD,
     "knowledge.note": ENTRY,
     "feed.source": ENTRY,
     "feed.article": ENTRY,
@@ -149,6 +152,7 @@ NOT_WRITES = {
     "check_budget_amount": "a check",
     "check_recurring": "a check",
     "check_opening_balance": "a check",
+    "check_mail_tails": "a check",
     "check_opened_on": "a check", "check_ledger_entry": "a check",
     "check_wallet_entry_guards": "a check", "check_wallet_delete": "a check",
     "check_ledger_delete": "a check",
@@ -159,6 +163,7 @@ NOT_WRITES = {
     "create_named_entry": "through every named entry module's create service",
     "save_with_stamp": "the recorder itself", "create_work": "through the work modules",
     "update_work": "through the work modules", "insert_record": "the recorder itself",
+    "insert_worked_out": "the recorder itself",
     "save_record": "the recorder itself", "delete_record": "the recorder itself",
     "record_change": "the recorder itself", "record_tombstone": "the recorder itself",
     "record_resolution": "the recorder itself (sync resolve: test_resolve checks it)",
@@ -415,6 +420,32 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
             ctx['repeat_turn'].entry.pk, mode=PRIVATE)),
         ('delete_recurring', lambda: finance.delete_recurring(
             ctx['repeat'].pk, mode=PRIVATE)),
+        ('take_mails', lambda: finance.take_mails(
+            [RawMail('outboxm1', T0, mb_card_mail(
+                occurred=f'{timezone.localdate(T0):%Y-%m-%d} 08:30:00',
+                card='400000....4321',
+                payee='OUTBOX CANARY-PRIVATE',
+            ))],
+            mailbox='a' * 64,
+            now=T0,
+        )),
+        ('set_mail_tail', lambda: finance.set_mail_tail(
+            ctx['wallet'].pk, '4321', mode=PRIVATE, now=T0)),
+        ('skip_mail', lambda: finance.skip_mail(
+            put('mail', BankMail.objects.get(message_id='outboxm1')).pk, mode=PRIVATE)),
+        ('reopen_mail', lambda: finance.reopen_mail(ctx['mail'].pk, mode=PRIVATE)),
+        ('enter_mail', lambda: put('mail_entry', finance.enter_mail(
+            ctx['mail'].pk,
+            mode=PRIVATE,
+            now=T0,
+            values={'flow': LedgerFlow.EXPENSE, 'category': ctx['category'].pk},
+            remember=True,
+            expected_state=None,
+        ))),
+        ('update_ledger_entry', lambda: finance.update_ledger_entry(
+            ctx['mail_entry'].pk, mode=PRIVATE, now=T0, changes={'remember': False})),
+        ('delete_ledger_entry', lambda: finance.delete_ledger_entry(
+            ctx['mail_entry'].pk, mode=PRIVATE)),
         ('update_wallet', lambda: finance.update_wallet(
             ctx['wallet'].pk, mode=PRIVATE, now=T0, changes={'closed': True})),
         ('set_budgets', lambda: finance.set_budgets(

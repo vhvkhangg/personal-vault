@@ -14,6 +14,8 @@ from apps.finance.models import (
     AMOUNT_LIMIT_MESSAGE,
     FIRST_OPENED_ON,
     LAST_OPENED_ON,
+    MAIL_TAILS_MAX_LENGTH,
+    MAIL_TAILS_MESSAGE,
     WALLET_DATE_RANGE_MESSAGE,
     Wallet,
     WalletType,
@@ -24,11 +26,23 @@ from apps.vault.models import Currency
 from shared.money import AmountOutOfRange, InvalidAmount, parse_amount
 from shared.privacy import PrivacyMode
 
-WALLET_FIELDS = ("wallet_type", "currency", "opening_balance", "opened_on", "closed", "note")
+WALLET_FIELDS = (
+    "wallet_type",
+    "currency",
+    "opening_balance",
+    "opened_on",
+    "closed",
+    "note",
+    "mail_tails",
+)
 
 
 class InvalidWalletValue(vault_reads.VaultError):
     public_message = "Thông tin ví không hợp lệ."
+
+
+class InvalidMailTails(vault_reads.VaultError):
+    public_message = MAIL_TAILS_MESSAGE
 
 
 class InvalidWalletDate(vault_reads.VaultError):
@@ -127,10 +141,31 @@ def _wallet_note(value: object) -> str:
     return unicodedata.normalize("NFC", value).strip()
 
 
+def check_mail_tails(value: object) -> str:
+    """Validate and normalize comma-separated card/account tails ('6789, 4321, momo')."""
+    if not isinstance(value, str):
+        raise InvalidMailTails
+    cleaned = unicodedata.normalize("NFC", value).strip()
+    if not cleaned:
+        return ""
+    tails: list[str] = []
+    for raw in cleaned.split(","):
+        tail = raw.strip().lower()
+        is_four_digits = len(tail) == 4 and tail.isascii() and tail.isdigit()
+        if not (is_four_digits or tail == "momo"):
+            raise InvalidMailTails
+        tails.append(tail)
+    normalized = ", ".join(dict.fromkeys(tails))
+    if len(normalized) > MAIL_TAILS_MAX_LENGTH:
+        raise InvalidMailTails
+    return normalized
+
+
 @transaction.atomic
 def create_wallet(
     *, mode: PrivacyMode, now: datetime, names: Sequence[vault.NewName], wallet_type: WalletType,
-    currency_id: UUID, opening_balance: str, opened_on: date | None = None, note: str = '',
+    currency_id: UUID, opening_balance: str, opened_on: date | None = None, note: str = "",
+    mail_tails: str = "",
 ) -> Wallet:  # fmt: skip
     currency = _currency(currency_id, mode=mode)
     entry_id = vault.create_named_entry(
@@ -139,6 +174,7 @@ def create_wallet(
         opening_balance=check_opening_balance(opening_balance, currency=currency),
         opened_on=_opened_on_or_today(opened_on, now=now),
         note=_wallet_note(note),
+        mail_tails=check_mail_tails(mail_tails),
     )  # fmt: skip
     return selectors.get_wallet(entry_id, mode=mode)
 
@@ -198,5 +234,7 @@ def update_wallet(
         wallet.closed = closed
     if "note" in changes:
         wallet.note = _wallet_note(changes["note"])
+    if "mail_tails" in changes:
+        wallet.mail_tails = check_mail_tails(changes["mail_tails"])
     vault.save_with_stamp(wallet, now=now, fields=fields)
     return selectors.get_wallet(wallet.pk, mode=mode)

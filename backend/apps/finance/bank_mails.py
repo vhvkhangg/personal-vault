@@ -8,20 +8,21 @@ import logging
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
-from datetime import date, datetime
+from dataclasses import dataclass, field, replace
+from datetime import datetime
 from email.headerregistry import AddressHeader
 from email.message import EmailMessage
 from html.parser import HTMLParser
 from itertools import islice
 from typing import Protocol
+from zoneinfo import ZoneInfo
 
-from apps.finance.models import BankMailKind, MailProblem
+from apps.finance.models import NOTE_MAX_LENGTH, BankMailKind, MailProblem
 from shared.money import AmountOutOfRange, InvalidAmount, parse_amount
-from shared.text import normalize_name
 
 logger = logging.getLogger(__name__)
 
+VIETNAM_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 SUBJECT_MAX_LENGTH = 200
 PAYEE_MAX_LENGTH = 200
 CONTENT_MAX_LENGTH = 500
@@ -31,14 +32,15 @@ PAID_FROM_MAX_LENGTH = 100
 _MAX_RAW_BYTES = 5 * 1024 * 1024
 _MAX_HEADER_BYTES = 8 * 1024
 _MAX_BOUNDARY_LINES = 200
+_MIN_MAIL_YEAR = 2000
 _GOOGLE_AUTHSERV = "mx.google.com"
 _SUCCESS_STATUS = "giao dịch thành công"
+_OPTIONAL_SUCCESS_STATUSES = frozenset({_SUCCESS_STATUS, "thành công"})
 _MOMO_WALLET_SOURCE = "ví momo"
+_MOMO_TRANSFER_PHRASE = "chuyển tiền"
 _ALLOWED_CTE = frozenset({"", "7bit", "8bit", "binary", "quoted-printable", "base64"})
 _ALLOWED_CHARSETS = frozenset({"utf-8", "us-ascii", "iso-8859-1", "windows-1252", "windows-1258"})
-_BLOCK_TAGS = frozenset(
-    {"td", "th", "div", "p", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "br"}
-)
+_BLOCK_TAGS = frozenset({"td", "th", "div", "p", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6"})
 _CELL_TAGS = frozenset({"td", "th", "div"})
 _SKIP_TAGS = frozenset({"script", "style", "title"})
 
@@ -63,7 +65,7 @@ _DATE_YMD = re.compile(
 _COMMA_INT = r"(?:0|[1-9][0-9]{0,2}(?:,[0-9]{3})+|[1-9][0-9]*)"
 _DOT_INT = r"(?:[1-9][0-9]{0,2}(?:\.[0-9]{3})+|[1-9][0-9]*)"
 _MB_TRANSFER_AMOUNT = re.compile(rf"\(([A-Z]{{3}})\) ({_COMMA_INT})(?:\.([0-9]+))?")
-_MB_TRANSFER_ACCOUNT = re.compile(r".+ - ([0-9]{4,}) \([A-Z]{3}\)")
+_MB_TRANSFER_ACCOUNT = re.compile(r".+ - ([0-9]{4,}) \(([A-Z]{3})\)")
 _MB_TRANSFER_PAYEE = re.compile(
     r"(.+) - [A-Za-z0-9]*[0-9][A-Za-z0-9]*(?: \([^()\s](?:[^()]*[^()\s])?\))?"
 )
@@ -77,21 +79,16 @@ class ReadMail:
     kind: BankMailKind
     problem: MailProblem = MailProblem.NONE
     is_other: bool = False
-    subject: str = ""
-    occurred_on: date | None = None
-    amount_text: str = ""
+    subject: str = field(default="", repr=False)
+    occurred_at: datetime | None = None
+    amount_text: str = field(default="", repr=False)
     currency_code: str = ""
-    payee: str = ""
-    content: str = ""
-    reference: str = ""
+    payee: str = field(default="", repr=False)
+    content: str = field(default="", repr=False)
+    reference: str = field(default="", repr=False)
     tail: str = ""
-    paid_from: str = ""
-    payee_name: str = ""
-
-
-def payee_key(payee: str) -> str:
-    """Canonical form used to compare payees (same rule as entry and category names)."""
-    return normalize_name(payee)
+    paid_from: str = field(default="", repr=False)
+    payee_name: str = field(default="", repr=False)
 
 
 def _clean_text(text: str) -> str:
@@ -105,8 +102,36 @@ def _clean_text(text: str) -> str:
     return " ".join(unicodedata.normalize("NFC", filtered).split())
 
 
+def payee_key(payee: str) -> str:
+    """Canonical form used to compare payees: NFC, casefold, single spaces (keeps signs)."""
+    return unicodedata.normalize("NFC", " ".join(_clean_text(payee).casefold().split()))
+
+
+def payee_name(kind: BankMailKind | str, payee: str) -> str:
+    """Owner-facing payee name: for MB transfers, strips the trailing account number."""
+    cleaned = _clean_text(payee)
+    if kind == BankMailKind.MB_TRANSFER:
+        match = _MB_TRANSFER_PAYEE.fullmatch(cleaned)
+        return match.group(1).strip() if match is not None else ""
+    return cleaned
+
+
+def mail_note(kind: BankMailKind | str, payee: str, content: str) -> str:
+    """Transaction note derived from a mail: 'Nơi nhận · nội dung', at most 200 characters."""
+    parts = [part for part in (payee_name(kind, payee), _clean_text(content)) if part]
+    return " · ".join(parts)[:NOTE_MAX_LENGTH].strip()
+
+
+def is_momo_transfer(kind: BankMailKind | str, payee: str) -> bool:
+    """Whether a MoMo mail is a person-to-person transfer that must always wait."""
+    return kind == BankMailKind.MOMO and _MOMO_TRANSFER_PHRASE in payee_key(payee)
+
+
 def _label_key(text: str) -> str:
     return unicodedata.normalize("NFC", _clean_text(text).casefold())
+
+
+_STATUS_LABEL = _label_key("Tình trạng")
 
 
 def _stripped_label_key(text: str) -> str:
@@ -115,45 +140,98 @@ def _stripped_label_key(text: str) -> str:
     return key[:-1].rstrip() if key.endswith(":") else key
 
 
-def labelled(pieces: Sequence[str], label: str) -> str | None:
-    """Return the piece right after `label` when `label` appears exactly once."""
+def _piece_matches_label(piece: str, target: str) -> bool:
+    return (
+        _stripped_label_key(piece) == target
+        or _stripped_label_key(piece.partition("\n")[0]) == target
+    )
+
+
+def _labelled_index(pieces: Sequence[str], label: str) -> int | None:
     target = _label_key(label)
-    matches = [idx for idx, piece in enumerate(pieces) if _stripped_label_key(piece) == target]
-    if len(matches) != 1 or matches[0] + 1 >= len(pieces):
+    matches = [idx for idx, piece in enumerate(pieces) if _piece_matches_label(piece, target)]
+    if len(matches) != 1 or "\n" in pieces[matches[0]] or matches[0] + 1 >= len(pieces):
         return None
-    return pieces[matches[0] + 1]
+    return matches[0] + 1
+
+
+def labelled(pieces: Sequence[str], label: str) -> str | None:
+    """Return the piece right after `label` when `label` appears once without line breaks."""
+    idx = _labelled_index(pieces, label)
+    return None if idx is None else pieces[idx]
+
+
+def _next_non_empty(pieces: Sequence[str], after: int) -> str:
+    for piece in pieces[after + 1 :]:
+        if piece:
+            return piece
+    return ""
 
 
 def _required_value(pieces: Sequence[str], label: str, *, labels: frozenset[str]) -> str | None:
-    value = labelled(pieces, label)
-    if not value or _stripped_label_key(value) in labels:
+    idx = _labelled_index(pieces, label)
+    if idx is None:
+        return None
+    value = pieces[idx]
+    if not value or "\n" in value or _stripped_label_key(value) in labels:
+        return None
+    if _next_non_empty(pieces, idx)[:1] in {".", ","}:
         return None
     return value
 
 
-def _optional_value(pieces: Sequence[str], label: str, *, labels: frozenset[str]) -> str | None:
+def _optional_content(pieces: Sequence[str], label: str, *, labels: frozenset[str]) -> str | None:
     value = labelled(pieces, label)
-    if value is None or (value and _stripped_label_key(value) in labels):
+    if value is None:
         return None
-    return value
+    cleaned = _clean_text(value)
+    if cleaned and _stripped_label_key(cleaned) in labels:
+        return None
+    return cleaned
+
+
+def _optional_status_ok(pieces: Sequence[str], *, labels: frozenset[str]) -> bool:
+    """When 'Tình trạng' is present on a card or MoMo mail, it must appear once and be success."""
+    matches = [
+        idx for idx, piece in enumerate(pieces) if _piece_matches_label(piece, _STATUS_LABEL)
+    ]
+    if not matches:
+        return True
+    if len(matches) != 1 or "\n" in pieces[matches[0]] or matches[0] + 1 >= len(pieces):
+        return False
+    value_idx = matches[0] + 1
+    value = pieces[value_idx]
+    if not value or "\n" in value or _stripped_label_key(value) in labels:
+        return False
+    if _next_non_empty(pieces, value_idx)[:1] in {".", ","}:
+        return False
+    return _label_key(value) in _OPTIONAL_SUCCESS_STATUSES
 
 
 class _PieceParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.pieces: list[str] = []
+        self._segments: list[str] = []
         self._current: list[str] = []
         self._hidden: str | None = None
         self._open_cell: str | None = None
 
-    def _flush(self) -> None:
+    def _push_segment(self) -> None:
         if not self._current:
             return
         cleaned = _clean_text("".join(self._current))
         self._current.clear()
         if cleaned:
-            self.pieces.append(cleaned)
-            self._open_cell = None
+            self._segments.append(cleaned)
+
+    def _flush(self) -> None:
+        self._push_segment()
+        if not self._segments:
+            return
+        self.pieces.append("\n".join(self._segments))
+        self._segments.clear()
+        self._open_cell = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if self._hidden is not None:
@@ -161,6 +239,8 @@ class _PieceParser(HTMLParser):
         if tag in _SKIP_TAGS:
             self._flush()
             self._hidden = tag
+        elif tag == "br":
+            self._push_segment()
         elif tag in _BLOCK_TAGS:
             self._flush()
             if tag in _CELL_TAGS:
@@ -171,7 +251,9 @@ class _PieceParser(HTMLParser):
             if tag == self._hidden:
                 self._hidden = None
             return
-        if tag in _BLOCK_TAGS:
+        if tag == "br":
+            self._push_segment()
+        elif tag in _BLOCK_TAGS:
             self._flush()
             if tag in _CELL_TAGS:
                 if self._open_cell == tag:
@@ -181,7 +263,9 @@ class _PieceParser(HTMLParser):
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if self._hidden is not None:
             return
-        if tag in _BLOCK_TAGS:
+        if tag == "br":
+            self._push_segment()
+        elif tag in _BLOCK_TAGS:
             self._flush()
             if tag in _CELL_TAGS:
                 self.pieces.append("")
@@ -205,19 +289,23 @@ def _html_pieces(raw_html: str) -> list[str]:
     return parser.finish()
 
 
-def _parse_date(text: str, pattern: re.Pattern[str]) -> date | None:
+def _parse_datetime(text: str, pattern: re.Pattern[str]) -> datetime | None:
     match = pattern.fullmatch(text)
     if match is None:
         return None
+    year = int(match.group("year"))
+    if year < _MIN_MAIL_YEAR:
+        return None
     try:
         return datetime(
-            int(match.group("year")),
+            year,
             int(match.group("month")),
             int(match.group("day")),
             int(match.group("hour")),
             int(match.group("minute")),
             int(match.group("second")),
-        ).date()
+            tzinfo=VIETNAM_TZ,
+        )
     except ValueError:
         return None
 
@@ -238,6 +326,8 @@ def _normalize_amount(
         fraction = ""
     if len(fraction) > decimals:
         return None
+    if fraction:
+        fraction = fraction.ljust(decimals, "0")
     plain = f"{whole}.{fraction}" if fraction else whole
     try:
         minor_value = parse_amount(plain, minor_units=decimals)
@@ -280,7 +370,7 @@ class _MbTransferReader:
         raw_date = _required_value(pieces, "Ngày, giờ giao dịch", labels=self._LABELS)
         raw_amount = _required_value(pieces, "Số tiền giao dịch", labels=self._LABELS)
         payee = _required_value(pieces, "Người thụ hưởng", labels=self._LABELS)
-        content = _optional_value(pieces, "Nội dung chuyển tiền", labels=self._LABELS)
+        content = _optional_content(pieces, "Nội dung chuyển tiền", labels=self._LABELS)
         reference = _required_value(pieces, "Số tham chiếu", labels=self._LABELS)
         raw_account = _required_value(pieces, "Tài khoản trích nợ", labels=self._LABELS)
         if (
@@ -295,34 +385,36 @@ class _MbTransferReader:
         if len(payee) > PAYEE_MAX_LENGTH or len(reference) > REFERENCE_MAX_LENGTH:
             return None
 
-        occurred_on = _parse_date(raw_date, _DATE_DMY)
+        occurred_at = _parse_datetime(raw_date, _DATE_DMY)
         amount_match = _MB_TRANSFER_AMOUNT.fullmatch(raw_amount)
         account_match = _MB_TRANSFER_ACCOUNT.fullmatch(raw_account)
         payee_match = _MB_TRANSFER_PAYEE.fullmatch(payee)
-        if not (occurred_on and amount_match and account_match and payee_match):
+        if not (occurred_at and amount_match and account_match and payee_match):
             return None
 
         currency_code = amount_match.group(1)
+        if account_match.group(2) != currency_code:
+            return None
         amount_text = _normalize_amount(
             amount_match.group(2).replace(",", ""),
             amount_match.group(3) or "",
             currency=currency_code,
             minor_units=minor_units,
         )
-        payee_name = payee_match.group(1).strip()
-        if amount_text is None or not payee_name:
+        short_payee = payee_name(self.kind, payee)
+        if amount_text is None or not short_payee:
             return None
 
         return ReadMail(
             kind=self.kind,
-            occurred_on=occurred_on,
+            occurred_at=occurred_at,
             amount_text=amount_text,
             currency_code=currency_code,
             payee=payee,
             content=content[:CONTENT_MAX_LENGTH],
             reference=reference,
             tail=account_match.group(1)[-4:],
-            payee_name=payee_name,
+            payee_name=short_payee,
         )
 
 
@@ -331,6 +423,7 @@ class _MbCardReader:
     _LABELS = frozenset(
         _label_key(name)
         for name in (
+            "Tình trạng",
             "Ngày, giờ giao dịch",
             "Giao dịch gần nhất",
             "Nội dung",
@@ -339,6 +432,8 @@ class _MbCardReader:
     )
 
     def parse(self, pieces: Sequence[str], *, minor_units: Mapping[str, int]) -> ReadMail | None:
+        if not _optional_status_ok(pieces, labels=self._LABELS):
+            return None
         raw_date = _required_value(pieces, "Ngày, giờ giao dịch", labels=self._LABELS)
         raw_amount = _required_value(pieces, "Giao dịch gần nhất", labels=self._LABELS)
         payee = _required_value(pieces, "Nội dung", labels=self._LABELS)
@@ -348,10 +443,10 @@ class _MbCardReader:
         if len(payee) > PAYEE_MAX_LENGTH:
             return None
 
-        occurred_on = _parse_date(raw_date, _DATE_YMD)
+        occurred_at = _parse_datetime(raw_date, _DATE_YMD)
         amount_match = _MB_CARD_AMOUNT.fullmatch(raw_amount)
         card_match = _MB_CARD_NUMBER.fullmatch(raw_card)
-        if not (occurred_on and amount_match and card_match):
+        if not (occurred_at and amount_match and card_match):
             return None
 
         currency_code = amount_match.group(3)
@@ -366,12 +461,12 @@ class _MbCardReader:
 
         return ReadMail(
             kind=self.kind,
-            occurred_on=occurred_on,
+            occurred_at=occurred_at,
             amount_text=amount_text,
             currency_code=currency_code,
             payee=payee,
             tail=card_match.group(1),
-            payee_name=payee,
+            payee_name=payee_name(self.kind, payee),
         )
 
 
@@ -380,6 +475,7 @@ class _MomoReader:
     _LABELS = frozenset(
         _label_key(name)
         for name in (
+            "Tình trạng",
             "Thời gian",
             "Tổng cộng",
             "Dịch vụ",
@@ -389,6 +485,8 @@ class _MomoReader:
     )
 
     def parse(self, pieces: Sequence[str], *, minor_units: Mapping[str, int]) -> ReadMail | None:
+        if not _optional_status_ok(pieces, labels=self._LABELS):
+            return None
         raw_date = _required_value(pieces, "Thời gian", labels=self._LABELS)
         raw_amount = _required_value(pieces, "Tổng cộng", labels=self._LABELS)
         payee = _required_value(pieces, "Dịch vụ", labels=self._LABELS)
@@ -409,8 +507,8 @@ class _MomoReader:
         ):
             return None
 
-        occurred_on = _parse_date(raw_date, _DATE_YMD)
-        if occurred_on is None or _MOMO_AMOUNT.fullmatch(raw_amount) is None:
+        occurred_at = _parse_datetime(raw_date, _DATE_YMD)
+        if occurred_at is None or _MOMO_AMOUNT.fullmatch(raw_amount) is None:
             return None
 
         amount_text = _normalize_amount(
@@ -421,14 +519,14 @@ class _MomoReader:
 
         return ReadMail(
             kind=self.kind,
-            occurred_on=occurred_on,
+            occurred_at=occurred_at,
             amount_text=amount_text,
             currency_code="VND",
             payee=payee,
             reference=reference,
             tail="momo" if _label_key(paid_from) == _MOMO_WALLET_SOURCE else "",
             paid_from=paid_from,
-            payee_name=payee,
+            payee_name=payee_name(self.kind, payee),
         )
 
 

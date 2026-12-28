@@ -31,7 +31,9 @@ from apps.film.models import Episode, FilmFormat, FilmStyle
 from apps.film.services import add_episodes, create_film, update_episode, update_film
 from apps.finance import recurring as finance_recurring
 from apps.finance import services as finance
+from apps.finance.adapters import RawMail
 from apps.finance.models import (
+    BankMail,
     Budget,
     Category,
     CategoryFlow,
@@ -43,6 +45,7 @@ from apps.finance.models import (
     WalletCheck,
     WalletType,
 )
+from apps.finance.tests.mail_samples import mb_card_mail, momo_mail
 from apps.knowledge.services import create_note
 from apps.location.models import Province, Ward
 from apps.location.services import create_place
@@ -793,6 +796,7 @@ def _wallets(fixtures: Fixtures) -> list[UUID]:
             opening_balance='73000',
             opened_on=prev_month_day,
             note='synthetic wallet reserve',
+            mail_tails="momo" if wallet_type is WalletType.E_WALLET else "",
         )  # fmt: skip
         fixtures.public_ids.extend([wallet.pk, *wallet.names.values_list("pk", flat=True)])
         if wallet_type is WalletType.OTHER:
@@ -901,6 +905,43 @@ def _ledger(fixtures: Fixtures) -> None:
         first_on=week_ago,
     )
     past_turn = finance.skip_turn(repeat.pk, week_ago, mode=mode, now=now)
+    finance.take_mails(
+        [
+            RawMail(
+                "canarymail1",
+                now,
+                mb_card_mail(
+                    occurred=f"{today:%Y-%m-%d} 08:30:00",
+                    card="400000....4321",
+                    payee="Synthetic cafe",
+                ),
+            ),
+            RawMail(
+                "canarymail2",
+                now,
+                momo_mail(
+                    occurred=f"{today:%Y-%m-%d} 09:00:00",
+                    amount="17.000",
+                    payee="Synthetic mail shop",
+                    reference="CANARYMOMO1",
+                    paid_from="Ví MoMo",
+                ),
+            ),
+        ],
+        mailbox="0" * 64,
+        now=now,
+    )
+    mail_category = finance.create_category(name="Synthetic mail", flow=CategoryFlow.EXPENSE)
+    bank_mail = BankMail.objects.get(message_id="canarymail1")
+    entered_mail = BankMail.objects.get(message_id="canarymail2")
+    mail_entry = finance.enter_mail(
+        entered_mail.pk,
+        mode=mode,
+        now=now,
+        values={"flow": LedgerFlow.EXPENSE, "category": mail_category.pk},
+        remember=True,
+        expected_state=None,
+    )
     review_state = finance_recurring.waiting_row_state(
         repeat.pk, today, mode=PrivacyMode.PUBLIC, today=today
     )
@@ -911,7 +952,17 @@ def _ledger(fixtures: Fixtures) -> None:
     fixtures.public_review_state = review_state
     fixtures.public_reopen_state = reopen_state
     fixtures.public_ids.extend(
-        [*(entry.pk for entry in rows), check.pk, budget.pk, repeat.pk, past_turn.pk]
+        [
+            *(entry.pk for entry in rows),
+            check.pk,
+            budget.pk,
+            repeat.pk,
+            past_turn.pk,
+            mail_category.pk,
+            bank_mail.pk,
+            entered_mail.pk,
+            mail_entry.pk,
+        ]
     )
     finance.update_wallet(bank.pk, mode=mode, now=now, changes={"closed": True})
 

@@ -80,6 +80,7 @@ PLATFORM, LEDGER, CATEGORY = "people.platform", "finance.ledgerentry", "finance.
 BUDGET = "finance.budget"
 RECURRING = "finance.recurring"
 RECURRING_TURN = "finance.recurringturn"
+BANK_MAIL = "finance.bankmail"
 WALLET_CHECK = "finance.walletcheck"
 NEVER_EDITED = frozenset({WALLET_CHECK})
 COUNTRY, LANGUAGE, CURRENCY = "vault.country", "vault.language", "vault.currency"
@@ -427,6 +428,24 @@ def _every_kind_examples(
 
         return RECURRING_TURN, turn.pk, mutate
 
+    def _bank_mail() -> tuple[str, UUID, Callable[[], None]]:
+        from apps.finance.adapters import RawMail
+        from apps.finance.models import BankMail
+        from apps.finance.tests.mail_samples import mb_card_mail
+
+        finance.take_mails(
+            [RawMail("tbmail1", FINANCE_NOW, mb_card_mail(payee="SHOP TAKE BACK"))],
+            mailbox="a" * 64,
+            now=FINANCE_NOW,
+        )
+        row = BankMail.objects.get(message_id="tbmail1")
+
+        def mutate() -> None:
+            row.payee = "SHOP TAKE BACK V2"
+            vault.save_record(row, fields=("payee",))
+
+        return BANK_MAIL, row.pk, mutate
+
     def _collection_item() -> tuple[str, UUID, Callable[[], None]]:
         shelf, story = make_collection("Kệ thử"), make_fiction("Truyện kệ")
         item = collection.add_item(shelf.pk, mode=PRIVATE, entry_id=story.pk, note="Cũ")
@@ -617,6 +636,7 @@ def _every_kind_examples(
         BUDGET: _budget,
         RECURRING: _recurring,
         RECURRING_TURN: _recurring_turn,
+        BANK_MAIL: _bank_mail,
         ITEM: _collection_item,
         MEDIA: _media,
         TAG_GROUP_ENTITY: _tag_group,
@@ -1386,6 +1406,54 @@ def test_module_rules_refuse_with_their_own_text() -> None:
             f"Chưa lấy lại được: {people.MeHasNoRelationship.public_message}"
         )
         assert (snapshot(), SyncChange.objects.count()) == before
+
+    # Bank mail: taking back WAITING over SETTLED or lowering round is refused and writes nothing.
+    from apps.finance.adapters import RawMail
+    from apps.finance.models import BankMail, LedgerFlow
+    from apps.finance.tests.mail_samples import mb_card_mail
+
+    wallet = make_wallet("Ví lấy lại thư", mail_tails="4321")
+    cat = make_category("Cà phê lấy lại")
+    finance.take_mails(
+        [
+            RawMail(
+                "tbrefuse1",
+                FINANCE_NOW,
+                mb_card_mail(occurred=f"{DAY:%Y-%m-%d} 08:30:05", payee="SHOP REFUSE TB"),
+            )
+        ],
+        mailbox="a" * 64,
+        now=FINANCE_NOW,
+    )
+    mail = BankMail.objects.get(message_id="tbrefuse1")
+    then_waiting = _backup()
+    entry = finance.enter_mail(
+        mail.pk,
+        mode=PRIVATE,
+        now=FINANCE_NOW,
+        values={"flow": LedgerFlow.EXPENSE, "wallet": wallet.pk, "category": cat.pk},
+        remember=True,
+        expected_state=None,
+    )
+    finance.delete_ledger_entry(entry.pk, mode=PRIVATE)
+    before = snapshot(), SyncChange.objects.count()
+    with pytest.raises(services.TakeBackRuleRefused) as mail_err:
+        _take(then_waiting, BANK_MAIL, mail.pk)
+    assert mail_err.value.public_message == (
+        "Chưa lấy lại được: Muốn ghi lại khoản này thì bấm “Đưa lại” ở trang “Thư đã đọc”."
+    )
+    assert (snapshot(), SyncChange.objects.count()) == before
+
+    # Lowering round (from round 1 back to settled round 0) is also refused and writes nothing.
+    then_settled_r0 = _backup()
+    finance.reopen_mail(mail.pk, mode=PRIVATE)
+    before = snapshot(), SyncChange.objects.count()
+    with pytest.raises(services.TakeBackRuleRefused) as round_err:
+        _take(then_settled_r0, BANK_MAIL, mail.pk)
+    assert round_err.value.public_message == (
+        "Chưa lấy lại được: Muốn ghi lại khoản này thì bấm “Đưa lại” ở trang “Thư đã đọc”."
+    )
+    assert (snapshot(), SyncChange.objects.count()) == before
 
 
 def test_clashes_refuse_with_the_clash_text(

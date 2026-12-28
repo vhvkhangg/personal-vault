@@ -20,7 +20,7 @@ from django.db.models import Exists, OuterRef, Q, QuerySet
 from apps.vault.adapters import old_unsent_revs as old_unsent_revs
 from apps.vault.dependents import Dependent, deleted_dependents
 from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, SyncOperation
-from apps.vault.received_records import was_received
+from apps.vault.received_records import was_received, was_restored
 from shared.ids import new_id
 
 
@@ -149,6 +149,28 @@ def insert_record(row: SyncedRow, *, rev: UUID | None = None) -> None:
         rev is None
         or SyncChange.objects.filter(entity=entity, entity_id=row.pk).exists()
         or was_received(entity, row.pk)
+        or was_restored()
+    ):
+        row.rev = new_id()
+    else:
+        row.rev = rev
+    row.save(force_insert=True)
+    record_change(entity, row.pk, base_rev=None, rev=row.rev)
+
+
+@transaction.atomic
+def insert_worked_out(row: SyncedRow, *, rev: UUID) -> None:
+    """Insert a new synced row with a worked-out `rev`, even on a machine restored from a backup.
+
+    Only for `BankMail` and its transactions (docs/modules/budgets-repeats-mail.md → Two
+    machines): safe because a mail is never deleted and a transaction brought back gets a new
+    id (`round` + 1), so an old version sent again after a restore is recognised as already
+    passed and the newer one comes back. Still falls back to a fresh rev when this machine
+    has a known own change, applied change or conflict for this exact id.
+    """
+    entity = entity_of(row)
+    if SyncChange.objects.filter(entity=entity, entity_id=row.pk).exists() or was_received(
+        entity, row.pk
     ):
         row.rev = new_id()
     else:

@@ -7,8 +7,8 @@ from uuid import UUID
 
 from django.db import IntegrityError
 
-from apps.finance import displays, selectors, services
-from apps.finance.models import Category, LedgerEntry, Recurring, Wallet
+from apps.finance import bank_mails, displays, selectors, services
+from apps.finance.models import BankMail, Category, LedgerEntry, MailState, Recurring, Wallet
 from apps.vault.record_checks import Edit
 from apps.vault.selectors import VaultError
 from shared.money import format_amount
@@ -53,6 +53,7 @@ def check_edited_category(edit: Edit[Category]) -> None:
 
 def check_edited_wallet(edit: Edit[Wallet]) -> None:
     wallet, current = edit.row, selectors.stored_wallet(edit.row.pk)
+    services.check_mail_tails(wallet.mail_tails)
     if current is None or wallet.opened_on != current.opened_on:
         services.check_opened_on(wallet.opened_on, now=edit.now)
     if current is not None:
@@ -62,18 +63,37 @@ def check_edited_wallet(edit: Edit[Wallet]) -> None:
 
 
 def check_edited_ledger_entry(edit: Edit[LedgerEntry]) -> None:
-    """All its fields, and `entry_id`: an entry may not leave a closed wallet either."""
+    """All its fields, and `entry_id`: an entry may not leave a closed wallet or lose its mail."""
     entry = edit.row
-    services.check_ledger_entry(
-        mode=edit.mode, now=edit.now, entry_id=entry.pk,
-        values={
-            "flow": entry.flow, "wallet": entry.wallet_id, "category": entry.category_id,
-            "to_wallet": entry.to_wallet_id, "occurred_on": entry.occurred_on, "note": entry.note,
-            "amount": _typed(edit, entry.amount, entry.wallet_id),
-            "to_amount": _typed(edit, entry.to_amount, entry.to_wallet_id),
-            "not_duplicate": entry.not_duplicate,
-        },
-    )  # fmt: skip
+    current = selectors.get_ledger_entry(entry.pk, mode=edit.mode)
+    if entry.mail_id != current.mail_id:
+        raise services.InvalidLedgerValue
+    values: dict[str, object] = {
+        "flow": entry.flow,
+        "wallet": entry.wallet_id,
+        "category": entry.category_id,
+        "to_wallet": entry.to_wallet_id,
+        "occurred_on": entry.occurred_on,
+        "note": entry.note,
+        "amount": _typed(edit, entry.amount, entry.wallet_id),
+        "to_amount": _typed(edit, entry.to_amount, entry.to_wallet_id),
+        "not_duplicate": entry.not_duplicate,
+    }
+    if current.mail_id is not None or (entry.remember and not current.remember):
+        values["remember"] = entry.remember
+    services.check_ledger_entry(mode=edit.mode, now=edit.now, entry_id=entry.pk, values=values)
+
+
+def check_edited_bank_mail(edit: Edit[BankMail]) -> None:
+    """A mail's round never goes down, and a settled mail cannot become waiting here."""
+    mail = edit.row
+    current = selectors.bank_mail_rows(mode=edit.mode).filter(pk=mail.pk).first()
+    if current is None:
+        return
+    if mail.round < current.round or (
+        current.state == MailState.SETTLED and mail.state == MailState.WAITING
+    ):
+        raise services.BankMailReopenOnly
 
 
 def check_edited_recurring(edit: Edit[Recurring]) -> None:
@@ -104,6 +124,17 @@ def ledger_entry_names(ids: Collection[UUID], *, mode: PrivacyMode) -> dict[UUID
         selectors.ledger_rows(mode=mode).filter(pk__in=ids), mode=mode
     )
     return {entry.pk: displays.ledger_conflict_name(entry) for entry in rows}
+
+
+def bank_mail_names(ids: Collection[UUID], *, mode: PrivacyMode) -> dict[UUID, str]:
+    """Human-readable bank mail summary for conflicts, with payee name only (never the account)."""
+    rows = selectors.bank_mail_rows(mode=mode).filter(pk__in=ids)
+    return {
+        mail.pk: displays.bank_mail_conflict_name(
+            mail, payee_display=bank_mails.payee_name(mail.kind, mail.payee)
+        )
+        for mail in rows
+    }
 
 
 def _typed(

@@ -493,6 +493,38 @@ def has_hidden_conflict(*, mode: PrivacyMode) -> bool:
     return open_conflicts_seen(mode=mode)[1]
 
 
+def records_in_conflict(entity: str) -> set[UUID]:
+    """Ids with an open conflict for a kind that is never NSFW; returns ids only, for a
+    yes-or-no guard."""
+    return set(_open_conflicts().filter(entity=entity).values_list("entity_id", flat=True))
+
+
+def incoming_conflict_links(entity: str, column: str) -> set[UUID]:
+    """UUIDs named in `column` of open conflicts' incoming records, for a kind that is never
+    NSFW; returns ids only, for a yes-or-no guard."""
+    found: set[UUID] = set()
+    for conflict in _open_conflicts().filter(entity=entity).only("incoming"):
+        try:
+            item = conflict.incoming_item()
+        except ValueError, TypeError:
+            continue
+        if not isinstance(item, dict):
+            continue
+        record = item.get("record")
+        if not isinstance(record, dict):
+            continue
+        row = record.get("row")
+        if not isinstance(row, dict):
+            continue
+        raw_id = row.get(column)
+        if isinstance(raw_id, str):
+            try:
+                found.add(UUID(raw_id))
+            except ValueError:
+                continue
+    return found
+
+
 @dataclass(frozen=True)
 class _ConflictLinks:
     """`comparison.LinkNames` for a conflict: only what this machine and the mode know."""

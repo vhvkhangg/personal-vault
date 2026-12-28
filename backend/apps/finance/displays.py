@@ -1,7 +1,31 @@
 """Shared labels for the finance admin, conflict comparison and Markdown export."""
 
-from apps.finance.models import Category, LedgerEntry, Recurring
+from datetime import date
+from typing import Protocol
+
+from django.utils import timezone
+
+from apps.finance.models import (
+    WALLET_CLOSED_MESSAGE,
+    BankMail,
+    BankMailKind,
+    Category,
+    LedgerEntry,
+    Recurring,
+    WaitingReason,
+)
 from shared.money import display_amount, display_rate
+
+
+class WaitingMailDisplay(Protocol):
+    @property
+    def reason(self) -> WaitingReason | None: ...
+    @property
+    def announced_before(self) -> date | None: ...
+    @property
+    def amount(self) -> int | None: ...
+    @property
+    def mail(self) -> BankMail: ...
 
 
 def category_path(category: Category) -> str:
@@ -54,6 +78,60 @@ def look_alike_text(entry: LedgerEntry) -> str:
 def ledger_conflict_name(entry: LedgerEntry) -> str:
     parts = (f"{entry.occurred_on:%d/%m/%Y}", amount_text(entry), wallet_text(entry), entry.note)
     return " · ".join(part for part in parts if part)
+
+
+def bank_mail_kind_prefix(kind: BankMailKind | str) -> str:
+    if kind in (BankMailKind.MB_TRANSFER, BankMailKind.MB_CARD):
+        return "Thư MB"
+    if kind == BankMailKind.MOMO:
+        return "Thư MoMo"
+    return "Thư ngân hàng"
+
+
+def bank_mail_conflict_name(mail: BankMail, *, payee_display: str) -> str:
+    moment = mail.occurred_at if mail.occurred_at is not None else mail.sent_at
+    day = timezone.localdate(moment)
+    base = f"{bank_mail_kind_prefix(mail.kind)} ngày {day:%d/%m/%Y}"
+    return f"{base} · {payee_display}" if payee_display else base
+
+
+def waiting_reason_text(row: WaitingMailDisplay) -> str:
+    """Vietnamese explanation shown for a waiting bank mail row."""
+    match row.reason:
+        case None:
+            return ""
+        case WaitingReason.CHECK_FAILED:
+            return "Không chắc thư này do ngân hàng gửi. Mở thư kiểm tra trước khi ghi."
+        case WaitingReason.NOT_READ:
+            return (
+                "App không đọc được thư này. Bấm “Mở thư”, rồi “Sửa rồi ghi” để tự điền, "
+                "hoặc “Bỏ qua”."
+            )
+        case WaitingReason.ANNOUNCED_BEFORE:
+            day_text = (
+                f"{row.announced_before:%d/%m/%Y}" if row.announced_before is not None else ""
+            )
+            return f"Có thể khoản này đã được báo ở thư ngày {day_text}. Trùng thì bấm “Bỏ qua”."
+        case WaitingReason.MOMO_OTHER_SOURCE:
+            return (
+                f"Trả bằng “{row.mail.paid_from}”, không phải Ví MoMo: chọn ví. "
+                "MB cũng báo khoản này thì chỉ ghi một thư."
+            )
+        case WaitingReason.UNKNOWN_TAIL:
+            return f"Chọn ví cho số cuối {row.mail.tail} ở trên trước."
+        case WaitingReason.SHARED_TAIL:
+            return "Hai ví cùng số cuối này: chọn ví."
+        case WaitingReason.CLOSED_WALLET:
+            return WALLET_CLOSED_MESSAGE
+        case WaitingReason.BEFORE_WALLET_START:
+            return (
+                "Trước ngày bắt đầu của ví: số dư đầu có thể đã tính khoản này. "
+                "Đúng vậy thì bấm “Bỏ qua”."
+            )
+        case WaitingReason.FOREIGN_AMOUNT:
+            if row.amount is not None:
+                return "Ước tính từ lần trước: sửa theo số ngân hàng đã trừ."
+            return "Nhập số tiền ngân hàng đã trừ."
 
 
 def ledger_rate(entry: LedgerEntry) -> str:

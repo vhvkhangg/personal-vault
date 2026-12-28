@@ -90,6 +90,7 @@ def create_wallet(request: HttpRequest, payload: WalletIn) -> Status[Wallet]:
         names=[vault.NewName(n.text, n.language) for n in payload.names],
         wallet_type=payload.wallet_type, currency_id=payload.currency,
         opening_balance=payload.opening_balance, opened_on=payload.opened_on, note=payload.note,
+        mail_tails=payload.mail_tails,
     )  # fmt: skip
     return Status(201, selectors.with_wallet_details(wallet, mode=mode))
 

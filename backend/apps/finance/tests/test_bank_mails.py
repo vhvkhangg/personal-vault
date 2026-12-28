@@ -5,14 +5,24 @@ from __future__ import annotations
 import logging
 import time
 import unicodedata
-from datetime import date
+from datetime import datetime
 from email.message import EmailMessage
+from zoneinfo import ZoneInfo
 
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from apps.finance.bank_mails import ReadMail, _clean_text, labelled, payee_key, read_mail
+from apps.finance.bank_mails import (
+    ReadMail,
+    _clean_text,
+    is_momo_transfer,
+    labelled,
+    mail_note,
+    payee_key,
+    payee_name,
+    read_mail,
+)
 from apps.finance.models import BankMailKind, MailProblem
 from apps.finance.tests.mail_samples import (
     DEFAULT_MINOR_UNITS,
@@ -31,6 +41,8 @@ from apps.finance.tests.mail_samples import (
     momo_mail,
     render_rows,
 )
+
+VN = ZoneInfo("Asia/Ho_Chi_Minh")
 
 
 def _assert_utf8_text_fields(result: ReadMail) -> None:
@@ -51,7 +63,7 @@ def _assert_utf8_text_fields(result: ReadMail) -> None:
 def _assert_empty_fields(result: ReadMail) -> None:
     assert result.is_other is False
     assert result.subject == ""
-    assert result.occurred_on is None
+    assert result.occurred_at is None
     assert result.amount_text == ""
     assert result.currency_code == ""
     assert result.payee == ""
@@ -79,14 +91,43 @@ def test_text_choices_match_spec_labels() -> None:
     ]
 
 
-def test_payee_key_ignores_case_spaces_and_composition_but_keeps_accents() -> None:
+def test_payee_key_ignores_case_spaces_and_composition_but_keeps_accents_and_signs() -> None:
     composed = unicodedata.normalize("NFC", "  Cửa   Hàng   Cà Phê  ")
     decomposed = unicodedata.normalize("NFD", "cửa hàng cà phê")
     assert payee_key(composed) == payee_key(decomposed)
     assert payee_key("Cà phê") != payee_key("Ca phe")
+    assert payee_key("C++") != payee_key("C")
+    assert payee_key("H&M") != payee_key("HM")
     assert payee_key("NGUYEN VAN TEST - 0000111122 (VCB)") != payee_key(
         "NGUYEN VAN TEST - 0000333344 (VCB)"
     )
+
+
+def test_payee_name_and_mail_note_and_momo_transfer_helpers() -> None:
+    assert (
+        payee_name(BankMailKind.MB_TRANSFER, "NGUYEN VAN TEST - 0000111122 (VCB)")
+        == "NGUYEN VAN TEST"
+    )
+    assert (
+        payee_name(BankMailKind.MB_TRANSFER, "CONG TY THU - CHI NHANH 1 - 0000111122")
+        == "CONG TY THU - CHI NHANH 1"
+    )
+    assert payee_name(BankMailKind.MB_CARD, "HIGHLANDS COFFEE") == "HIGHLANDS COFFEE"
+    assert payee_name(BankMailKind.MOMO, "Cửa hàng thử") == "Cửa hàng thử"
+    assert payee_name(BankMailKind.MB_TRANSFER, "") == ""
+
+    assert (
+        mail_note(BankMailKind.MB_TRANSFER, "NGUYEN VAN TEST - 0000111122", "chuyen tien an trua")
+        == "NGUYEN VAN TEST · chuyen tien an trua"
+    )
+    assert mail_note(BankMailKind.MB_CARD, "HIGHLANDS COFFEE", "") == "HIGHLANDS COFFEE"
+    assert len(mail_note(BankMailKind.MB_TRANSFER, "TEN - 0000111122", "x" * 300)) == 200
+
+    assert is_momo_transfer(BankMailKind.MOMO, "Chuyển tiền đến bạn") is True
+    assert is_momo_transfer(BankMailKind.MOMO, "  CHUYỂN   TIỀN  ") is True
+    assert is_momo_transfer(BankMailKind.MOMO, unicodedata.normalize("NFD", "Chuyển tiền")) is True
+    assert is_momo_transfer(BankMailKind.MOMO, "Cửa hàng cà phê") is False
+    assert is_momo_transfer(BankMailKind.MB_CARD, "Chuyển tiền") is False
 
 
 # --- 1. Valid mails: each kind, layouts, encodings, entities --------------------------
@@ -101,7 +142,7 @@ def test_mb_transfer_reads_every_field_across_encodings(encoding: Encoding) -> N
         problem=MailProblem.NONE,
         is_other=False,
         subject="",
-        occurred_on=date(2026, 12, 25),
+        occurred_at=datetime(2026, 12, 25, 9, 15, 0, tzinfo=VN),
         amount_text="150000",
         currency_code="VND",
         payee="NGUYEN VAN TEST - 0000111122",
@@ -129,7 +170,7 @@ def test_mb_card_reads_every_field_vnd_and_foreign(encoding: Encoding) -> None:
         problem=MailProblem.NONE,
         is_other=False,
         subject="",
-        occurred_on=date(2026, 12, 25),
+        occurred_at=datetime(2026, 12, 25, 8, 30, 0, tzinfo=VN),
         amount_text="45000",
         currency_code="VND",
         payee="TIEM CA PHE THU",
@@ -173,7 +214,7 @@ def test_momo_reads_every_field_for_wallet_and_other_source(encoding: Encoding) 
         problem=MailProblem.NONE,
         is_other=False,
         subject="",
-        occurred_on=date(2026, 12, 25),
+        occurred_at=datetime(2026, 12, 25, 14, 20, 0, tzinfo=VN),
         amount_text="65000",
         currency_code="VND",
         payee="Cửa hàng thử nghiệm",
@@ -217,8 +258,10 @@ def test_html_entities_nbsp_zero_width_br_and_skipped_tags() -> None:
         "<script>const x = 'Nội dung';</script></head>"
         "<body>"
         "<h1>Thông báo thẻ</h1>"
-        "<p>THÔNG&nbsp;TIN\u200b THẺ:<br/>400000....4321</p>"
-        "<ul><li>Ngày,&nbsp;&nbsp;giờ giao dịch:</li><li>2026-12-25&nbsp;08:30:00</li></ul>"
+        "<p>Kính chào quý khách,<br/>MB xin thông báo giao dịch thẻ.</p>"
+        "<div><div><br/>THÔNG&nbsp;TIN\u200b THẺ:<br/></div>"
+        "<div><br/>400000....4321<br/></div></div>"
+        "<ul><li>Ngày,&nbsp;&nbsp;giờ giao dịch:</li><li>2026-12-25&nbsp;08:30:05</li></ul>"
         "<table><tr><th>Giao dịch gần nhất</th><td>-45,000&nbsp;VND</td></tr>"
         "<tr><th>Nội dung:</th><td>H&amp;M&nbsp;&nbsp;&quot;Shop\u200c&quot;\ufeff</td></tr>"
         "</table>"
@@ -234,7 +277,7 @@ def test_html_entities_nbsp_zero_width_br_and_skipped_tags() -> None:
     result = read_mail(raw, minor_units=DEFAULT_MINOR_UNITS)
     assert result.kind is BankMailKind.MB_CARD
     assert result.problem is MailProblem.NONE
-    assert result.occurred_on == date(2026, 12, 25)
+    assert result.occurred_at == datetime(2026, 12, 25, 8, 30, 5, tzinfo=VN)
     assert result.amount_text == "45000"
     assert result.currency_code == "VND"
     assert result.tail == "4321"
@@ -500,14 +543,17 @@ def test_empty_values_spacer_cells_and_label_as_value() -> None:
     assert empty_content.content == ""
     assert empty_content.reference == "FT26359000001"
 
-    # A value that is itself one of that reader's labels is not read (even with <br>).
+    # A value that is itself one of that reader's labels is not read.
     label_as_value = build_raw_mail(
         sender=MB_CARD_SENDER,
         subject=MB_CARD_SUBJECT,
         html_body=(
-            "<p>Ngày, giờ giao dịch<br>2026-12-25 08:30:00<br>"
-            "Giao dịch gần nhất<br>-45,000 VND<br>"
-            "Nội dung<br>Thông tin thẻ:<br>400000....4321</p>"
+            "<table>"
+            "<tr><td>Ngày, giờ giao dịch</td><td>2026-12-25 08:30:00</td></tr>"
+            "<tr><td>Giao dịch gần nhất</td><td>-45,000 VND</td></tr>"
+            "<tr><td>Nội dung</td><td>Thông tin thẻ:</td></tr>"
+            "<tr><td>Thông tin thẻ</td><td>400000....4321</td></tr>"
+            "</table>"
         ),
         auth_results=dmarc_pass("mbbank.com.vn"),
     )
@@ -520,6 +566,120 @@ def test_empty_values_spacer_cells_and_label_as_value() -> None:
     )
     assert transfer_label_as_content.problem is MailProblem.NOT_READ
     _assert_empty_fields(transfer_label_as_content)
+
+
+def test_br_inside_value_or_label_is_not_read_but_becomes_space_in_content() -> None:
+    # A value broken by <br> (like `65<br>.000`) must not be read as `65`.
+    broken_momo = momo_mail(amount="65<br>.000", escape=False)
+    res_momo = read_mail(broken_momo, minor_units=DEFAULT_MINOR_UNITS)
+    assert res_momo.kind is BankMailKind.MOMO
+    assert res_momo.problem is MailProblem.NOT_READ
+    _assert_empty_fields(res_momo)
+
+    broken_card_val = mb_card_mail(payee="SHOP<br>NAME", escape=False)
+    res_card_val = read_mail(broken_card_val, minor_units=DEFAULT_MINOR_UNITS)
+    assert res_card_val.kind is BankMailKind.MB_CARD
+    assert res_card_val.problem is MailProblem.NOT_READ
+    _assert_empty_fields(res_card_val)
+
+    broken_label = mb_card_mail(
+        rows=[
+            ("Thông tin<br>thẻ", "400000....4321"),
+            ("Ngày, giờ giao dịch", "2026-12-25 08:30:00"),
+            ("Giao dịch gần nhất", "-45,000 VND"),
+            ("Nội dung", "TIEM CA PHE THU"),
+        ],
+        escape=False,
+    )
+    res_broken_label = read_mail(broken_label, minor_units=DEFAULT_MINOR_UNITS)
+    assert res_broken_label.kind is BankMailKind.MB_CARD
+    assert res_broken_label.problem is MailProblem.NOT_READ
+    _assert_empty_fields(res_broken_label)
+
+    # <br> in transfer content becomes a space.
+    br_content = mb_transfer_mail(content="chuyen tien<br/>an trua<br>hom nay", escape=False)
+    res_content = read_mail(br_content, minor_units=DEFAULT_MINOR_UNITS)
+    assert res_content.problem is MailProblem.NONE
+    assert res_content.content == "chuyen tien an trua hom nay"
+
+
+def test_status_is_checked_in_mb_card_and_momo_when_present() -> None:
+    for ok_status in ("Giao dịch thành công", "Thành công"):
+        card_ok = read_mail(
+            mb_card_mail(
+                rows=[
+                    ("Thông tin thẻ", "400000....4321"),
+                    ("Ngày, giờ giao dịch", "2026-12-25 08:30:00"),
+                    ("Giao dịch gần nhất", "-45,000 VND"),
+                    ("Nội dung", "TIEM CA PHE THU"),
+                    ("Tình trạng", ok_status),
+                ]
+            ),
+            minor_units=DEFAULT_MINOR_UNITS,
+        )
+        assert card_ok.problem is MailProblem.NONE
+
+        momo_ok = read_mail(
+            momo_mail(
+                rows=[
+                    ("Thời gian", "2026-12-25 14:20:00"),
+                    ("Mã giao dịch", "99000111222"),
+                    ("Dịch vụ", "Cửa hàng thử nghiệm"),
+                    ("Nguồn tiền", "Ví MoMo"),
+                    ("Tổng cộng", "65.000"),
+                    ("Tình trạng", ok_status),
+                ]
+            ),
+            minor_units=DEFAULT_MINOR_UNITS,
+        )
+        assert momo_ok.problem is MailProblem.NONE
+
+    for bad_status in ("Giao dịch không thành công", "Thất bại", "Đang xử lý", ""):
+        card_bad = read_mail(
+            mb_card_mail(
+                rows=[
+                    ("Thông tin thẻ", "400000....4321"),
+                    ("Ngày, giờ giao dịch", "2026-12-25 08:30:00"),
+                    ("Giao dịch gần nhất", "-45,000 VND"),
+                    ("Nội dung", "TIEM CA PHE THU"),
+                    ("Tình trạng", bad_status),
+                ]
+            ),
+            minor_units=DEFAULT_MINOR_UNITS,
+        )
+        assert card_bad.kind is BankMailKind.MB_CARD
+        assert card_bad.problem is MailProblem.NOT_READ
+        _assert_empty_fields(card_bad)
+
+        momo_bad = read_mail(
+            momo_mail(
+                rows=[
+                    ("Thời gian", "2026-12-25 14:20:00"),
+                    ("Mã giao dịch", "99000111222"),
+                    ("Dịch vụ", "Cửa hàng thử nghiệm"),
+                    ("Nguồn tiền", "Ví MoMo"),
+                    ("Tổng cộng", "65.000"),
+                    ("Tình trạng", bad_status),
+                ]
+            ),
+            minor_units=DEFAULT_MINOR_UNITS,
+        )
+        assert momo_bad.kind is BankMailKind.MOMO
+        assert momo_bad.problem is MailProblem.NOT_READ
+        _assert_empty_fields(momo_bad)
+
+
+def test_mb_transfer_account_currency_must_match_amount_currency() -> None:
+    mismatch = mb_transfer_mail(amount="(USD) 10.00", account="MB - 0000996789 (VND)")
+    res = read_mail(mismatch, minor_units=DEFAULT_MINOR_UNITS)
+    assert res.kind is BankMailKind.MB_TRANSFER
+    assert res.problem is MailProblem.NOT_READ
+    _assert_empty_fields(res)
+
+    matching = mb_transfer_mail(amount="(USD) 10.00", account="MB - 0000996789 (USD)")
+    ok = read_mail(matching, minor_units=DEFAULT_MINOR_UNITS)
+    assert ok.problem is MailProblem.NONE
+    assert (ok.currency_code, ok.amount_text) == ("USD", "10")
 
 
 def test_missing_closing_head_tag_still_reads_body() -> None:
@@ -1019,7 +1179,7 @@ def test_failed_dmarc_marks_check_failed_and_still_reads_fields(
     assert result.kind is BankMailKind.MB_TRANSFER
     assert result.problem is MailProblem.CHECK_FAILED
     assert result.is_other is False
-    assert result.occurred_on == date(2026, 12, 25)
+    assert result.occurred_at == datetime(2026, 12, 25, 9, 15, 0, tzinfo=VN)
     assert result.amount_text == "150000"
     assert result.currency_code == "VND"
     assert result.payee == "NGUYEN VAN TEST - 0000111122"
@@ -1068,7 +1228,7 @@ def test_advertising_mail_is_other_with_subject_only() -> None:
     assert truncated.is_other is True
     assert len(truncated.subject) == 200
     assert truncated.subject == long_subject[:200]
-    assert truncated.occurred_on is None
+    assert truncated.occurred_at is None
     assert truncated.amount_text == ""
 
     unknown_other = read_mail(
@@ -1097,3 +1257,176 @@ def test_momo_known_subject_with_unknown_sender_is_check_failed() -> None:
     assert result.kind is BankMailKind.UNKNOWN
     assert result.problem is MailProblem.CHECK_FAILED
     _assert_empty_fields(result)
+
+
+def test_amount_normalizes_fraction_to_currency_decimals_and_drops_zero_fraction() -> None:
+    r_one = read_mail(mb_card_mail(amount="-12.3 USD"), minor_units=DEFAULT_MINOR_UNITS)
+    r_two = read_mail(mb_card_mail(amount="-12.30 USD"), minor_units=DEFAULT_MINOR_UNITS)
+    r_whole = read_mail(mb_card_mail(amount="-12 USD"), minor_units=DEFAULT_MINOR_UNITS)
+    r_zero_frac = read_mail(mb_card_mail(amount="-12.00 USD"), minor_units=DEFAULT_MINOR_UNITS)
+    assert r_one.problem is MailProblem.NONE
+    assert r_one.amount_text == "12.30"
+    assert r_two.amount_text == "12.30"
+    assert r_whole.amount_text == "12"
+    assert r_zero_frac.amount_text == "12"
+
+
+def test_value_cut_by_markup_and_br_status_are_not_read_for_card_and_momo() -> None:
+    # MoMo: 65<div>.000</div>, <p>65</p><p>.000</p>, and 65<div>&nbsp;</div>.000 must not read.
+    momo_div_html = (
+        "<table>"
+        "<tr><td>Thời gian</td><td>2026-12-25 14:20:00</td></tr>"
+        "<tr><td>Tổng cộng</td><td>65<div>.000</div></td></tr>"
+        "<tr><td>Dịch vụ</td><td>Cửa hàng MoMo</td></tr>"
+        "<tr><td>Mã giao dịch</td><td>MOMO999</td></tr>"
+        "<tr><td>Nguồn tiền</td><td>Ví MoMo</td></tr>"
+        "</table>"
+    )
+    momo_p_html = (
+        "<p>Thời gian</p><p>2026-12-25 14:20:00</p>"
+        "<p>Tổng cộng</p><p>65</p><p>.000</p>"
+        "<p>Dịch vụ</p><p>Cửa hàng MoMo</p>"
+        "<p>Mã giao dịch</p><p>MOMO999</p>"
+        "<p>Nguồn tiền</p><p>Ví MoMo</p>"
+    )
+    momo_nbsp_html = (
+        "<table>"
+        "<tr><td>Thời gian</td><td>2026-12-25 14:20:00</td></tr>"
+        "<tr><td>Tổng cộng</td><td>65<div>&nbsp;</div>.000</td></tr>"
+        "<tr><td>Dịch vụ</td><td>Cửa hàng MoMo</td></tr>"
+        "<tr><td>Mã giao dịch</td><td>MOMO999</td></tr>"
+        "<tr><td>Nguồn tiền</td><td>Ví MoMo</td></tr>"
+        "</table>"
+    )
+    for html in (momo_div_html, momo_p_html, momo_nbsp_html):
+        raw = build_raw_mail(
+            sender=MOMO_SENDER,
+            subject=MOMO_SUBJECT,
+            html_body=html,
+            auth_results=dmarc_pass("momo.vn"),
+        )
+        res = read_mail(raw, minor_units=DEFAULT_MINOR_UNITS)
+        assert res.kind is BankMailKind.MOMO
+        assert res.problem is MailProblem.NOT_READ
+
+    # MB transfer: (VND) 65<div>,000.00</div> and (VND) 65<div>&nbsp;</div>,000.00 must not read.
+    transfer_div_html = (
+        "<table>"
+        "<tr><td>Tình trạng</td><td>Giao dịch thành công</td></tr>"
+        "<tr><td>Ngày, giờ giao dịch</td><td>25-12-2026 08:30:05</td></tr>"
+        "<tr><td>Số tiền giao dịch</td><td>(VND) 65<div>,000.00</div></td></tr>"
+        "<tr><td>Người thụ hưởng</td><td>NGUYEN VAN TEST - 0000111122</td></tr>"
+        "<tr><td>Nội dung chuyển tiền</td><td>Test</td></tr>"
+        "<tr><td>Số tham chiếu</td><td>FT999</td></tr>"
+        "<tr><td>Tài khoản trích nợ</td><td>MB - 0000006789 (VND)</td></tr>"
+        "</table>"
+    )
+    transfer_nbsp_html = transfer_div_html.replace(
+        "(VND) 65<div>,000.00</div>", "(VND) 65<div>&nbsp;</div>,000.00"
+    )
+    for html in (transfer_div_html, transfer_nbsp_html):
+        raw = build_raw_mail(
+            sender=MB_TRANSFER_SENDER,
+            subject=MB_TRANSFER_SUBJECT,
+            html_body=html,
+            auth_results=dmarc_pass("mbbank.com.vn"),
+        )
+        res = read_mail(raw, minor_units=DEFAULT_MINOR_UNITS)
+        assert res.kind is BankMailKind.MB_TRANSFER
+        assert res.problem is MailProblem.NOT_READ
+
+    # MB card: shapes that parse validly without the next-piece check (amount / payee cut off).
+    card_div_html = (
+        "<table>"
+        "<tr><td>Ngày, giờ giao dịch</td><td>2026-12-25 08:30:05</td></tr>"
+        "<tr><td>Giao dịch gần nhất</td><td>-45 VND<div>,000</div></td></tr>"
+        "<tr><td>Nội dung</td><td>TIEM CA PHE</td></tr>"
+        "<tr><td>Thông tin thẻ</td><td>400000....4321</td></tr>"
+        "</table>"
+    )
+    card_nbsp_html = (
+        "<table>"
+        "<tr><td>Ngày, giờ giao dịch</td><td>2026-12-25 08:30:05</td></tr>"
+        "<tr><td>Giao dịch gần nhất</td><td>-45,000 VND</td></tr>"
+        "<tr><td>Nội dung</td><td>SHOP<div>&nbsp;</div>.COM</td></tr>"
+        "<tr><td>Thông tin thẻ</td><td>400000....4321</td></tr>"
+        "</table>"
+    )
+    card_p_html = (
+        "<p>Ngày, giờ giao dịch</p><p>2026-12-25 08:30:05</p>"
+        "<p>Giao dịch gần nhất</p><p>-45,000 VND</p>"
+        "<p>Nội dung</p><p>SHOP</p><p>, INC</p>"
+        "<p>Thông tin thẻ</p><p>400000....4321</p>"
+    )
+    for html in (card_div_html, card_nbsp_html, card_p_html):
+        raw = build_raw_mail(
+            sender=MB_CARD_SENDER,
+            subject=MB_CARD_SUBJECT,
+            html_body=html,
+            auth_results=dmarc_pass("mbbank.com.vn"),
+        )
+        res = read_mail(raw, minor_units=DEFAULT_MINOR_UNITS)
+        assert res.kind is BankMailKind.MB_CARD
+        assert res.problem is MailProblem.NOT_READ
+
+    # "Tình trạng:<br>Thất bại" inside one piece must make card and MoMo NOT_READ.
+    card_br_status = build_raw_mail(
+        sender=MB_CARD_SENDER,
+        subject=MB_CARD_SUBJECT,
+        html_body=(
+            "<table>"
+            "<tr><td>Tình trạng:<br>Thất bại</td><td></td></tr>"
+            "<tr><td>Ngày, giờ giao dịch</td><td>2026-12-25 08:30:05</td></tr>"
+            "<tr><td>Giao dịch gần nhất</td><td>-45,000 VND</td></tr>"
+            "<tr><td>Nội dung</td><td>TIEM CA PHE</td></tr>"
+            "<tr><td>Thông tin thẻ</td><td>400000....4321</td></tr>"
+            "</table>"
+        ),
+        auth_results=dmarc_pass("mbbank.com.vn"),
+    )
+    momo_br_status = build_raw_mail(
+        sender=MOMO_SENDER,
+        subject=MOMO_SUBJECT,
+        html_body=(
+            "<table>"
+            "<tr><td>Tình trạng:<br>Thất bại</td><td></td></tr>"
+            "<tr><td>Thời gian</td><td>2026-12-25 14:20:00</td></tr>"
+            "<tr><td>Tổng cộng</td><td>65.000</td></tr>"
+            "<tr><td>Dịch vụ</td><td>Cửa hàng MoMo</td></tr>"
+            "<tr><td>Mã giao dịch</td><td>MOMO999</td></tr>"
+            "<tr><td>Nguồn tiền</td><td>Ví MoMo</td></tr>"
+            "</table>"
+        ),
+        auth_results=dmarc_pass("momo.vn"),
+    )
+    assert (
+        read_mail(card_br_status, minor_units=DEFAULT_MINOR_UNITS).problem is MailProblem.NOT_READ
+    )
+    assert (
+        read_mail(momo_br_status, minor_units=DEFAULT_MINOR_UNITS).problem is MailProblem.NOT_READ
+    )
+
+
+def test_year_before_2000_is_not_read() -> None:
+    for occurred in ("0001-01-01 00:00:00", "1999-12-31 23:59:59"):
+        res = read_mail(mb_card_mail(occurred=occurred), minor_units=DEFAULT_MINOR_UNITS)
+        assert res.kind is BankMailKind.MB_CARD
+        assert res.problem is MailProblem.NOT_READ
+
+
+def test_payee_name_returns_empty_for_unshaped_mb_transfer_and_read_mail_hides_fields_in_repr() -> (
+    None
+):
+    assert payee_name(BankMailKind.MB_TRANSFER, "NGUYEN VAN A 0000111122") == ""
+    assert payee_name(BankMailKind.MB_TRANSFER, "0000111122") == ""
+    parsed = read_mail(
+        mb_transfer_mail(
+            payee="SECRET PAYEE - 0000111122 (VCB)",
+            content="SECRET CONTENT",
+            amount="(VND) 987,654.00",
+        ),
+        minor_units=DEFAULT_MINOR_UNITS,
+    )
+    text = repr(parsed)
+    for secret in ("SECRET PAYEE", "SECRET CONTENT", "987654", "0000111122"):
+        assert secret not in text

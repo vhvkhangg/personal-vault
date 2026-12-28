@@ -8,10 +8,12 @@ class FinanceConfig(AppConfig):
 
     def ready(self) -> None:
         from apps.finance.exports import EXPORTER, LEDGER_EXPORTER
-        from apps.finance.models import Category, LedgerEntry, Recurring, Wallet
+        from apps.finance.models import BankMail, Category, LedgerEntry, Recurring, Wallet
         from apps.finance.search_sources import wallet_text
         from apps.finance.services import check_wallet_delete
         from apps.finance.sync_checks import (
+            bank_mail_names,
+            check_edited_bank_mail,
             check_edited_category,
             check_edited_ledger_entry,
             check_edited_recurring,
@@ -40,6 +42,7 @@ class FinanceConfig(AppConfig):
         register_edit(Category, check_edited_category)
         register_edit(Wallet, check_edited_wallet)
         register_edit(LedgerEntry, check_edited_ledger_entry)
+        register_edit(BankMail, check_edited_bank_mail)
         register_edit(Recurring, check_edited_recurring)
         register_together(
             (
@@ -55,6 +58,25 @@ class FinanceConfig(AppConfig):
                 "finance.ledgerentry.to_wallet_id",
                 "finance.ledgerentry.to_amount",
                 "finance.ledgerentry.not_duplicate",
+                "finance.ledgerentry.mail_id",
+                "finance.ledgerentry.remember",
+            ),
+            (
+                "finance.bankmail.kind",
+                "finance.bankmail.mailbox",
+                "finance.bankmail.sent_at",
+                "finance.bankmail.occurred_at",
+                "finance.bankmail.amount_text",
+                "finance.bankmail.currency_code",
+                "finance.bankmail.payee",
+                "finance.bankmail.content",
+                "finance.bankmail.reference",
+                "finance.bankmail.tail",
+                "finance.bankmail.paid_from",
+                "finance.bankmail.subject",
+                "finance.bankmail.problem",
+                "finance.bankmail.state",
+                "finance.bankmail.round",
             ),
             (
                 "finance.budget.amount",
@@ -92,3 +114,4 @@ class FinanceConfig(AppConfig):
             }
         )
         register_names("finance.ledgerentry", ledger_entry_names)
+        register_names("finance.bankmail", bank_mail_names)

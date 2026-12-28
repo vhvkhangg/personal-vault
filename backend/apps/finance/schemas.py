@@ -160,6 +160,7 @@ class WalletIn(Schema):
     opening_balance: str
     opened_on: date | None = None
     note: str = ""
+    mail_tails: str = ""
 
 
 class WalletPatch(Schema):
@@ -171,6 +172,7 @@ class WalletPatch(Schema):
     opened_on: date | None = None  # The service rejects an explicit null with the date error.
     closed: bool | None = None
     note: str | None = None
+    mail_tails: str | None = None
 
 
 class WalletCurrencyOut(Schema):
@@ -187,6 +189,7 @@ class WalletOut(EntryOut):
     opened_on: date
     closed: bool
     note: str
+    mail_tails: str
 
     @staticmethod
     def resolve_opening_balance(wallet: Wallet) -> str:

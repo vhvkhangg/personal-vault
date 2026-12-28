@@ -22,6 +22,24 @@ def made_at(value: uuid.UUID) -> datetime | None:
     return _EPOCH + timedelta(milliseconds=value.time)
 
 
+def derived_id(at: datetime, text: str) -> uuid.UUID:
+    """Derive a deterministic UUIDv7 whose embedded UTC moment is `at` and whose lower bits
+    come from `text`."""
+    if at.tzinfo is None:
+        raise ValueError("derived_id requires an aware datetime")
+    ms = int((at.astimezone(UTC) - _EPOCH) // timedelta(milliseconds=1))
+    if not 0 <= ms < (1 << 48):
+        raise ValueError("derived_id timestamp out of UUIDv7 range")
+    prefix = ms.to_bytes(6, "big")
+    digest = hashlib.sha256(prefix + text.encode("utf-8")).digest()
+    raw = bytearray(prefix)
+    raw.append(0x70 | (digest[0] & 0x0F))
+    raw.append(digest[1])
+    raw.append(0x80 | (digest[2] & 0x3F))
+    raw.extend(digest[3:10])
+    return uuid.UUID(bytes=bytes(raw))
+
+
 def next_rev(base: uuid.UUID, change: str) -> uuid.UUID:
     """Derive a deterministic UUIDv7 rev from `base` and `change`.
 

@@ -59,6 +59,7 @@ from apps.vault.services.names import (
 from apps.vault.services.outbox import (
     delete_record,
     insert_record,
+    insert_worked_out,
     mark_revs_sent,
     mark_sent,
     move_sent_changes,
@@ -205,6 +206,7 @@ __all__ = [
     "group_has_multi_tag_entries",
     "index_piece",
     "insert_record",
+    "insert_worked_out",
     "load_reference_data",
     "mark_revs_sent",
     "mark_sent",

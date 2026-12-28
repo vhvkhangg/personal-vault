@@ -499,12 +499,21 @@ FINANCE_SELECTORS_OF_BOTH_MODES = {
         # Returns transaction ids only across every recorded turn (including repeats whose wallet
         # is in the trash) so nothing about such a repeat shows and restoring never clashes.
         "taken_entry_ids",
+        # Returns mail ids only across every transaction (including trashed wallets) and checks
+        # whether a bank mail id/message_id is already stored here.
+        "mail_ids_with_entries",
+        "bank_mail_exists",
         "filter_ledger_wallet", "filter_ledger_currency",
         "filter_ledger_category", "filter_ledger_period", "filter_ledger_source",
         "ledger_sum",
         "ledger_category_options",
     )
 }  # fmt: skip
+# Conflict guards for record kinds that are never NSFW; return ids only for a yes-or-no check.
+CONFLICT_GUARD_SELECTORS = {
+    ("sync/selectors.py", "records_in_conflict"),
+    ("sync/selectors.py", "incoming_conflict_links"),
+}
 
 
 def selector_functions_missing_mode(source: str) -> list[str]:
@@ -580,7 +589,10 @@ def test_selectors_take_the_privacy_mode() -> None:
         if path.relative_to(APPS_DIR).parts[0] not in SELECTOR_MODE_EXEMPT
         for name in selector_functions_missing_mode(path.read_text(encoding="utf-8"))
         if (path.relative_to(APPS_DIR).as_posix(), name)
-        not in PURE_SELECTOR_HELPERS | OFFICIAL_UNIT_SELECTORS | FINANCE_SELECTORS_OF_BOTH_MODES
+        not in PURE_SELECTOR_HELPERS
+        | OFFICIAL_UNIT_SELECTORS
+        | FINANCE_SELECTORS_OF_BOTH_MODES
+        | CONFLICT_GUARD_SELECTORS
     ]
     assert problems == []
 
@@ -1244,7 +1256,7 @@ def test_every_synced_record_has_an_edit_check_or_a_reason() -> None:
     checked = {model._meta.label_lower for model in record_checks._edit_checks}
     assert checked == {
         "vault.entry", "vault.taggroup", "finance.wallet", "finance.ledgerentry",
-        "finance.category", "finance.recurring", "feed.source", "people.person",
+        "finance.category", "finance.bankmail", "finance.recurring", "feed.source", "people.person",
     }  # fmt: skip
     assert not checked & set(NO_EDIT_CHECK)
     assert checked | set(NO_EDIT_CHECK) == kinds

@@ -1,6 +1,7 @@
-"""Wallets, categories, ledger entries, wallet checks, budgets and repeats."""
+"""Wallets, categories, ledger entries, wallet checks, budgets, repeats and bank mails."""
 
 from datetime import date
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from django.db import models
@@ -18,11 +19,18 @@ FIRST_OPENED_ON = date(1900, 1, 1)
 LAST_OPENED_ON = date(2100, 12, 31)
 FIRST_BUDGET_MONTH = date(1900, 1, 1)
 LAST_BUDGET_MONTH = date(2100, 12, 1)
+MAIL_TAILS_MAX_LENGTH = 200
 RECURRING_NAME_MAX_LENGTH = 200
 RECURRING_EVERY_MIN = 1
 RECURRING_EVERY_MAX = 12
 
 AMOUNT_LIMIT_MESSAGE = "Số tiền quá lớn."
+MAIL_TAILS_MESSAGE = "Ghi 4 số cuối, cách nhau bằng dấu phẩy, ví dụ: 6789, 4321; ví MoMo ghi momo."
+WALLET_CLOSED_MESSAGE = (
+    'Ví đã đóng: bỏ chọn "Đã đóng" ở ví rồi mới ghi, sửa hay xóa giao dịch của ví.'
+)
+BANK_MAIL_MESSAGE_ID_REQUIRED_MESSAGE = "Mã thư ngân hàng không được để trống."
+BANK_MAIL_SUBJECT_ONLY_OTHER_MESSAGE = "Chỉ thư khác mới lưu tiêu đề."
 BUDGET_AMOUNT_MESSAGE = (
     "Ngân sách là số dương, ví dụ 3000000, hoặc để trống. "
     "Không dùng dấu ngăn hàng nghìn; VND không có phần lẻ."
@@ -80,6 +88,7 @@ class LedgerFlow(models.TextChoices):
 class LedgerSource(models.TextChoices):
     MANUAL = "manual", "Tự nhập"
     REPEAT = "repeat", "Khoản lặp lại"
+    MAIL = "mail", "Thư ngân hàng"
 
 
 class RepeatUnit(models.TextChoices):
@@ -105,6 +114,26 @@ class MailProblem(models.TextChoices):
     NONE = "none", "Không"
     NOT_READ = "not_read", "Không đọc được"
     CHECK_FAILED = "check_failed", "Không chắc do ngân hàng gửi"
+
+
+class MailState(models.TextChoices):
+    WAITING = "waiting", "Đang chờ"
+    SETTLED = "settled", "Đã xử lý"
+    OTHER = "other", "Thư khác"
+
+
+class WaitingReason(StrEnum):
+    """Why a waiting bank mail needs the owner, in the spec's priority order."""
+
+    CHECK_FAILED = "check_failed"
+    NOT_READ = "not_read"
+    ANNOUNCED_BEFORE = "announced_before"
+    MOMO_OTHER_SOURCE = "momo_other_source"
+    UNKNOWN_TAIL = "unknown_tail"
+    SHARED_TAIL = "shared_tail"
+    CLOSED_WALLET = "closed_wallet"
+    BEFORE_WALLET_START = "before_wallet_start"
+    FOREIGN_AMOUNT = "foreign_amount"
 
 
 class Wallet(Entry):
@@ -133,6 +162,17 @@ class Wallet(Entry):
     )
     note = models.TextField(
         "ghi chú", blank=True, default="", help_text="Ví dụ: Ví dùng để chi tiêu hằng ngày."
+    )
+    mail_tails = models.CharField(
+        "số cuối trong thư",
+        max_length=MAIL_TAILS_MAX_LENGTH,
+        blank=True,
+        default="",
+        help_text=(
+            "Ví dụ: 6789, 4321. Ví MoMo ghi momo. "
+            "App tự điền khi bạn chọn ví ở trang Cần xem lại. "
+            "Hai thẻ trùng số cuối: ghi ở cả hai ví, app sẽ hỏi từng lần."
+        ),
     )
 
     class Meta:
@@ -196,6 +236,56 @@ class Category(models.Model):
         return str(self.pk)
 
 
+class BankMail(models.Model):
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    kind = models.CharField("loại thư", max_length=20, choices=BankMailKind.choices)
+    message_id = models.CharField("mã thư", max_length=64, unique=True)
+    mailbox = models.CharField("hộp thư", max_length=64)
+    sent_at = models.DateTimeField("lúc gửi")
+    occurred_at = models.DateTimeField("lúc giao dịch", null=True, blank=True)
+    amount_text = models.CharField("số tiền", max_length=30, blank=True, default="")
+    currency_code = models.CharField("tiền tệ", max_length=10, blank=True, default="")
+    payee = models.CharField("nơi nhận", max_length=200, blank=True, default="")
+    content = models.CharField("nội dung", max_length=500, blank=True, default="")
+    reference = models.CharField("số tham chiếu", max_length=64, blank=True, default="")
+    tail = models.CharField("số cuối", max_length=10, blank=True, default="")
+    paid_from = models.CharField("nguồn tiền", max_length=100, blank=True, default="")
+    subject = models.CharField("tiêu đề", max_length=200, blank=True, default="")
+    problem = models.CharField(
+        "vấn đề", max_length=20, choices=MailProblem.choices, default=MailProblem.NONE
+    )
+    state = models.CharField("trạng thái", max_length=20, choices=MailState.choices)
+    round = models.PositiveIntegerField("lần xử lý", default=0)
+    rev = models.UUIDField(default=new_id, editable=False)
+
+    class Meta:
+        verbose_name = "thư ngân hàng"
+        verbose_name_plural = "thư ngân hàng"
+        indexes = [
+            models.Index(fields=["state", "sent_at"], name="finance_bankmail_state_sent"),
+            models.Index(fields=["kind", "reference"], name="finance_bankmail_kind_ref"),
+            models.Index(
+                fields=["kind", "tail", "occurred_at"], name="finance_bankmail_card_match"
+            ),
+            models.Index(fields=["sent_at"], name="finance_bankmail_sent_at"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=~models.Q(message_id=""),
+                name="finance_bankmail_message_id_required",
+                violation_error_message=BANK_MAIL_MESSAGE_ID_REQUIRED_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=models.Q(state=MailState.OTHER) | models.Q(subject=""),
+                name="finance_bankmail_subject_only_other",
+                violation_error_message=BANK_MAIL_SUBJECT_ONLY_OTHER_MESSAGE,
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
 class LedgerEntry(models.Model):
     if TYPE_CHECKING:
         wallet_name: str | None
@@ -225,6 +315,19 @@ class LedgerEntry(models.Model):
         choices=LedgerSource.choices,
         default=LedgerSource.MANUAL,
         editable=False,
+    )
+    mail = models.OneToOneField(
+        BankMail,
+        models.SET_NULL,
+        related_name="entry",
+        null=True,
+        blank=True,
+        verbose_name="thư ngân hàng",
+    )
+    remember = models.BooleanField(
+        "lần sau tự ghi",
+        default=False,
+        help_text="Bật để lần sau thư từ cùng nơi nhận tự ghi với cùng lựa chọn.",
     )
     rev = models.UUIDField(default=new_id, editable=False)
 

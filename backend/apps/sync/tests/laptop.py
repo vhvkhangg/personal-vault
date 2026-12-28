@@ -29,9 +29,11 @@ from apps.fiction.tests.factories import T0, make_fiction
 from apps.film import services as film
 from apps.film.tests.factories import make_film
 from apps.finance import services as finance
-from apps.finance.models import LedgerFlow
+from apps.finance.adapters import RawMail
+from apps.finance.models import BankMail, LedgerFlow
 from apps.finance.tests.factories import NOW as FINANCE_NOW
 from apps.finance.tests.factories import make_category, make_wallet
+from apps.finance.tests.mail_samples import mb_card_mail
 from apps.knowledge.tests.factories import make_note
 from apps.location.models import Ward
 from apps.location.tests.factories import make_place
@@ -143,6 +145,31 @@ def populate() -> UUID:
         first_on=repeat_day,
     )
     finance.skip_turn(repeat.pk, repeat_day, mode=PRIVATE, now=FINANCE_NOW)
+    finance.update_wallet(wallet.pk, mode=PRIVATE, now=FINANCE_NOW, changes={"mail_tails": "4321"})
+    finance.take_mails(
+        [
+            RawMail(
+                "popmail1",
+                FINANCE_NOW,
+                mb_card_mail(
+                    occurred="2026-12-13 08:30:00",
+                    card="400000....4321",
+                    payee="SHOP CANARY-PRIVATE",
+                ),
+            )
+        ],
+        mailbox="a" * 64,
+        now=FINANCE_NOW,
+    )
+    mail = BankMail.objects.get(message_id="popmail1")
+    finance.enter_mail(
+        mail.pk,
+        mode=PRIVATE,
+        now=FINANCE_NOW,
+        values={"flow": LedgerFlow.EXPENSE, "category": category.pk},
+        remember=True,
+        expected_state=None,
+    )
     make_category("Con", parent_id=category.pk)
     story = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
     fiction.add_chapter(

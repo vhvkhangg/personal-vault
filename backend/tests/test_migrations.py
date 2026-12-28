@@ -1011,6 +1011,104 @@ def test_finance_repeats_migrates_forward_and_backward() -> None:
 
 
 @pytest.mark.django_db(transaction=True)
+def test_finance_bank_mail_migrates_forward_and_backward() -> None:
+    from datetime import UTC, date, datetime
+
+    from apps.finance.models import (
+        BankMail,
+        BankMailKind,
+        Category,
+        CategoryFlow,
+        LedgerEntry,
+        LedgerFlow,
+        LedgerSource,
+        MailProblem,
+        MailState,
+        Wallet,
+    )
+    from apps.vault.models import Currency
+
+    currency = Currency.objects.create(
+        code="TBM", name_vi="Thử thư ngân hàng", name_en="Bank mail test", symbol="B", minor_units=0
+    )
+    wallet = Wallet.objects.create(
+        kind="finance.wallet",
+        wallet_type="bank",
+        currency=currency,
+        opening_balance=100_000,
+        opened_on=date(2026, 1, 1),
+    )
+    category = Category.objects.create(
+        name="Thử thư ngân hàng", normalized="thu thu ngan hang", flow=CategoryFlow.EXPENSE
+    )
+    previous = ("finance", "0010_repeats")
+    call_command("migrate", *previous, verbosity=0)
+    old_apps = MigrationExecutor(connection).loader.project_state([previous]).apps
+    old_ledger = old_apps.get_model("finance", "LedgerEntry")
+    entry_id = old_ledger.objects.create(
+        flow="expense",
+        wallet_id=wallet.pk,
+        category_id=category.pk,
+        amount=45_000,
+        occurred_on=date(2026, 12, 1),
+        note="Giao dịch trước thư ngân hàng",
+    ).pk
+    try:
+        assert "finance_bankmail" not in connection.introspection.table_names()
+
+        call_command("migrate", "finance", verbosity=0)
+        assert "finance_bankmail" in connection.introspection.table_names()
+        migrated_wallet = Wallet.objects.get(pk=wallet.pk)
+        assert migrated_wallet.mail_tails == ""
+        migrated_entry = LedgerEntry.objects.get(pk=entry_id)
+        assert (migrated_entry.mail_id, migrated_entry.remember) == (None, False)
+
+        mail = BankMail.objects.create(
+            kind=BankMailKind.MB_CARD,
+            message_id="mig123",
+            mailbox="a" * 64,
+            sent_at=datetime(2026, 12, 25, 1, 0, tzinfo=UTC),
+            occurred_at=datetime(2026, 12, 25, 1, 0, tzinfo=UTC),
+            amount_text="45000",
+            currency_code="VND",
+            payee="TIEM THU",
+            tail="4321",
+            problem=MailProblem.NONE,
+            state=MailState.SETTLED,
+            round=0,
+        )
+        mail_entry = LedgerEntry.objects.create(
+            flow=LedgerFlow.EXPENSE,
+            wallet=wallet,
+            category=category,
+            amount=45_000,
+            occurred_on=date(2026, 12, 25),
+            note="TIEM THU",
+            source=LedgerSource.MAIL,
+            mail=mail,
+            remember=True,
+        )
+        assert mail_entry.mail_id == mail.pk
+        with pytest.raises(IntegrityError), transaction.atomic():
+            BankMail.objects.create(
+                kind=BankMailKind.MB_CARD,
+                message_id="mig124",
+                mailbox="a" * 64,
+                sent_at=datetime(2026, 12, 25, 1, 0, tzinfo=UTC),
+                subject="Tiêu đề sai trạng thái",
+                problem=MailProblem.NONE,
+                state=MailState.WAITING,
+                round=0,
+            )
+
+        call_command("migrate", *previous, verbosity=0)
+        assert "finance_bankmail" not in connection.introspection.table_names()
+        assert old_ledger.objects.filter(pk=entry_id).exists()
+    finally:
+        call_command("migrate", "finance", verbosity=0)
+
+
+@pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize(
     ("app", "number"),
     [

@@ -2,7 +2,7 @@
 ledger still go through the vault's filter, and a read that touches neither takes no mode."""
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import date
 from typing import cast
 from uuid import UUID
@@ -12,6 +12,7 @@ from django.db.models.functions import Coalesce
 
 from apps.finance.models import (
     DEFAULT_CURRENCY_CODE,
+    BankMail,
     Budget,
     Category,
     CategoryFlow,
@@ -157,7 +158,7 @@ def get_category(category_id: UUID) -> Category:
 
 def ledger_rows(*, mode: PrivacyMode) -> QuerySet[LedgerEntry]:
     rows = LedgerEntry.objects.select_related(
-        "wallet__currency", "to_wallet__currency", "category__parent"
+        "wallet__currency", "to_wallet__currency", "category__parent", "mail"
     )
     return vault.visible_links(rows, mode=mode, ends=("wallet", "to_wallet"))
 
@@ -361,6 +362,31 @@ def get_wallet_check(
 def budget_rows(*, mode: PrivacyMode) -> QuerySet[Budget]:
     del mode  # finance has no hidden record
     return Budget.objects.select_related("category__parent", "currency")
+
+
+def bank_mail_rows(*, mode: PrivacyMode) -> QuerySet[BankMail]:
+    del mode  # finance has no hidden record
+    return BankMail.objects.all()
+
+
+def bank_mail_exists(*, mail_id: UUID, message_id: str) -> bool:
+    """Whether a bank mail with this id or Gmail message_id is already stored here."""
+    return BankMail.objects.filter(Q(pk=mail_id) | Q(message_id=message_id)).exists()
+
+
+def mail_ids_with_entries(mail_ids: Collection[UUID]) -> set[UUID]:
+    """Mail ids that already have a transaction, including transactions of trashed wallets:
+    returns ids only so a mail with a transaction is never treated as unentered."""
+    unique_ids = list(dict.fromkeys(mail_ids))
+    if not unique_ids:
+        return set()
+    return {
+        mail_id
+        for mail_id in LedgerEntry.objects.filter(mail_id__in=unique_ids).values_list(
+            "mail_id", flat=True
+        )
+        if mail_id is not None
+    }
 
 
 def default_currency(*, mode: PrivacyMode) -> Currency:

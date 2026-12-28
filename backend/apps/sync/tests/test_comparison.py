@@ -299,7 +299,25 @@ TOGETHER = {
     ("finance.wallet.currency_id", "finance.wallet.opening_balance", "finance.wallet.opened_on"),
     ("finance.ledgerentry.flow", "finance.ledgerentry.wallet_id", "finance.ledgerentry.amount",
      "finance.ledgerentry.category_id", "finance.ledgerentry.to_wallet_id",
-     "finance.ledgerentry.to_amount", "finance.ledgerentry.not_duplicate"),
+     "finance.ledgerentry.to_amount", "finance.ledgerentry.not_duplicate",
+     "finance.ledgerentry.mail_id", "finance.ledgerentry.remember"),
+    (
+        "finance.bankmail.kind",
+        "finance.bankmail.mailbox",
+        "finance.bankmail.sent_at",
+        "finance.bankmail.occurred_at",
+        "finance.bankmail.amount_text",
+        "finance.bankmail.currency_code",
+        "finance.bankmail.payee",
+        "finance.bankmail.content",
+        "finance.bankmail.reference",
+        "finance.bankmail.tail",
+        "finance.bankmail.paid_from",
+        "finance.bankmail.subject",
+        "finance.bankmail.problem",
+        "finance.bankmail.state",
+        "finance.bankmail.round",
+    ),
     ("finance.budget.amount", "finance.budget.month_amount"),
     (
         "finance.recurring.flow",
@@ -519,3 +537,56 @@ def test_partial_date_columns_format_stored_dates_and_keep_unreadable_text() -> 
     assert "05/2019" in here
     assert "12/06/2020" in here
     assert "not-a-date" in there
+
+
+def test_bank_mail_name_never_shows_account_and_whole_mail_is_one_choice() -> None:
+    from datetime import UTC, datetime
+
+    from apps.finance import services as finance
+    from apps.finance.adapters import RawMail
+    from apps.finance.models import BankMail, LedgerFlow
+    from apps.finance.tests.mail_samples import mb_card_mail, mb_transfer_mail
+
+    at = datetime(2026, 12, 25, 2, 0, tzinfo=UTC)
+    wallet = make_wallet("Ví MB", mail_tails="4321, 6789")
+    cat = make_category("Cà phê")
+    finance.take_mails(
+        [
+            RawMail("cmpcard1", at, mb_card_mail(payee="HIGHLANDS COFFEE")),
+            RawMail(
+                "cmptr1",
+                at,
+                mb_transfer_mail(payee="NGUYEN VAN TEST - 0000111122 (VCB)", reference="FTCMP1"),
+            ),
+        ],
+        mailbox="a" * 64,
+        now=at,
+    )
+    card_mail = BankMail.objects.get(message_id="cmpcard1")
+    tr_mail = BankMail.objects.get(message_id="cmptr1")
+    entry = finance.enter_mail(
+        card_mail.pk,
+        mode=PRIVATE,
+        now=at,
+        values={"flow": LedgerFlow.EXPENSE, "category": cat.pk},
+        remember=True,
+        expected_state=None,
+    )
+
+    def other_mail(record: dict[str, Any]) -> None:
+        record["row"]["mail_id"] = tr_mail.pk
+
+    ledger_rows = _rows(LEDGER, entry.pk, other_mail)
+    assert ledger_rows["Thư ngân hàng"] == (
+        "Thư MB ngày 25/12/2026 · HIGHLANDS COFFEE",
+        "Thư MB ngày 25/12/2026 · NGUYEN VAN TEST",
+        True,
+    )
+    assert "0000111122" not in ledger_rows["Thư ngân hàng"][1]
+
+    # Whole mail (every field except message_id) is one choice in a conflict.
+    peer = record_of("finance.bankmail", card_mail.pk)
+    peer["row"] |= {"payee": "OTHER SHOP", "amount_text": "90000", "round": 1}
+    detail_rows = detail_of(hold("finance.bankmail", card_mail.pk, peer)).rows
+    assert comparison.choices_of(detail_rows) == {"finance.bankmail.kind"}
+    assert wallet.pk is not None

@@ -36,6 +36,7 @@ RECORD_LABELS = {
     "finance.ledgerentry": "Giao dịch", "finance.walletcheck": "Lần đối chiếu",
     "finance.budget": "Ngân sách",
     "finance.recurring": "Khoản lặp lại", "finance.recurringturn": "Lần đến hạn",
+    "finance.bankmail": "Thư ngân hàng",
     "collection.collectionitem": "Mục trong bộ sưu tập",
     "media.media": "Ảnh",
 }  # fmt: skip

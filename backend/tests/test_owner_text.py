@@ -208,6 +208,7 @@ def test_app_label_matches_the_spec(app: str, label: str) -> None:
         ("finance.Category", "danh mục"),
         ("finance.Recurring", "khoản lặp lại"),
         ("finance.RecurringTurn", "lần đến hạn"),
+        ("finance.BankMail", "thư ngân hàng"),
         ("feed.Source", "nguồn tin"),
         ("feed.Item", "bài mới"),
         ("feed.Article", "bài đã lưu"),
@@ -612,6 +613,108 @@ def test_fix_2_owner_texts_match_the_spec() -> None:
         == "Ngày bắt đầu không được sau hôm nay."
     )
     assert finance_admin.LedgerCurrencyFilter.title == "tiền tệ"
+
+
+def test_bank_mail_owner_texts_match_the_spec() -> None:
+    from datetime import UTC, date, datetime
+
+    from apps.finance import displays
+    from apps.finance import services as finance_services
+    from apps.finance.mails import WaitingMailRow
+    from apps.finance.models import BankMail, BankMailKind, LedgerSource, WaitingReason, Wallet
+    from apps.vault import selectors as vault_selectors
+
+    assert vault_selectors.record_label("finance.bankmail") == "Thư ngân hàng"
+    assert LedgerSource.MAIL.label == "Thư ngân hàng"
+    tails_field = Wallet._meta.get_field("mail_tails")
+    assert tails_field.verbose_name == "số cuối trong thư"
+    assert tails_field.help_text == (
+        "Ví dụ: 6789, 4321. Ví MoMo ghi momo. "
+        "App tự điền khi bạn chọn ví ở trang Cần xem lại. "
+        "Hai thẻ trùng số cuối: ghi ở cả hai ví, app sẽ hỏi từng lần."
+    )
+    assert finance_services.InvalidMailTails.public_message == (
+        "Ghi 4 số cuối, cách nhau bằng dấu phẩy, ví dụ: 6789, 4321; ví MoMo ghi momo."
+    )
+    assert (
+        finance_services.MailOtherCurrency(
+            wallet_currency="USD", mail_currency="VND"
+        ).public_message
+        == "Ví này dùng USD, còn thư ghi VND: bấm “Sửa rồi ghi” để nhập số tiền ví đã trừ."
+    )
+    assert finance_services.MailChangedMeanwhile.public_message == (
+        finance_services.TurnChangedMeanwhile.public_message
+    )
+    assert finance_services.BankMailReopenOnly.public_message == (
+        "Muốn ghi lại khoản này thì bấm “Đưa lại” ở trang “Thư đã đọc”."
+    )
+
+    sample_mail = BankMail(
+        kind=BankMailKind.MB_CARD,
+        message_id="msg1",
+        mailbox="a" * 64,
+        sent_at=datetime(2026, 12, 25, 1, 0, tzinfo=UTC),
+        tail="4321",
+        paid_from="MB Bank",
+    )
+
+    def _row(reason: WaitingReason | None, *, amount: int | None = None) -> WaitingMailRow:
+        return WaitingMailRow(
+            mail=sample_mail,
+            day=date(2026, 12, 25),
+            payee_display="",
+            note="",
+            wallet=None,
+            wallets=(),
+            target=None,
+            amount=amount,
+            is_foreign=reason is WaitingReason.FOREIGN_AMOUNT,
+            remember=False,
+            reason=reason,
+            announced_before=date(2026, 12, 25),
+            state="",
+        )
+
+    assert displays.waiting_reason_text(_row(None)) == ""
+    assert (
+        displays.waiting_reason_text(_row(WaitingReason.CHECK_FAILED))
+        == "Không chắc thư này do ngân hàng gửi. Mở thư kiểm tra trước khi ghi."
+    )
+    assert (
+        displays.waiting_reason_text(_row(WaitingReason.NOT_READ))
+        == "App không đọc được thư này. Bấm “Mở thư”, rồi “Sửa rồi ghi” để tự điền, hoặc “Bỏ qua”."
+    )
+    assert (
+        displays.waiting_reason_text(_row(WaitingReason.ANNOUNCED_BEFORE))
+        == "Có thể khoản này đã được báo ở thư ngày 25/12/2026. Trùng thì bấm “Bỏ qua”."
+    )
+    assert displays.waiting_reason_text(_row(WaitingReason.MOMO_OTHER_SOURCE)) == (
+        "Trả bằng “MB Bank”, không phải Ví MoMo: chọn ví. "
+        "MB cũng báo khoản này thì chỉ ghi một thư."
+    )
+    assert (
+        displays.waiting_reason_text(_row(WaitingReason.UNKNOWN_TAIL))
+        == "Chọn ví cho số cuối 4321 ở trên trước."
+    )
+    assert (
+        displays.waiting_reason_text(_row(WaitingReason.SHARED_TAIL))
+        == "Hai ví cùng số cuối này: chọn ví."
+    )
+    assert (
+        displays.waiting_reason_text(_row(WaitingReason.CLOSED_WALLET))
+        == finance_services.WalletClosed.public_message
+    )
+    assert displays.waiting_reason_text(_row(WaitingReason.BEFORE_WALLET_START)) == (
+        "Trước ngày bắt đầu của ví: số dư đầu có thể đã tính khoản này. Đúng vậy thì bấm “Bỏ qua”."
+    )
+    assert (
+        displays.waiting_reason_text(_row(WaitingReason.FOREIGN_AMOUNT, amount=315_000))
+        == "Ước tính từ lần trước: sửa theo số ngân hàng đã trừ."
+    )
+    assert (
+        displays.waiting_reason_text(_row(WaitingReason.FOREIGN_AMOUNT, amount=None))
+        == "Nhập số tiền ngân hàng đã trừ."
+    )
 
 
 def test_owner_text_never_mentions_passphrase_sync_setup_or_pv_sync_dir() -> None:

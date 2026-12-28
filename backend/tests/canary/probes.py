@@ -22,6 +22,7 @@ from apps.feed.models import Article, Item, Source
 from apps.fiction.models import Chapter, Fiction
 from apps.film.models import Episode, Film
 from apps.finance.models import (
+    BankMail,
     Budget,
     Category,
     LedgerEntry,
@@ -89,6 +90,7 @@ NEVER_HIDDEN: frozenset[type[Model]] = frozenset(
         Category,
         Recurring,
         RecurringTurn,
+        BankMail,
         Note,
         Place,
         Source,
@@ -1325,6 +1327,7 @@ PROBES = [
                 "wallet_type": "cash",
                 "currency": VND_ID,
                 "opening_balance": "10",
+                "mail_tails": "1234, momo",
             }
         ),
         mutates=True,
@@ -1334,7 +1337,7 @@ PROBES = [
     shown(
         endpoint=("PATCH", "/api/wallets/{entry_id}"),
         path=f"/api/wallets/{ID}",
-        body='{"closed": true}',
+        body='{"closed": true, "mail_tails": "9876"}',
         mutates=True,
         differential_ignore=("updated_at",),  # the time of this request, not data
     ),

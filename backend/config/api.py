@@ -27,6 +27,7 @@ from apps.finance.api import (
     recurring_router,
     wallets_router,
 )
+from apps.finance.services import MailOtherCurrency
 from apps.knowledge.api import router as notes_router
 from apps.location.api import provinces_router
 from apps.location.api import router as places_router
@@ -148,6 +149,12 @@ def refused(request: HttpRequest, exc: VaultError) -> HttpResponse:
 @api.exception_handler(WardNotInProvince)
 def mismatched_address(request: HttpRequest, exc: WardNotInProvince) -> HttpResponse:
     # The province named by this error comes from the official public list.
+    return api.create_response(request, {"detail": exc.public_message}, status=400)
+
+
+@api.exception_handler(MailOtherCurrency)
+def mismatched_mail_currency(request: HttpRequest, exc: MailOtherCurrency) -> HttpResponse:
+    # Currency codes come from the official public list, never NSFW data.
     return api.create_response(request, {"detail": exc.public_message}, status=400)
 
 

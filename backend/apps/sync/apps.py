@@ -4,17 +4,21 @@ from django.apps import AppConfig
 
 
 def _was_received(entity: str, entity_id: UUID) -> bool:
-    """Whether a worked-out first rev must not be used for `(entity, entity_id)`: either
-    an incoming change of it was applied or held here, or this machine was ever restored
-    from a backup (`Machine.fresh_from > 0`) and has therefore forgotten earlier writes and
-    received changes the other machine may already have passed."""
-    from apps.sync.models import AppliedChange, Conflict, Machine
+    """Whether an incoming change of `(entity, entity_id)` was applied or held here."""
+    from apps.sync.models import AppliedChange, Conflict
 
     return (
-        Machine.objects.filter(fresh_from__gt=0).exists()
-        or AppliedChange.objects.filter(entity=entity, entity_id=entity_id).exists()
+        AppliedChange.objects.filter(entity=entity, entity_id=entity_id).exists()
         or Conflict.objects.filter(entity=entity, entity_id=entity_id).exists()
     )
+
+
+def _was_restored() -> bool:
+    """Whether this machine was ever restored from a backup (`Machine.fresh_from > 0`),
+    forgetting earlier writes and received changes the other machine may have passed."""
+    from apps.sync.models import Machine
+
+    return Machine.objects.filter(fresh_from__gt=0).exists()
 
 
 class SyncConfig(AppConfig):
@@ -26,7 +30,7 @@ class SyncConfig(AppConfig):
         from apps.sync.hooks import register_together
         from apps.vault.received_records import register as register_received
 
-        register_received(_was_received)
+        register_received(_was_received, restored=_was_restored)
         # `vault` may not import `sync`, so the stage range group is registered here.
         register_together(
             (
