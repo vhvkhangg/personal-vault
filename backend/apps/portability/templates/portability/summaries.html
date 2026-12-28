@@ -38,7 +38,7 @@
     <p>
       <button type="submit" name="action" value="prompt">Cập nhật nội dung</button>
       {% if prompt_text %}
-        <button type="button" data-copy-target="id_prompt_text" data-copied-label="Đã chép">Chép</button>
+        <button type="button" data-copy-target="id_prompt_text" data-copied-label="Đã chép" data-copy-failed-label="Bấm Ctrl+C để chép">Chép</button>
       {% endif %}
       <button type="submit" formaction="{% url 'summaries:text' work.entry_id %}">Tải file</button>
     </p>

@@ -66,6 +66,18 @@ def test_change_pages_show_link_after_arcs_and_add_pages_hide_it(owner: Client) 
         assert "Tóm tắt bằng AI" not in owner.get(add_url).content.decode()
 
 
+def test_copy_button_carries_copied_and_failed_labels(owner: Client) -> None:
+    story = make_fiction("Truyện chép", chapter_count=5)
+
+    html = owner.get(_url(story.pk)).content.decode()
+
+    assert (
+        '<button type="button" data-copy-target="id_prompt_text" '
+        'data-copied-label="Đã chép" '
+        'data-copy-failed-label="Bấm Ctrl+C để chép">Chép</button>'
+    ) in html
+
+
 def test_walkthrough_6_end_to_end(owner: Client, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO)
     story = make_fiction("Kiếm Mộng Giang Hồ", chapter_count=40)
