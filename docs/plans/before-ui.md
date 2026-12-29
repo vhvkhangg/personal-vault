@@ -27,9 +27,8 @@ Every question is answered (2026-12-27), so work may start. An item leaves this 
 1. **Remove first**: done (2026-12-28; `film.md`, `people.md` → Slice 1).
 2. **Stories and films**: done (2026-12-28; [work-parts.md](../modules/work-parts.md)).
 3. **Finance**: done (2026-12-29; [budgets-repeats-mail.md](../modules/budgets-repeats-mail.md)).
-4. **Small gaps**: places (visits, opening hours, price, nearby, import), notes (links, pictures in the text), collections (which ones hold an
-   entry, filled by a filter), pictures (captions, check for missing or damaged ones), feeds (read marks, article pictures), dates only as `YYYY-MM-DD` in the API.
-5. **Search**: field syntax everywhere, exact search in the vault.
+4. **Small gaps**: [small-gaps.md](../modules/small-gaps.md) (places, notes, collections, pictures, feeds, dates in the API).
+5. **Search**: field syntax everywhere, exact search in the vault, captions of pictures.
 6. **New modules**: journal, shopping, music, software, vocabulary, one slice each.
 7. **Assistant with Gemini**, after the modules it reads: evaluation set first, then each technique kept only if it measures better.
 8. **Full export that reads back**, once every table has its final shape; **update check** (every technology with the version in use and

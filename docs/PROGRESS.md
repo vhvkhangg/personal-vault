@@ -9,7 +9,7 @@ session-start hook prints it every time.
   Phase 9. Every question is answered. Step 1 (what goes from films and people) is done (2026-12-28).
   Step 2, stories and films (`docs/modules/work-parts.md`, approved 2026-12-28), in four plans: chapters and progress (done 2026-12-28),
   episodes, summaries and stages, summaries with an AI: all done 2026-12-28. Step 3, finance (`docs/modules/budgets-repeats-mail.md`, approved 2026-12-28): report periods, budgets, repeats and
-  bank e-mails: all done 2026-12-29; "Xem thử" read the owner's newest mails right, nothing was saved. **Next: step 4, small gaps** (places, notes, collections, pictures, feeds, dates in the API): `/slice`, its spec first.
+  bank e-mails: all done 2026-12-29; "Xem thử" read the owner's newest mails right, nothing was saved. **Step 4, small gaps** (`docs/modules/small-gaps.md`: places, notes, collections, pictures, feeds, dates in the API): the spec is written (2026-12-29) and waits for the owner's answers to its Questions; then twelve small plans, one after the other.
 - **Codex read the whole code** (sync, privacy, money, harness; 2026-12-27) before its account ended on 2026-12-29. Of its 26 findings outside the harness 17 held and are fixed
   (2026-12-28); the others are known limits in the specs or did not hold.
 - **Backup, sync and restore** (S1–S10) and the ideas to have before real data are done (2026-12-26; specs in `docs/modules/`). Left: sample files (A9) just before real use.
