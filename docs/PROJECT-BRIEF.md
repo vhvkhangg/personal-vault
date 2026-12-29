@@ -361,7 +361,7 @@ Các quyết định khó đổi, ghi thành ADR ở Phase 1:
 | Skills (`.claude/skills/`) | `/slice`, `/implement` (gọi bên viết code), `/review`, `/resume`, `/check`, `/new-module`, `/privacy-audit`, `/migration-review`, `/version-check`. Skill do tôi gọi thì đặt `disable-model-invocation: true` |
 | Agents (`.claude/agents/`) | `code-reviewer`, `privacy-reviewer`, chỉ có quyền đọc |
 | Bên viết code | `scripts/implement.py` (bản sao cách ly `~/pv-agent`, sandbox của Antigravity hoặc danh sách lệnh được phép của Claude Code, chỉ nhận lại bản vá đã qua check) · hook `implementer_guard`, `claude_implementer_guard` · skills `.agents/skills/`: `implement-plan`, `fix-review` |
-| Codex | `.codex/config.toml` (sandbox chỉ đọc, Context7, hook `guard_paths --codex`: chặn thay vì hỏi). Chỉ review |
+| Codex | `.codex/config.toml` (sandbox chỉ đọc, Context7, hook `guard_paths --codex`: chặn thay vì hỏi). Không dùng nữa từ 2026-12-29: hết gói |
 | Hooks (Python, chạy trong Git Bash) | `guard_paths` (PreToolUse: chặn ghi vào Ideaverse, thư mục dữ liệu, `.env`; hỏi lại trước khi sửa migration đã commit) · `format_file` (PostToolUse: ruff) · `session_start` (in phần "đang làm / tiếp theo" của PROGRESS + `git status`) · `pre_compact` (nhắc cập nhật PROGRESS) |
 | Permissions (`.claude/settings.json`) | allow: `uv run`, các lệnh git thường. deny: `Read(./.env)`, `git push --force`, `git reset --hard`. Rule Bash không phải lớp bảo mật thật, nên vẫn cần hook chặn |
 | Plugins | Bật: skill-creator, claude-md-management, frontend-design (cho phase UI). Còn lại thì tắt, kể cả Superpowers (2026-12-24: quy trình riêng ở `docs/workflow.md` đã thay nó) |

@@ -20,10 +20,8 @@ Follow `docs/workflow.md` → Review protocol.
    changes only tests needs no reviewer, only your own read and the gate (owner, 2026-12-24).
    Run `/migration-review` yourself if migrations changed. Check the tests cover every
    rule the plan lists.
-   Until 2026-12-29 also ask Codex, for every slice (owner, 2026-12-23; `xhigh` for sync, restore, privacy or money):
-   `codex exec -s read-only -m gpt-6.3-astra -c model_reasoning_effort=high -o <file> -`
-   in the folder, prompt on stdin; too slow while the rest waits: `-c service_tier=fast` (1.5x speed, uses
-   more quota; owner, 2026-12-23). A used-up quota: `CLAUDE.md` → The loop.
+   For sync, restore, privacy or money: a second fresh `code-reviewer` in the first round, asked only for concrete
+   cases of a wrong, lost, double or leaked record, step by step (in place of Codex, whose account ended 2026-12-29).
 3. **Verify** each finding against the code; drop what does not hold.
 4. **Findings left** (blocker or important): for a job, `/implement` step 4. For commits,
    put them in the plan's `## Review`. Nits are listed once.

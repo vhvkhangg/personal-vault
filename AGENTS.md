@@ -1,6 +1,6 @@
 # Personal Vault — guide for coding agents
 
-Shared guide for every agent in this repo (Antigravity and Codex read it directly; Claude Code imports it
+Shared guide for every agent in this repo (Antigravity reads it directly; Claude Code imports it
 from `CLAUDE.md`). Single-user, local-first personal vault: fiction, film, people/accounts
 (follow log), finance, feed, location, media, knowledge, collection, journal, music,
 shopping, software, vocabulary, an Obsidian reader, and local RAG. The owner "vibe codes"
@@ -17,8 +17,6 @@ change bundles in a Google Drive for desktop folder. Versions: `docs/tech-stack.
 - The **implementer** writes tests, code and migrations for one plan in a throwaway copy: a
   separate headless Claude Code, or Antigravity CLI (Gemini); which one: `CLAUDE.md` → The loop.
   It never commits or pushes.
-- **Codex CLI** (GPT-6.3-Astra) reviews, read-only: the diff of every slice, and the plan of a risky one (sync, restore, privacy,
-  money) before any code. Only until 2026-12-29, when the owner's account ends (`CLAUDE.md` → The loop).
 - The owner decides: approves specs and ask-first items. No prompts to copy between tools.
 Steps: `docs/workflow.md` → Slice steps.
 
@@ -127,8 +125,8 @@ security, privacy filtering, accessibility, or anything the owner asked for.
 ## The other agents' part
 - Implementer: skills `implement-plan` and `fix-review` in `.agents/skills/`; they say what
   works in the copy and when to stop. Started only by `scripts/implement.py`.
-- Codex: settings in `.codex/config.toml` (read-only sandbox, `guard_paths` hook).
-- Neither edits specs, docs or the harness; they report what is wrong instead. When a
+- Codex is not used since 2026-12-29 (the owner's account ended); `.codex/config.toml` keeps it read-only should it come back.
+- The implementer never edits specs, docs or the harness; it reports what is wrong instead. When a
   guard refuses, stop and report; never work around it.
 
 ## Versions
