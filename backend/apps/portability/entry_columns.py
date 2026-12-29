@@ -1,4 +1,4 @@
-"""Import fields shared by works and notes."""
+"""Import fields shared by works, notes and places."""
 
 from __future__ import annotations
 
@@ -86,6 +86,25 @@ def read_int(
         bounds = f"từ {low} trở lên" if high is None else f"từ {low} đến {high}"
         errors.append(RowError(column, f"{column}: cần là số nguyên {bounds} (đang là “{text}”)."))
     return value
+
+
+def read_reference(
+    cells: Mapping[str, Cell],
+    column: str,
+    kind: selectors.ReferenceList,
+    errors: list[RowError],
+    *,
+    mode: PrivacyMode,
+    context: ImportContext,
+) -> UUID | None:
+    text = cell_text(cells, column)
+    if not text:
+        return None
+    found = selectors.find_reference(kind, text, mode=mode, cache=context.references)
+    if found is None:
+        errors.append(RowError(column, f"{column}: không tìm thấy “{text}” trong danh sách."))
+        return None
+    return found.pk
 
 
 def valid_name(text: str) -> bool:

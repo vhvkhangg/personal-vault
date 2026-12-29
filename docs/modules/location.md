@@ -114,7 +114,7 @@ Vietnamese, one message per rule, the same text in the API.
   the country becomes Việt Nam. A merged ward or province (`closed`) cannot be newly
   chosen ("Phường/xã hoặc tỉnh/thành này đã sáp nhập; hãy chọn đơn vị mới.") but stays
   on a place that has it until changed. An unknown id → not found.
-- **Address** (shown in the list, export and search): the non-empty parts street, ward
+- **Address** (shown in the list and search; the export has its parts): the non-empty parts street, ward
   name, province name joined with ", " (walk-throughs 1, 8); a closed unit's name gets
   " (đã sáp nhập)".
 - **Coordinates** (Claude, 2026-12-14): decimal degrees, latitude first, as Google Maps
@@ -212,7 +212,7 @@ Vietnamese, one message per rule, the same text in the API.
   `search_wards(queryset, text)`: the rows whose `normalized` contains the normalised
   text, by `position` (the ward admin's search and the type-to-search, which pages by
   20 and adds the open-only limit).
-- `address_text(place)`: the Address rule (list, export, search); it and the
+- `address_text(place)`: the Address rule (list, search); it and the
   coordinate text live in `displays.py`, below selectors, so the search source
   shares them.
 - Search: module `location`; the search source adds the address and the review. Dedup
@@ -232,9 +232,9 @@ Vietnamese, one message per rule, the same text in the API.
 Photos stay on `/api/media?entry={id}`.
 
 ## Export
-`places.md`, title "Địa điểm": Tên · Tên khác · Loại · Trạng thái · Ghé gần nhất (as typed) · Địa chỉ · Quốc gia ·
-Tọa độ · Điểm · Yêu thích · Tag · Cập nhật (dd/mm/yyyy) · Nhận xét (one line). Sorted
-by name in Vietnamese order.
+`places.md`, title "Địa điểm": Tên · Tên khác · Loại · Trạng thái · Ghé gần nhất (as typed) · Số nhà, đường ·
+Phường/xã · Tỉnh/thành · Quốc gia · Tọa độ · Giá (as in the box) · Tiền tệ (code) · Điểm · Yêu thích · Tag · Cập nhật (dd/mm/yyyy) · Nhận xét (one line). Sorted
+by name in Vietnamese order. The import reads the same columns: [small-gaps.md](small-gaps.md) → 1.
 
 ## Privacy notes
 - Reads through `entry_rows` / `get_entry`; a place is never NSFW.

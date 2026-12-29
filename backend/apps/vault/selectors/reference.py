@@ -5,6 +5,8 @@ from __future__ import annotations
 from enum import StrEnum
 from uuid import UUID
 
+from django.db.models import QuerySet
+
 from apps.vault.models import Country, Currency, Language, ReferenceItem
 from apps.vault.selectors.visibility import NotFoundError
 from shared.privacy import PrivacyMode
@@ -27,19 +29,34 @@ REFERENCE_MODELS: dict[ReferenceList, type[ReferenceItem]] = {
 }
 
 
-def list_reference(kind: ReferenceList, *, mode: PrivacyMode) -> list[ReferenceItem]:
-    """Every row of one list: "thường dùng" first, then Vietnamese alphabet order.
+def _visible_rows(kind: ReferenceList, *, mode: PrivacyMode) -> QuerySet[ReferenceItem]:
+    """The rows of one list this mode may see.
 
     The rows are public standards, the same in both modes. `mode` is taken like in every
     selector, so owner-added rows (Phase 6, owner data) can be filtered here later
     without changing a caller.
     """
-    rows = REFERENCE_MODELS[kind]._default_manager.all()
+    return REFERENCE_MODELS[kind]._default_manager.all()
+
+
+def list_reference(kind: ReferenceList, *, mode: PrivacyMode) -> list[ReferenceItem]:
+    """Every row of one list: "thường dùng" first, then Vietnamese alphabet order."""
+    rows = _visible_rows(kind, mode=mode)
     return sorted(rows, key=lambda row: (not row.common, vietnamese_sort_key(row.name_vi)))
 
 
 def get_reference(kind: ReferenceList, item_id: UUID, *, mode: PrivacyMode) -> ReferenceItem:
-    item = REFERENCE_MODELS[kind]._default_manager.filter(pk=item_id).first()
+    item = _visible_rows(kind, mode=mode).filter(pk=item_id).first()
+    if item is None:
+        raise ReferenceNotFound
+    return item
+
+
+def get_reference_by_code(kind: ReferenceList, code: str, *, mode: PrivacyMode) -> ReferenceItem:
+    """The one row with this code, exactly as the standard writes it ("VN", "VND")."""
+    rows = _visible_rows(kind, mode=mode)
+    # Every list has a unique code, but on its own model: `ReferenceItem` does not know it.
+    item = rows.filter(code=code).first()  # type: ignore[misc]
     if item is None:
         raise ReferenceNotFound
     return item
@@ -70,4 +87,4 @@ def find_reference(
 
 
 class ReferenceNotFound(NotFoundError):
-    """No row with this id in that list."""
+    """No row with this id or code in that list."""

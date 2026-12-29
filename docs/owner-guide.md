@@ -327,10 +327,10 @@ Muốn thôi hẳn trên cả hai máy thì gỡ quyền của app ở trang tà
 Trang chủ admin → hộp **Xuất / nhập dữ liệu** → **Tải về (không có mục NSFW)** ở dòng cần xuất. Khi đã bấm **Mở NSFW** và nhập
 PIN, các dòng Truyện, Phim, Người, Tài khoản, Bộ sưu tập có thêm link thứ hai, ví dụ **Truyện (NSFW)**: file đó chỉ gồm mục NSFW.
 
-### Nhập Truyện, Phim, Ghi chú từ file
+### Nhập Truyện, Phim, Ghi chú, Địa điểm từ file
 
 Dùng khi có cả danh sách cần thêm một lần, thay vì gõ từng mục.
-- Trang chủ admin → hộp **Xuất / nhập dữ liệu** → dòng Truyện (hoặc Phim, Ghi chú) →
+- Trang chủ admin → hộp **Xuất / nhập dữ liệu** → dòng Truyện (hoặc Phim, Ghi chú, Địa điểm) →
   **Nhập từ file**. Trang này liệt kê các cột (chỉ **Tên** là bắt buộc) và có một ví dụ JSON.
 - **Nhờ AI làm file**: chép danh sách truyện trên một trang web vào khung chat AI, dán
   kèm bảng cột và ví dụ JSON trên trang, rồi nhờ "làm JSON theo các cột này". Lưu câu

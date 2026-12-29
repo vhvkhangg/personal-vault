@@ -9,7 +9,13 @@ from django.core.management import call_command
 
 from apps.vault import reference_loader, services
 from apps.vault.models import Country, Currency, Language
-from apps.vault.selectors import REFERENCE_MODELS, ReferenceList, list_reference
+from apps.vault.selectors import (
+    REFERENCE_MODELS,
+    ReferenceList,
+    ReferenceNotFound,
+    get_reference_by_code,
+    list_reference,
+)
 from shared.privacy import PrivacyMode
 
 DATA = json.loads(
@@ -93,6 +99,16 @@ def test_lists_put_common_rows_first_then_vietnamese_order() -> None:
 def test_the_lists_are_the_same_in_both_modes() -> None:
     for kind in ReferenceList:
         assert list(list_reference(kind, mode=PUBLIC)) == list(list_reference(kind, mode=PRIVATE))
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("mode", [PUBLIC, PRIVATE])
+def test_a_row_is_found_by_its_exact_code_in_its_own_list(mode: PrivacyMode) -> None:
+    found = get_reference_by_code(ReferenceList.CURRENCY, "VND", mode=mode)
+    assert found == Currency.objects.get(code="VND")
+    for kind, code in ((ReferenceList.COUNTRY, "VND"), (ReferenceList.CURRENCY, "vnd")):
+        with pytest.raises(ReferenceNotFound):
+            get_reference_by_code(kind, code, mode=mode)
 
 
 @pytest.mark.django_db

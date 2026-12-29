@@ -1,7 +1,9 @@
 from datetime import UTC, datetime
 
 import pytest
+from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 
 from apps.location.models import Place, Province, Ward
 from apps.location.tests.factories import PRIVATE, T0, country_id, currency_id, make_place
@@ -167,6 +169,7 @@ def test_search_dedup_and_export_use_place_visibility(owner: Client) -> None:
         place_type="food",
         status="visited",
         last_visited_on="12/2026",
+        price="50k-80k",
     )
     make_place("Ánh Sáng")
     hidden = make_place(
@@ -202,21 +205,43 @@ def test_search_dedup_and_export_use_place_visibility(owner: Client) -> None:
     md = report.content.decode()
     assert "# Địa điểm" in md
     assert (
-        "| Tên | Tên khác | Loại | Trạng thái | Ghé gần nhất | Địa chỉ | Quốc gia | Tọa độ |"
+        "| Tên | Tên khác | Loại | Trạng thái | Ghé gần nhất | Số nhà, đường | Phường/xã |"
+        " Tỉnh/thành | Quốc gia | Tọa độ | Giá | Tiền tệ |"
         " Điểm | Yêu thích | Tag | Cập nhật | Nhận xét |"
     ) in md
     assert (
-        "| Phở Gió | Draft | Quán ăn | Đã đến | 12/2026 | 12 Hoa Sữa, Phường Bến Thành,"
-        " Thành phố Hồ Chí Minh | Việt Nam | 10.772300, 106.698000 | 8 | ★ | HE |"
-        " 14/12/2026 | Tái nạm Nước trong |"
+        "| Phở Gió | Draft | Quán ăn | Đã đến | 12/2026 | 12 Hoa Sữa | Phường Bến Thành |"
+        " Thành phố Hồ Chí Minh | Việt Nam | 10.772300, 106.698000 | 50.000 - 80.000 | VND |"
+        " 8 | ★ | HE | 14/12/2026 | Tái nạm Nước trong |"
     ) in md
-    assert "| Ánh Sáng |  |  |  |  |  |  |  |  |  |  | 14/12/2026 |  |" in md
+    assert f"| Ánh Sáng |{'  |' * 14} 14/12/2026 |  |" in md
     assert md.index("| Ánh Sáng |") < md.index("| Phở Gió |")
     assert "CANARY-PRIVATE" not in md
     unlock(owner)
     assert found("bến thành") == {str(place.pk)}
     assert found("bến thành", "/api/nsfw") == {str(hidden.pk)}
     assert "CANARY-PRIVATE" not in owner.get("/api/export/places").content.decode()
+
+
+def test_the_export_marks_merged_units_and_asks_no_query_per_place(owner: Client) -> None:
+    ward = Ward.objects.get(name="Phường Bến Thành")
+    make_place(ward=ward.pk, price="4.50", currency=currency_id("USD"))
+    Ward.objects.filter(pk=ward.pk).update(closed=True)
+    Province.objects.filter(pk=ward.province_id).update(closed=True)
+
+    def exported() -> tuple[str, int]:
+        with CaptureQueriesContext(connection) as queries:
+            text = owner.get("/api/export/places").content.decode()
+        return text, len(queries)
+
+    text, one = exported()
+    assert (
+        "| Phường Bến Thành (đã sáp nhập) | Thành phố Hồ Chí Minh (đã sáp nhập) | Việt Nam |"
+        "  | 4.50 | USD |"
+    ) in text
+    for number in range(3):
+        make_place(f"Quán {number}", country=country_id("JP"), price="1.000")
+    assert exported()[1] == one
 
 
 def test_create_place_refuses_unknown_keys_and_the_nsfw_mark(owner: Client) -> None:

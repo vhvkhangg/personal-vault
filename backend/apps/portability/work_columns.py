@@ -17,6 +17,7 @@ from apps.portability.entry_columns import (
     check_entry_cells,
     read_int,
     read_label,
+    read_reference,
     read_yes,
     write_entry_extras,
 )
@@ -64,25 +65,6 @@ class WorkValues:
     rating: int | None
 
 
-def _ref(
-    cells: Mapping[str, Cell],
-    column: str,
-    kind: selectors.ReferenceList,
-    errors: list[RowError],
-    *,
-    mode: PrivacyMode,
-    context: ImportContext,
-) -> UUID | None:
-    text = cell_text(cells, column)
-    if not text:
-        return None
-    found = selectors.find_reference(kind, text, mode=mode, cache=context.references)
-    if found is None:
-        errors.append(RowError(column, f"{column}: không tìm thấy “{text}” trong danh sách."))
-        return None
-    return found.pk
-
-
 def check_work_cells(
     cells: Mapping[str, Cell],
     *,
@@ -93,7 +75,7 @@ def check_work_cells(
     entry, errors = check_entry_cells(cells, mode=mode, context=context)
     nsfw = read_yes(cells, "NSFW", errors)
     work = services.WorkData(
-        country_id=_ref(
+        country_id=read_reference(
             cells,
             "Quốc gia",
             selectors.ReferenceList.COUNTRY,
@@ -101,7 +83,7 @@ def check_work_cells(
             mode=mode,
             context=context,
         ),
-        original_language_id=_ref(
+        original_language_id=read_reference(
             cells,
             "Ngôn ngữ gốc",
             selectors.ReferenceList.LANGUAGE,

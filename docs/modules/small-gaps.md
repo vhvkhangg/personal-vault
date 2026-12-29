@@ -63,7 +63,7 @@ Module `places`, the shared import ([portability.md](portability.md)); dedup by 
 
 - A date sets Đã đến when Trạng thái is empty; "Muốn đến" with a date stays as the file says.
 - A prefix that is typed must be right: "Xã Ba Đình" is not "Phường Ba Đình". Inside one province no two wards share a name (checked in the shipped list, 2026-12-29).
-- The export gets these same columns: "Địa chỉ" becomes its three parts.
+- The export gets these same columns: "Địa chỉ" becomes its three parts. It is a table to read, and also has "Cập nhật", which the import refuses; a merged unit keeps its mark there and is not found on import.
 
 ## 2. Notes
 **Written in Markdown, with Obsidian's syntax** (owner, 2026-12-29). A text copied from Obsidian reads the same on "Xem trình bày".

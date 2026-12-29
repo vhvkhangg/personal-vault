@@ -8,6 +8,7 @@ from uuid import UUID
 
 from django.db.models import Count, Q, QuerySet
 
+from apps.location.admin_units import PREFIXES
 from apps.location.displays import address_text as address_text
 from apps.location.models import (
     VIETNAM_CODE,
@@ -301,6 +302,32 @@ def search_provinces(queryset: QuerySet[Province], text: str) -> QuerySet[Provin
     return queryset.filter(pk__in=ids)
 
 
+def find_wards(text: str, *, province_id: UUID | None = None) -> list[Ward]:
+    """The open wards with this whole name, by their provinces' order. The prefix may be left
+    out, but one that is typed has to be right."""
+    key = normalize_name(text)
+    names = [key, *(f"{normalize_name(prefix)} {key}" for prefix in PREFIXES)]
+    wards = ward_choices(None).filter(normalized__in=names)
+    if province_id is not None:
+        wards = wards.filter(province_id=province_id)
+    return list(wards.order_by("province__position", "position"))
+
+
+def find_province(text: str) -> Province | None:
+    """The open province with this whole name, its prefix written out, left out or "TP"."""
+    key = normalize_name(text)
+    if key.startswith("tp "):
+        key = f"thành phố {key.removeprefix('tp ')}"
+    return next(
+        (
+            province
+            for province in list_provinces()
+            if key in (normalize_name(province.name), normalize_name(province.short_name))
+        ),
+        None,
+    )
+
+
 def countries(*, mode: PrivacyMode) -> list[Country]:
     return cast("list[Country]", vault.list_reference(vault.ReferenceList.COUNTRY, mode=mode))
 
@@ -310,10 +337,7 @@ def get_country(country_id: UUID, *, mode: PrivacyMode) -> Country:
 
 
 def vietnam_country_id(*, mode: PrivacyMode) -> UUID:
-    for country in countries(mode=mode):
-        if country.code == VIETNAM_CODE:
-            return country.pk
-    raise vault.ReferenceNotFound
+    return vault.get_reference_by_code(vault.ReferenceList.COUNTRY, VIETNAM_CODE, mode=mode).pk
 
 
 def currencies(*, mode: PrivacyMode) -> list[Currency]:
@@ -327,7 +351,7 @@ def get_currency(currency_id: UUID, *, mode: PrivacyMode) -> Currency:
 
 
 def vnd_currency(*, mode: PrivacyMode) -> Currency:
-    for currency in currencies(mode=mode):
-        if currency.code == VND_CODE:
-            return currency
-    raise vault.ReferenceNotFound
+    return cast(
+        "Currency",
+        vault.get_reference_by_code(vault.ReferenceList.CURRENCY, VND_CODE, mode=mode),
+    )

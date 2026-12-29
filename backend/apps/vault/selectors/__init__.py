@@ -63,6 +63,7 @@ from apps.vault.selectors.reference import (
     ReferenceNotFound,
     find_reference,
     get_reference,
+    get_reference_by_code,
     list_reference,
 )
 from apps.vault.selectors.search import (
@@ -153,6 +154,7 @@ __all__ = [
     "get_entry_or_trashed",
     "get_name",
     "get_reference",
+    "get_reference_by_code",
     "get_tag",
     "get_tag_group",
     "get_trashed_entry",

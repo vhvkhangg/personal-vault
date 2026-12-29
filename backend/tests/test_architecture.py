@@ -168,6 +168,7 @@ ALLOWED_NAMES = {
         "name_error",
         "read_int",
         "read_label",
+        "read_reference",
         "valid_name",
         "write_entry_extras",
     },
@@ -492,6 +493,7 @@ OFFICIAL_UNIT_SELECTORS = {
     for name in (
         "province_rows", "ward_rows", "province_choices", "ward_choices", "get_province",
         "get_ward", "list_provinces", "province_wards", "search_wards", "search_provinces",
+        "find_wards", "find_province",
     )
 }  # fmt: skip
 # Finance has no hidden record (docs/privacy.md: only the NSFW mark hides, and a wallet

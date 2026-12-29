@@ -373,6 +373,22 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
             fingerprint=preview.fingerprint,
         )
 
+    def import_place() -> portability.ImportResult:
+        data = (
+            "Tên,Tag,Điểm,Yêu thích,Trạng thái,Phường/xã,Ghé gần nhất,Giá\n"
+            "Quán nhập,Cổ Trang,8,true,Muốn đến,Bến Thành,2025,45.000"
+        ).encode()
+        upload = Upload(FileKind.CSV, (UploadFile("places.csv", data),))
+        preview = preview_import("places", mode=PRIVATE, upload=upload)
+        return portability.run_import(
+            "places",
+            mode=PRIVATE,
+            now=T0,
+            upload=upload,
+            chosen={2},
+            fingerprint=preview.fingerprint,
+        )
+
     def save_from_feed() -> feed.SaveResult:
         source_id = ctx["feed"].pk
         fetcher = FakeFetcher(
@@ -531,6 +547,7 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
             mode=PRIVATE, now=T0, names=name, url="https://outbox-feed.test/manual"))),
         ("run_import", import_story),
         ("run_import", import_note),
+        ("run_import", import_place),
         ("update_article", lambda: feed.update_article(
             ctx["article"].pk, mode=PRIVATE, now=T0, changes={"summary": "Tóm tắt mới"})),
         ("rename_entry", lambda: vault.rename_entry(

@@ -694,6 +694,7 @@ def test_every_export_has_a_differential_probe() -> None:
         ("film", "synthetic film", "md"),
         ("notes", "Synthetic kitchen note plain", "md"),
         ("notes", "Synthetic kitchen note aliased", "csv"),
+        ("places", "synthetic story", "csv"),  # the name of hidden stories, not of a place
     ],
 )
 def test_import_preview_and_template_hide_nsfw_without_the_pin(
@@ -724,7 +725,8 @@ def test_import_preview_and_template_hide_nsfw_without_the_pin(
     preview = Probe(
         endpoint=("POST", path),
         path=path,
-        returns_data=module != "notes",  # a note is never NSFW: nothing hidden to show
+        # A note and a place are never NSFW: nothing hidden to show.
+        returns_data=module not in {"notes", "places"},
         body='{"action":"preview"}',
         multipart_files=files,
     )

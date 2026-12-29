@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 import binascii
+import csv
+import io
 import json
 from datetime import datetime, timedelta
 from pathlib import PurePath
@@ -234,8 +236,10 @@ def template_view(request: HttpRequest, module: str) -> HttpResponse:
     importer = _importer(module)
     if request.method not in ("GET", "HEAD"):
         return HttpResponseNotAllowed(["GET", "HEAD"])
-    # The registered headings have no commas or line breaks.
-    line = ",".join(column.heading for column in importer.columns) + "\r\n"
-    response = HttpResponse(line.encode("utf-8-sig"), content_type="text/csv; charset=utf-8")
+    line = io.StringIO(newline="")
+    csv.writer(line).writerow([column.heading for column in importer.columns])
+    response = HttpResponse(
+        line.getvalue().encode("utf-8-sig"), content_type="text/csv; charset=utf-8"
+    )
     response["Content-Disposition"] = f'attachment; filename="{importer.module}-template.csv"'
     return response
