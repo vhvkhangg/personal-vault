@@ -11,6 +11,8 @@
 - A logging filter cuts the query of the way back from the lines of the development server, in the message and its `args`.
 - `POST /api/bank-mail/read` (its path before the one with `{id}`): 200 `{entered, waiting, more}`; 409 while another run is going (`MailReadBusy` needs its own mapping: `config/api.py` answers 400 for every `VaultError`); 400 with the text of the spec for the rest, "Chưa kết nối với Gmail." included. `GET /api/bank-mail` gains `connection: {connected, reading_from, last_ok_at, problem}`, without the address.
 - Home box: the first texts of "When something is wrong", as the spec says.
+- Three small gaps left in `services/mail_box.py` (review of `finance-6`), each with its test: `finish_sign_in` reads `_disconnect_generation` **before** it takes the attempt; the last "still holds the token" of a run and `_record_success` stand together under `_key_lock`; "App chưa đọc được thư từ …" skips a `last_ok_at` or `connected_at` later than `now`. `GmailKeys.delete` goes with its tests when no page needs it.
+- Never call `disconnect` or `finish_sign_in` inside `transaction.atomic()` (the order is key lock, then database).
 - The new pages and endpoints in the canary's lists (`test_admin_canary.py`, the endpoint probes) and in `test_api.py`.
 
 ## Tests first
