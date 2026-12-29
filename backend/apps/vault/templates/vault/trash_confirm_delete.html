@@ -1,0 +1,30 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block title %}Thùng rác{% endblock %}
+{% block content_title %}<h1>Thùng rác</h1>{% endblock %}
+
+{% block breadcrumbs %}
+  <ol class="breadcrumbs">
+    <li><a href="{% url 'admin:index' %}">{% translate 'Home' %}</a></li>
+    <li><a href="{{ back_url }}">Thùng rác</a></li>
+    <li aria-current="page">Xóa hẳn</li>
+  </ol>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <p>{{ question }}</p>
+  <form method="post" action="{% url 'trash:delete' %}">
+    {% csrf_token %}
+    <input type="hidden" name="{{ page_mode_field }}" value="{{ request.privacy_mode }}">
+    <input type="hidden" name="trash_kind" value="{{ line.source }}">
+    <input type="hidden" name="id" value="{{ line.id }}">
+    <input type="hidden" name="{{ stale_check_field }}" value="{{ delete_token }}">
+    {% if return_kind %}<input type="hidden" name="return_kind" value="{{ return_kind }}">{% endif %}
+    {% if return_page %}<input type="hidden" name="return_page" value="{{ return_page }}">{% endif %}
+    <button type="submit" class="button">Xóa hẳn</button>
+    <a class="button cancel-link" href="{{ back_url }}">Quay lại</a>
+  </form>
+</div>
+{% endblock %}

@@ -93,6 +93,12 @@ ALLOWED_NAMES = {
     "apps.vault.mark_hooks": {"register"},  # a module follows a change of the NSFW mark
     "apps.vault.received_records": {"register"},  # sync reports whether an id was ever received
     "apps.vault.search_sources": {"register"},  # a module adds its text to search
+    "apps.vault.trash_kinds": {
+        "TrashKind",
+        "TrashLine",
+        "TrashSummary",
+        "register",
+    },  # a module adds its own trashed record kind to "Thùng rác"
     # A module acts around backup and sync, adds page lines, and says which fields hold money and
     # which say something only together.
     "apps.sync.hooks": {"register", "register_amounts", "register_names", "register_together"},
@@ -474,6 +480,7 @@ PURE_SELECTOR_HELPERS = {
     ("vault/selectors/entries.py", "kind_label"),
     ("vault/selectors/outbox.py", "record_label"),
     ("vault/selectors/tokens.py", "record_token"),
+    ("vault/selectors/tokens.py", "state_token"),
     ("vault/selectors/works.py", "work_lines"),
 }
 # These selectors read the shipped administrative catalogue, which has no owner data.

@@ -1,0 +1,26 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block title %}Thùng rác{% endblock %}
+{% block content_title %}<h1>Thùng rác</h1>{% endblock %}
+
+{% block breadcrumbs %}
+  <ol class="breadcrumbs">
+    <li><a href="{% url 'admin:index' %}">{% translate 'Home' %}</a></li>
+    <li><a href="{{ back_url }}">Thùng rác</a></li>
+    <li aria-current="page">Dọn thùng rác</li>
+  </ol>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <p>{{ question }}</p>
+  <form method="post" action="{% url 'trash:empty' %}">
+    {% csrf_token %}
+    <input type="hidden" name="{{ page_mode_field }}" value="{{ request.privacy_mode }}">
+    <input type="hidden" name="{{ stale_check_field }}" value="{{ summary.token }}">
+    <button type="submit" class="button">Xóa hẳn</button>
+    <a class="button cancel-link" href="{{ back_url }}">Quay lại</a>
+  </form>
+</div>
+{% endblock %}

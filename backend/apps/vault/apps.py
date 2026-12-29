@@ -10,6 +10,8 @@ class VaultConfig(AppConfig):
         from apps.vault.models import Entry, TagGroup
         from apps.vault.record_checks import register_edit
         from apps.vault.sync_checks import check_edited_entry, check_edited_group
+        from apps.vault.trash_kinds import register_entries_trash
 
         register_edit(Entry, check_edited_entry)
         register_edit(TagGroup, check_edited_group)
+        register_entries_trash()

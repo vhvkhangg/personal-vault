@@ -11,6 +11,13 @@ and extends the original.
 {% sync_line %}
 {% finance_box %}
 {{ block.super }}
+{% if user.is_authenticated and user.is_staff %}
+<div class="module" id="trash-module">
+  <table>
+    <tr><th scope="row"><a href="{% url 'trash:list' %}">Thùng rác</a></th></tr>
+  </table>
+</div>
+{% endif %}
 {% export_box %}
 {% endblock %}
 

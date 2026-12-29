@@ -799,3 +799,22 @@ def test_every_admin_form_label_starts_with_a_capital() -> None:
                 )
 
     assert offenders == []
+
+
+def test_trash_page_owner_texts_match_the_spec() -> None:
+    from apps.vault import admin_trash
+
+    assert admin_trash.PAGE_TITLE == "Thùng rác"
+    assert admin_trash.EMPTY_MESSAGE == "Thùng rác trống."
+    assert admin_trash.PURGED_MESSAGE == "Đã xóa hẳn."
+    assert admin_trash.EMPTIED_MESSAGE == "Đã dọn thùng rác."
+    assert admin_trash.ITEM_STALE_MESSAGE == "Mục này vừa thay đổi. Xem lại Thùng rác rồi bấm lại."
+    assert admin_trash.TRASH_STALE_MESSAGE == "Thùng rác vừa thay đổi. Xem lại rồi bấm lại."
+    assert admin_trash.restored_message("Truyện A") == "Đã khôi phục “Truyện A”."
+    assert admin_trash.confirm_delete_message("Truyện A", "Truyện") == (
+        "Xóa hẳn “Truyện A” (Truyện)? Mọi thứ thuộc về nó cũng mất, không lấy lại được."
+    )
+    assert admin_trash.confirm_empty_message(12) == (
+        "Xóa hẳn cả 12 mục đang hiện trong Thùng rác (mọi trang)? Không lấy lại được."
+    )
+    assert admin_trash.emptied_partial_message(1) == "Đã dọn thùng rác, trừ 1 mục chưa xóa được."

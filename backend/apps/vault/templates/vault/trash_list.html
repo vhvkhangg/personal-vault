@@ -1,0 +1,93 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block title %}Thùng rác{% endblock %}
+{% block content_title %}<h1>Thùng rác</h1>{% endblock %}
+
+{% block breadcrumbs %}
+  <ol class="breadcrumbs">
+    <li><a href="{% url 'admin:index' %}">{% translate 'Home' %}</a></li>
+    <li aria-current="page">Thùng rác</li>
+  </ol>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  {% if kind_choices %}
+  <form method="get" action="{% url 'trash:list' %}" style="margin-bottom: 1rem;">
+    <label for="id_kind">Loại</label>
+    <select id="id_kind" name="kind">
+      <option value="">Tất cả</option>
+      {% for value, label in kind_choices %}
+      <option value="{{ value }}"{% if value == selected_kind %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="button">Lọc</button>
+  </form>
+  {% endif %}
+
+  {% if show_empty_button %}
+  <form method="post" action="{% url 'trash:confirm_empty' %}" style="margin-bottom: 1rem;">
+    {% csrf_token %}
+    <input type="hidden" name="{{ page_mode_field }}" value="{{ request.privacy_mode }}">
+    <button type="submit" class="button">Dọn thùng rác</button>
+  </form>
+  {% endif %}
+
+  {% if lines %}
+  <div class="results" style="overflow-x: auto;">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Tên</th>
+          <th scope="col">Loại</th>
+          <th scope="col">Xóa lúc</th>
+          <th scope="col">Thao tác</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for line in lines %}
+        <tr>
+          <td>{{ line.name }}</td>
+          <td>{{ line.kind_label }}</td>
+          <td style="white-space: nowrap;">{{ line.deleted_at|date:"d/m/Y H:i" }}</td>
+          <td style="white-space: nowrap;">
+            <form method="post" action="{% url 'trash:restore' %}" style="display: inline;">
+              {% csrf_token %}
+              <input type="hidden" name="{{ page_mode_field }}" value="{{ request.privacy_mode }}">
+              <input type="hidden" name="trash_kind" value="{{ line.source }}">
+              <input type="hidden" name="id" value="{{ line.id }}">
+              <input type="hidden" name="{{ stale_check_field }}" value="{{ line.token }}">
+              {% if selected_kind %}<input type="hidden" name="return_kind" value="{{ selected_kind }}">{% endif %}
+              {% if page_number > 1 %}<input type="hidden" name="return_page" value="{{ page_number }}">{% endif %}
+              <button type="submit" class="button">Khôi phục</button>
+            </form>
+            <form method="post" action="{% url 'trash:confirm_delete' %}" style="display: inline;">
+              {% csrf_token %}
+              <input type="hidden" name="{{ page_mode_field }}" value="{{ request.privacy_mode }}">
+              <input type="hidden" name="trash_kind" value="{{ line.source }}">
+              <input type="hidden" name="id" value="{{ line.id }}">
+              <input type="hidden" name="{{ stale_check_field }}" value="{{ line.token }}">
+              {% if selected_kind %}<input type="hidden" name="return_kind" value="{{ selected_kind }}">{% endif %}
+              {% if page_number > 1 %}<input type="hidden" name="return_page" value="{{ page_number }}">{% endif %}
+              <button type="submit" class="button">Xóa hẳn</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if total_pages > 1 %}
+  <p class="paginator" style="margin-top: 1rem;">
+    {% if prev_url %}<a href="{{ prev_url }}">Trang trước</a> {% endif %}
+    Trang {{ page_number }}/{{ total_pages }}
+    {% if next_url %} <a href="{{ next_url }}">Trang sau</a>{% endif %}
+  </p>
+  {% endif %}
+  {% else %}
+  <p>{{ empty_text }}</p>
+  {% endif %}
+</div>
+{% endblock %}

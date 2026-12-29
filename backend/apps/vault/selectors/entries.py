@@ -9,6 +9,8 @@ from django.apps import apps
 from django.db.models import QuerySet
 
 from apps.vault.models import Entry
+from apps.vault.selectors.outbox import ENTRY_ENTITY, deleted_dependents
+from apps.vault.selectors.tokens import state_token
 from apps.vault.selectors.visibility import (
     PRIMARY_NAME,
     EntryNotFound,
@@ -44,10 +46,56 @@ def list_entries(
     return entry_rows(entries, mode=mode, tag_ids=tag_ids, only_nsfw=only_nsfw)
 
 
-def list_trash(*, mode: PrivacyMode, only_nsfw: bool = False) -> QuerySet[Entry]:
+def list_trash(
+    *, mode: PrivacyMode, only_nsfw: bool = False, kind: str | None = None
+) -> QuerySet[Entry]:
     """Trashed entries visible in `mode`, newest deletion first."""
     entries = Entry.objects.order_by("-deleted_at", "-id")
+    if kind is not None:
+        entries = entries.filter(kind=kind)
     return _with_entry_fields(in_trash(entries, mode=mode, only_nsfw=only_nsfw))
+
+
+def count_trash(*, mode: PrivacyMode, kind: str | None = None) -> int:
+    """How many trashed entries are visible in `mode`, optionally narrowed to `kind`."""
+    entries = in_trash(Entry.objects.all(), mode=mode)
+    if kind is not None:
+        entries = entries.filter(kind=kind)
+    return entries.count()
+
+
+def trash_entry_kinds(*, mode: PrivacyMode) -> list[str]:
+    """Distinct non-empty kinds of trashed entries visible in `mode`."""
+    kinds = in_trash(Entry.objects.all(), mode=mode).exclude(kind="").values_list("kind", flat=True)
+    return sorted(set(kinds))
+
+
+def _dependent_parts(entry_id: UUID, *, mode: PrivacyMode) -> list[tuple[str, UUID, UUID]]:
+    deps = deleted_dependents(ENTRY_ENTITY, entry_id, mode=mode)
+    return sorted(
+        ((dep.entity, dep.entity_id, dep.rev) for dep in deps),
+        key=lambda item: (item[0], str(item[1])),
+    )
+
+
+def entry_purge_token(entry: Entry, *, mode: PrivacyMode) -> str:
+    """State token for "Xóa hẳn": the entry and every visible record deleted with it."""
+    parts: list[tuple[object, ...]] = [(ENTRY_ENTITY, entry.pk, entry.rev, entry.nsfw)]
+    parts.extend(_dependent_parts(entry.pk, mode=mode))
+    return state_token(parts)
+
+
+def trash_entries_summary(*, mode: PrivacyMode) -> tuple[int, str]:
+    """Count and state token of every trashed entry visible in `mode` and its visible
+    cascaded dependents."""
+    rows = list(
+        in_trash(Entry.objects.all(), mode=mode).order_by("id").values_list("id", "rev", "nsfw")
+    )
+    parts: list[tuple[object, ...]] = []
+    for entry_id, rev, nsfw in rows:
+        parts.append((ENTRY_ENTITY, entry_id, rev, nsfw))
+        parts.extend(_dependent_parts(entry_id, mode=mode))
+    return len(rows), state_token(parts)
 
 
 def get_entry_or_trashed(entry_id: UUID, *, mode: PrivacyMode) -> Entry:

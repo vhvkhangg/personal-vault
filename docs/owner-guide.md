@@ -304,6 +304,15 @@ Muốn thôi hẳn trên cả hai máy thì gỡ quyền của app ở trang tà
 - Cột **Kết quả** ở Nguồn tin cho biết lần lấy gần nhất. "Trang từ chối…" nghĩa là trang
   không cho app đọc: tìm địa chỉ RSS khác của trang hoặc bỏ nguồn đó.
 
+### Thùng rác
+
+- Xóa truyện, phim, người, tài khoản, địa điểm, ghi chú, bộ sưu tập, ví, nguồn tin hay bài đã lưu thì mục đó vào **Thùng rác**, chưa mất.
+  Trang chủ có link **Thùng rác**; mục vừa xóa nằm trên cùng.
+- **Khôi phục**: mục trở lại với đủ mọi thứ nó có. **Xóa hẳn**: mất luôn, không lấy lại được; app hỏi lại trước khi xóa.
+- **Dọn thùng rác**: xóa hẳn mọi mục trang đang liệt kê; app nói rõ bao nhiêu mục rồi mới hỏi. Đang lọc một loại thì không
+  có nút này, chọn lại "Tất cả" là có.
+- Thùng rác không tự dọn. Giao dịch, chương, tập và giai đoạn không vào thùng rác: xóa là mất hẳn.
+
 ### Xuất ra file
 
 Trang chủ admin → hộp **Xuất / nhập dữ liệu** → **Tải về (không có mục NSFW)** ở dòng cần xuất. Khi đã bấm **Mở NSFW** và nhập

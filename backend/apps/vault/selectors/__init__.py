@@ -19,12 +19,16 @@ from apps.vault.selectors.arcs import (
     work_sections,
 )
 from apps.vault.selectors.entries import (
+    count_trash,
+    entry_purge_token,
     get_entry_or_trashed,
     get_trashed_entry,
     kind_label,
     list_entries,
     list_trash,
     picker_entries,
+    trash_entries_summary,
+    trash_entry_kinds,
 )
 from apps.vault.selectors.names import (
     MAX_SIMILAR,
@@ -85,7 +89,7 @@ from apps.vault.selectors.tags import (
     tags_by_entry,
     used_tags_or_groups,
 )
-from apps.vault.selectors.tokens import record_token
+from apps.vault.selectors.tokens import record_token, state_token
 from apps.vault.selectors.visibility import (
     PRIMARY_NAME,
     EntryNotFound,
@@ -134,9 +138,11 @@ __all__ = [
     "arc_line",
     "arc_range_text",
     "arc_style_of",
+    "count_trash",
     "dedup_primary_names",
     "deleted_dependents",
     "dependents",
+    "entry_purge_token",
     "entry_rows",
     "find_duplicates",
     "find_live_entries",
@@ -171,8 +177,11 @@ __all__ = [
     "records_apart_from_nsfw",
     "search_global",
     "search_module",
+    "state_token",
     "tag_rows",
     "tags_by_entry",
+    "trash_entries_summary",
+    "trash_entry_kinds",
     "used_tags_or_groups",
     "visible",
     "visible_children",

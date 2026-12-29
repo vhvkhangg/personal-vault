@@ -57,8 +57,9 @@ from apps.sync.models import Conflict, ConflictKind
 from apps.sync.services.open_backup import LastOpened
 from apps.sync.tests.conftest import SerializeCopy
 from apps.sync.tests.laptop import NOW, item, record_now, with_rev
+from apps.vault import admin_trash as trash_urls
 from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, Tag, TagGroup, WorkArc
-from apps.vault.selectors import NSFW_EXACT_MESSAGE
+from apps.vault.selectors import NSFW_EXACT_MESSAGE, record_token
 from shared.clock import SystemClock
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
@@ -234,6 +235,7 @@ def _all_page_names() -> set[str]:
         *_page_names(admin.site.get_urls()),
         *_page_names(import_urls.urlpatterns, "import:"),
         *_page_names(summary_urls.urlpatterns, "summaries:"),
+        *_page_names(trash_urls.urlpatterns, "trash:"),
     }
 
 
@@ -353,6 +355,82 @@ def _summary_export_asks(fixtures: Fixtures) -> list[Ask]:
     return [(f"/admin/summaries/{pk}/export/", None) for pk in (*public, *hidden)]
 
 
+def _trash_entries(fixtures: Fixtures) -> tuple[Entry, Entry]:
+    public = (
+        Entry.objects.filter(pk__in=fixtures.public_ids, deleted_at__isnull=False)
+        .exclude(kind="finance.wallet")
+        .order_by("pk")[0]
+    )
+    hidden = Entry.objects.filter(pk__in=fixtures.private_ids, deleted_at__isnull=False).order_by(
+        "pk"
+    )[0]
+    return public, hidden
+
+
+def _trash_item_post(entry_id: UUID, token: str) -> dict[str, str]:
+    return {
+        "pv_mode": "PUBLIC",
+        "trash_kind": "entry",
+        "id": str(entry_id),
+        "pv_state": token,
+    }
+
+
+def _trash_list_asks(_: Fixtures) -> list[Ask]:
+    return [
+        ("/admin/trash/", None),
+        ("/admin/trash/?kind=fiction.fiction", None),
+        ("/admin/trash/?kind=collection.collection", None),
+        ("/admin/trash/?kind=unknown.kind", None),
+        ("/admin/trash/?page=2", None),
+    ]
+
+
+def _trash_confirm_delete_asks(fixtures: Fixtures) -> list[Ask]:
+    public, hidden = _trash_entries(fixtures)
+    hidden_token = record_token((hidden,))
+    return [
+        ("/admin/trash/delete/confirm/", None),
+        ("/admin/trash/delete/confirm/", _trash_item_post(public.pk, record_token((public,)))),
+        ("/admin/trash/delete/confirm/", _trash_item_post(hidden.pk, hidden_token)),
+        ("/admin/trash/", None),
+        ("/admin/trash/delete/confirm/", _trash_item_post(fixtures.missing_id, hidden_token)),
+        ("/admin/trash/", None),
+    ]
+
+
+def _trash_item_action_asks(path: str, fixtures: Fixtures) -> list[Ask]:
+    _, hidden = _trash_entries(fixtures)
+    hidden_token = record_token((hidden,))
+    return [
+        (path, None),
+        (path, _trash_item_post(hidden.pk, hidden_token)),
+        ("/admin/trash/", None),
+        (path, _trash_item_post(fixtures.missing_id, hidden_token)),
+        ("/admin/trash/", None),
+    ]
+
+
+def _trash_confirm_empty_asks(_: Fixtures) -> list[Ask]:
+    return [
+        ("/admin/trash/empty/confirm/", None),
+        ("/admin/trash/empty/confirm/", {"pv_mode": "PUBLIC"}),
+        ("/admin/trash/empty/confirm/", {"pv_mode": "PUBLIC", "kind": "fiction.fiction"}),
+    ]
+
+
+def _trash_empty_asks(_: Fixtures) -> list[Ask]:
+    return [
+        ("/admin/trash/empty/", None),
+        ("/admin/trash/empty/", {"pv_mode": "PUBLIC", "pv_state": "stale"}),
+        ("/admin/trash/", None),
+        (
+            "/admin/trash/empty/",
+            {"pv_mode": "PUBLIC", "pv_state": "stale", "kind": "fiction.fiction"},
+        ),
+    ]
+
+
 # Every admin page besides the standard ones of a model, with the requests to send.
 CUSTOM_PAGES: dict[str, Callable[[Fixtures], list[Ask]]] = {
     "index": lambda _: [("/admin/", None)],
@@ -455,6 +533,12 @@ CUSTOM_PAGES: dict[str, Callable[[Fixtures], list[Ask]]] = {
     "summaries:page": _summary_page_asks,
     "summaries:text": _summary_text_asks,
     "summaries:export": _summary_export_asks,
+    "trash:list": _trash_list_asks,
+    "trash:restore": lambda f: _trash_item_action_asks("/admin/trash/restore/", f),
+    "trash:confirm_delete": _trash_confirm_delete_asks,
+    "trash:delete": lambda f: _trash_item_action_asks("/admin/trash/delete/", f),
+    "trash:confirm_empty": _trash_confirm_empty_asks,
+    "trash:empty": _trash_empty_asks,
 }  # fmt: skip
 
 _ANSWER = "shows the answers of /api/assistant/answers, which test_canary probes"
@@ -1636,3 +1720,119 @@ def test_with_the_pin_summaries_show_the_canary(fixtures: Fixtures, owner: Clien
             status, text = _send(owner, ask)
             assert status == 200, (work.pk, ask)
             assert CANARY in text, (work.pk, ask)
+
+
+@pytest.mark.django_db
+def test_trash_page_questions_and_actions_hide_nsfw_and_show_canary_with_pin(
+    fixtures: Fixtures, owner: Client
+) -> None:
+    secrets = _secrets(fixtures)
+    public, hidden = _trash_entries(fixtures)
+    hidden_ids = set(
+        Entry.objects.filter(pk__in=fixtures.private_ids, deleted_at__isnull=False).values_list(
+            "pk", flat=True
+        )
+    )
+    assert hidden_ids
+    public_count = Entry.objects.filter(nsfw=False, deleted_at__isnull=False).count()
+    total_count = Entry.objects.filter(deleted_at__isnull=False).count()
+    assert total_count > public_count > 0
+
+    # PUBLIC: hidden id in every row action answers identically to an unknown id.
+    hidden_token = record_token((hidden,))
+    for path in ("/admin/trash/restore/", "/admin/trash/delete/confirm/", "/admin/trash/delete/"):
+        h_status, h_text = _send(owner, (path, _trash_item_post(hidden.pk, hidden_token)))
+        h_follow = _send(owner, ("/admin/trash/", None))
+        u_status, u_text = _send(owner, (path, _trash_item_post(fixtures.missing_id, hidden_token)))
+        u_follow = _send(owner, ("/admin/trash/", None))
+        assert (h_status, h_text) == (u_status, u_text), path
+        assert h_follow == u_follow, path
+        assert _leaks(h_follow[1], ("/admin/trash/", None), secrets) == []
+
+    # PUBLIC: live write actions on public rows and emptying keep all NSFW trashed rows.
+    with transaction.atomic():
+        pub_token = record_token((public,))
+        r_status, _ = _send(
+            owner, ("/admin/trash/restore/", _trash_item_post(public.pk, pub_token))
+        )
+        assert r_status == 302
+        _, restored_html = _send(owner, ("/admin/trash/", None))
+        assert _leaks(restored_html, ("/admin/trash/", None), secrets) == []
+        assert (
+            set(
+                Entry.objects.filter(pk__in=hidden_ids, deleted_at__isnull=False).values_list(
+                    "pk", flat=True
+                )
+            )
+            == hidden_ids
+        )
+        transaction.set_rollback(True)
+
+    with transaction.atomic():
+        pub_token = record_token((public,))
+        q_status, q_html = _send(
+            owner, ("/admin/trash/delete/confirm/", _trash_item_post(public.pk, pub_token))
+        )
+        assert q_status == 200
+        assert _leaks(q_html, ("/admin/trash/delete/confirm/", None), secrets) == []
+        match = re.search(r'name="pv_state" value="([^"]+)"', q_html)
+        assert match is not None
+        d_status, _ = _send(
+            owner, ("/admin/trash/delete/", _trash_item_post(public.pk, match.group(1)))
+        )
+        assert d_status == 302
+        _, deleted_html = _send(owner, ("/admin/trash/", None))
+        assert "Đã xóa hẳn." in deleted_html
+        assert _leaks(deleted_html, ("/admin/trash/", None), secrets) == []
+        assert (
+            set(
+                Entry.objects.filter(pk__in=hidden_ids, deleted_at__isnull=False).values_list(
+                    "pk", flat=True
+                )
+            )
+            == hidden_ids
+        )
+        transaction.set_rollback(True)
+
+    with transaction.atomic():
+        status, text = _send(owner, ("/admin/trash/empty/confirm/", {"pv_mode": "PUBLIC"}))
+        assert status == 200
+        assert f"Xóa hẳn cả {public_count} mục đang hiện trong Thùng rác" in text
+        assert _leaks(text, ("/admin/trash/empty/confirm/", None), secrets) == []
+        match = re.search(r'name="pv_state" value="([^"]+)"', text)
+        assert match is not None
+        empty_status, _ = _send(
+            owner, ("/admin/trash/empty/", {"pv_mode": "PUBLIC", "pv_state": match.group(1)})
+        )
+        assert empty_status == 302
+        _, after_html = _send(owner, ("/admin/trash/", None))
+        assert _leaks(after_html, ("/admin/trash/", None), secrets) == []
+        remaining_hidden = set(
+            Entry.objects.filter(pk__in=hidden_ids, deleted_at__isnull=False).values_list(
+                "pk", flat=True
+            )
+        )
+        assert remaining_hidden == hidden_ids
+        transaction.set_rollback(True)
+
+    # Positive control with the PIN: list, delete question, and empty question see NSFW entries.
+    unlock(owner)
+    _, list_html = _send(owner, ("/admin/trash/", None))
+    assert CANARY in list_html
+    q_status, q_html = _send(
+        owner,
+        (
+            "/admin/trash/delete/confirm/",
+            {
+                "pv_mode": "PRIVATE",
+                "trash_kind": "entry",
+                "id": str(hidden.pk),
+                "pv_state": record_token((hidden,)),
+            },
+        ),
+    )
+    assert q_status == 200
+    assert CANARY in q_html
+    eq_status, eq_html = _send(owner, ("/admin/trash/empty/confirm/", {"pv_mode": "PRIVATE"}))
+    assert eq_status == 200
+    assert f"Xóa hẳn cả {total_count} mục đang hiện trong Thùng rác" in eq_html

@@ -121,13 +121,19 @@ def purge_entry(entry_id: UUID, *, mode: PrivacyMode) -> None:
 
 
 @transaction.atomic
-def empty_trash(*, mode: PrivacyMode, only_nsfw: bool = False) -> None:
-    """Purge every trashed entry this mode can see, or only the NSFW ones (the NSFW section);
-    returns nothing, so PUBLIC mode never learns how many NSFW entries stay behind."""
+def empty_trash(*, mode: PrivacyMode, only_nsfw: bool = False) -> int:
+    """Purge every trashed entry this mode can see, or only the NSFW ones (the NSFW section).
+
+    Returns how many visible entries `delete_guards` refused (never counting hidden rows).
+    The API endpoint ignores this number and returns 204.
+    """
     # one tombstone each (sync)
+    refused = 0
     for entry in in_trash(Entry.objects.all(), mode=mode, only_nsfw=only_nsfw):
         try:
             delete_guards.check_delete(entry.kind, entry.pk)
         except VaultError:
+            refused += 1
             continue
         delete_record(entry)
+    return refused
