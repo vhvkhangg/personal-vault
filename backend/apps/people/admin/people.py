@@ -34,7 +34,7 @@ else:
 
 PERSON_FIELDS = (
     "role", "relationships", "relationship_note", "lost_contact", "gender", "birth_year",
-    "birth_month", "birth_day", "height_cm", "weight_kg", "country", "note",
+    "birth_month", "birth_day", "country", "note",
 )  # fmt: skip
 ACCOUNTS_ATTR = "pv_accounts"  # set by `get_object`, read by `accounts`
 WORKS_ATTR = "pv_works"  # set by `get_object`, read by `works`

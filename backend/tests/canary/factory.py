@@ -607,7 +607,6 @@ def _people(fixtures: Fixtures) -> list[UUID]:
                 lost_contact=lost,
                 country_id=japan.pk,
                 note=f"synthetic person note{marker}",
-                height_cm=170,
             ),
             nsfw=private,
         )

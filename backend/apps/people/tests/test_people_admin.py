@@ -21,8 +21,6 @@ EMPTY = {
     "birth_year": "",
     "birth_month": "",
     "birth_day": "",
-    "height_cm": "",
-    "weight_kg": "",
 }
 
 
@@ -47,11 +45,11 @@ def _checked_relationships(html: str) -> list[str]:
 def test_admin_adds_and_edits_a_person_through_the_services(admin_client: Client) -> None:
     added = admin_client.post(
         "/admin/people/person/add/",
-        {"name": "Người từ admin", "role": PersonRole.ACQUAINTANCE, **EMPTY, "height_cm": 170},
+        {"name": "Người từ admin", "role": PersonRole.ACQUAINTANCE, **EMPTY, "birth_year": 1995},
     )
     assert added.status_code == 302
     person = Person.objects.get()
-    assert (person.names.get().text, person.height_cm) == ("Người từ admin", 170)
+    assert (person.names.get().text, person.birth_year) == ("Người từ admin", 1995)
     rev = person.rev
     url = f"/admin/people/person/{person.pk}/change/"
     edited = admin_client.post(
@@ -300,7 +298,7 @@ def test_name_inputs_are_kept_out_of_autofill(admin_client: Client) -> None:
 @pytest.mark.parametrize(
     ("details", "constraint_name", "field"),
     [
-        ({"height_cm": 10}, "people_person_height_range", "__all__"),
+        ({"birth_year": 999}, "people_person_birth_year_range", "__all__"),
         ({"birth_day": 31, "birth_month": 2}, "people_person_birthday_month_and_day", "__all__"),
     ],
 )
@@ -353,3 +351,12 @@ def test_me_can_be_edited_in_admin(admin_client: Client) -> None:
     url = f"/admin/people/person/{me.pk}/change/"
     form = {**change_token(admin_client, url), **EMPTY, "role": PersonRole.ME, "note": "Mới"}
     assert admin_client.post(url, form).status_code == 302
+
+
+@pytest.mark.django_db
+def test_admin_add_and_change_pages_have_no_height_or_weight(admin_client: Client) -> None:
+    person = make_person("Người thử")
+    for url in ("/admin/people/person/add/", f"/admin/people/person/{person.pk}/change/"):
+        html = admin_client.get(url).content.decode().casefold()
+        for label in ("chiều cao", "cân nặng", "height_cm", "weight_kg"):
+            assert label not in html

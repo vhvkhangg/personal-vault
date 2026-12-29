@@ -1,6 +1,6 @@
 # Plan: a page "Thùng rác" in the admin
 
-**Goal**: the owner sees what is in the trash, restores it or deletes it for good, one by one or all at once. Until now only the API can. Starts after `first-3-body.md` is on `main`.
+**Goal**: the owner sees what is in the trash, restores it or deletes it for good, one by one or all at once. Until now only the API can.
 Spec, read first: `docs/modules/vault.md` → Slice 6 — Trash (all of it; every text word for word from there); `docs/privacy.md` → Django admin.
 Read also the page "Kiểm tra trùng" of accounts (`people/admin/accounts.py`, `check_view`) and "Đối chiếu ví" (`finance/admin/wallet_checks.py`) for how a page of its own is made, and `StaleFormMixin` / `StaleDeleteMixin` in `vault/admin_kit.py`.
 Approved by the owner (2026-12-29): the page. No model, no migration, no change to the bundles, no new dependency.

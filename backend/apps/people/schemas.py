@@ -41,8 +41,6 @@ class PersonIn(Schema):
     birth_year: int | None = None
     birth_month: int | None = None
     birth_day: int | None = None
-    height_cm: int | None = None
-    weight_kg: int | None = None
     note: str = ""
 
 
@@ -58,8 +56,6 @@ class PersonPatch(Schema):
     birth_year: int | None = None
     birth_month: int | None = None
     birth_day: int | None = None
-    height_cm: int | None = None
-    weight_kg: int | None = None
     note: str | None = None
 
 
@@ -73,8 +69,6 @@ class PersonOut(EntryOut):
     birth_year: int | None
     birth_month: int | None
     birth_day: int | None
-    height_cm: int | None
-    weight_kg: int | None
     note: str
 
     @staticmethod

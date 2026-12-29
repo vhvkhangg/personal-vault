@@ -21,12 +21,8 @@ from apps.people import selectors
 from apps.people.models import (
     BIRTH_YEAR_MAX,
     BIRTH_YEAR_MIN,
-    HEIGHT_CM_MAX,
-    HEIGHT_CM_MIN,
     ONLY_ONE_ME_MESSAGE,
     RELATIONSHIP_NOTE_MAX_LENGTH,
-    WEIGHT_KG_MAX,
-    WEIGHT_KG_MIN,
     Gender,
     Person,
     PersonRelationship,
@@ -44,8 +40,6 @@ RANGES = {
     "birth_year": (BIRTH_YEAR_MIN, BIRTH_YEAR_MAX),
     "birth_month": (1, 12),
     "birth_day": (1, 31),
-    "height_cm": (HEIGHT_CM_MIN, HEIGHT_CM_MAX),
-    "weight_kg": (WEIGHT_KG_MIN, WEIGHT_KG_MAX),
 }
 PERSON_FIELDS = frozenset(
     {
@@ -66,9 +60,8 @@ class InvalidPersonValue(VaultError, ValueError):
     relationships and a relationship note up to 200 characters."""
 
     public_message = (
-        "Người cần có tên và loại người; năm sinh từ 1000 đến 2100, chiều cao từ 50 đến 250 cm, "
-        "cân nặng từ 20 đến 300 kg; sinh nhật cần ngày và tháng có thật; quan hệ phải có trong "
-        "danh sách và mô tả quan hệ tối đa 200 ký tự."
+        "Người cần có tên và loại người; năm sinh từ 1000 đến 2100; sinh nhật cần ngày và tháng "
+        "có thật; quan hệ phải có trong danh sách và mô tả quan hệ tối đa 200 ký tự."
     )
 
 
@@ -105,8 +98,6 @@ class PersonDetails:
     birth_year: int | None = None
     birth_month: int | None = None
     birth_day: int | None = None
-    height_cm: int | None = None
-    weight_kg: int | None = None
     note: str = ""
 
     def as_changes(self) -> dict[str, object]:

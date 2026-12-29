@@ -14,12 +14,25 @@ PUBLIC = PrivacyMode.PUBLIC
 
 @pytest.mark.django_db
 def test_a_person_row_has_every_column() -> None:
+    assert COLUMNS == (
+        "Tên",
+        "Tên khác",
+        "Loại",
+        "Quan hệ với tôi",
+        "Giới tính",
+        "Sinh nhật",
+        "Quốc gia",
+        "Tag",
+        "Điểm",
+        "Yêu thích",
+        "Ghi chú",
+    )
     korea = Country.objects.get(code="KR")
     make_person(
         "Idol thử", role=PersonRole.PUBLIC_FIGURE,
         details=PersonDetails(
             country_id=korea.pk, gender=Gender.FEMALE, birth_month=2, birth_day=14,
-            height_cm=165, weight_kg=48, note="Ca sĩ",
+            note="Ca sĩ",
         ),
     )  # fmt: skip
     make_person("Năm đủ", details=PersonDetails(birth_year=1995, birth_month=3, birth_day=1))
@@ -28,9 +41,7 @@ def test_a_person_row_has_every_column() -> None:
     assert (idol["Loại"], idol["Quan hệ với tôi"], idol["Giới tính"], idol["Sinh nhật"]) == (
         "Người của công chúng", "Người lạ", "Nữ", "14/2",
     )  # fmt: skip
-    assert (idol["Quốc gia"], idol["Chiều cao (cm)"], idol["Cân nặng (kg)"]) == (
-        korea.name_vi, "165", "48",
-    )  # fmt: skip
+    assert (idol["Quốc gia"], idol["Ghi chú"]) == (korea.name_vi, "Ca sĩ")
     assert rows["Năm đủ"]["Sinh nhật"] == "1/3/1995"
 
 

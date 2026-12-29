@@ -1680,3 +1680,90 @@ def test_removing_work_runs_drops_table_and_keeps_story_progress_and_chapters() 
     assert "vault_workrun" not in set(connection.introspection.table_names())
     assert Fiction.objects.get(pk=story.pk).progress_number == Decimal("15.50")
     assert Chapter.objects.get(pk=chapter.pk).note == "Đoạn đáng nhớ giữ nguyên"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_dropping_person_height_and_weight_keeps_other_fields_and_drops_columns() -> None:
+    from apps.people.models import Person
+
+    before = ("people", "0011_person_relationships")
+    call_command("migrate", *before, verbosity=0)
+    executor = MigrationExecutor(connection)
+    targets = [node for node in executor.loader.graph.leaf_nodes() if node[0] != "people"] + [
+        before
+    ]
+    old_apps = executor.loader.project_state(targets).apps
+    old_person = old_apps.get_model("people", "Person")
+    old_name = old_apps.get_model("vault", "EntryName")
+    old_rel = old_apps.get_model("people", "PersonRelationship")
+
+    person = old_person.objects.create(
+        kind="people.person",
+        role="acquaintance",
+        relationship_note="bạn đại học",
+        lost_contact=True,
+        gender="female",
+        birth_year=1995,
+        birth_month=2,
+        birth_day=14,
+        height_cm=165,
+        weight_kg=48,
+        note="Ghi chú giữ nguyên",
+    )
+    old_name.objects.create(
+        entry_id=person.pk,
+        text="Người thử",
+        language="vi",
+        normalized=normalize_name("Người thử"),
+        is_primary=True,
+    )
+    old_rel.objects.create(person_id=person.pk, kind="friend")
+
+    try:
+        call_command("migrate", "people", verbosity=0)
+        columns = _columns("people_person")
+        assert "height_cm" not in columns
+        assert "weight_kg" not in columns
+
+        migrated = Person.objects.get(pk=person.pk)
+        assert (
+            migrated.role,
+            migrated.relationship_note,
+            migrated.lost_contact,
+            migrated.gender,
+            migrated.birth_year,
+            migrated.birth_month,
+            migrated.birth_day,
+            migrated.note,
+        ) == (
+            "acquaintance",
+            "bạn đại học",
+            True,
+            "female",
+            1995,
+            2,
+            14,
+            "Ghi chú giữ nguyên",
+        )
+        assert list(migrated.names.values_list("text", flat=True)) == ["Người thử"]
+        assert list(migrated.relationships.values_list("kind", flat=True)) == ["friend"]
+
+        # Reversing restores the two columns (null) and their constraints; everything else stays.
+        call_command("migrate", *before, verbosity=0)
+        assert {"height_cm", "weight_kg"} <= _columns("people_person")
+        restored = old_person.objects.get(pk=person.pk)
+        assert (restored.height_cm, restored.weight_kg) == (None, None)
+        assert (
+            restored.birth_year,
+            restored.birth_month,
+            restored.birth_day,
+            restored.note,
+        ) == (1995, 2, 14, "Ghi chú giữ nguyên")
+        with pytest.raises(IntegrityError), transaction.atomic():
+            old_person.objects.filter(pk=person.pk).update(height_cm=10)
+        with pytest.raises(IntegrityError), transaction.atomic():
+            old_person.objects.filter(pk=person.pk).update(weight_kg=1000)
+    finally:
+        call_command("migrate", "people", verbosity=0)
+    assert {"height_cm", "weight_kg"}.isdisjoint(_columns("people_person"))
+    assert Person.objects.get(pk=person.pk).note == "Ghi chú giữ nguyên"

@@ -7,8 +7,6 @@ from apps.vault.models import Entry
 from shared.ids import new_id
 
 BIRTH_YEAR_MIN, BIRTH_YEAR_MAX = 1000, 2100
-HEIGHT_CM_MIN, HEIGHT_CM_MAX = 50, 250
-WEIGHT_KG_MIN, WEIGHT_KG_MAX = 20, 300
 RELATIONSHIP_NOTE_MAX_LENGTH = 200
 
 ONLY_ONE_ME_MESSAGE = "Đã có một “Chính tôi” (xem cả trong thùng rác)."
@@ -84,12 +82,6 @@ class Person(Entry):
     birth_day = models.PositiveSmallIntegerField(
         verbose_name="ngày sinh", help_text="Sinh nhật cần cả ngày và tháng.", null=True, blank=True
     )
-    height_cm = models.PositiveSmallIntegerField(
-        verbose_name="chiều cao (cm)", help_text="Ví dụ: 170.", null=True, blank=True
-    )
-    weight_kg = models.PositiveSmallIntegerField(
-        verbose_name="cân nặng (kg)", help_text="Ví dụ: 60.", null=True, blank=True
-    )
     note = models.TextField(
         verbose_name="ghi chú", help_text="Ví dụ: Gặp qua nhóm đọc sách.", blank=True, default=""
     )
@@ -117,16 +109,6 @@ class Person(Entry):
                 ),
                 name="people_person_birthday_month_and_day",
                 violation_error_message=BIRTHDAY_MESSAGE,
-            ),
-            models.CheckConstraint(
-                condition=_between("height_cm", HEIGHT_CM_MIN, HEIGHT_CM_MAX),
-                name="people_person_height_range",
-                violation_error_message="Chiều cao phải từ 50 đến 250 cm, hoặc để trống.",
-            ),
-            models.CheckConstraint(
-                condition=_between("weight_kg", WEIGHT_KG_MIN, WEIGHT_KG_MAX),
-                name="people_person_weight_range",
-                violation_error_message="Cân nặng phải từ 20 đến 300 kg, hoặc để trống.",
             ),
         ]
 

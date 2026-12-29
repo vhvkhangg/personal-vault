@@ -16,6 +16,24 @@ from shared.ids import new_id
 from tests.helpers import make_owner_client, unlock
 
 NOT_FOUND = {"detail": NotFoundError.public_message}
+EXPECTED_PERSON_FIELDS = {
+    "id",
+    "kind",
+    "rating",
+    "favorite",
+    "nsfw",
+    "name",
+    "role",
+    "relationships",
+    "relationship_note",
+    "lost_contact",
+    "country",
+    "gender",
+    "birth_year",
+    "birth_month",
+    "birth_day",
+    "note",
+}
 
 
 @pytest.fixture
@@ -37,23 +55,26 @@ def test_create_read_list_and_change(client_public: Client) -> None:
         "gender": "female",
         "birth_month": 2,
         "birth_day": 14,
-        "height_cm": 165,
-        "weight_kg": 48,
     })  # fmt: skip
     assert created.status_code == 201
     body = created.json()
+    assert set(body) == EXPECTED_PERSON_FIELDS
     assert (body["name"], body["role"], body["gender"]) == ("Idol thử", "public_figure", "female")
     assert (body["relationships"], body["relationship_note"], body["lost_contact"]) == (
         ["stranger"], "", False,
     )  # fmt: skip
     assert (body["birth_year"], body["birth_month"], body["birth_day"]) == (None, 2, 14)
-    assert (body["height_cm"], body["weight_kg"], body["country"]) == (165, 48, str(korea.pk))
+    assert body["country"] == str(korea.pk)
     person_id = body["id"]
-    assert client_public.get(f"/api/people/{person_id}").json()["role"] == "public_figure"
+    detail = client_public.get(f"/api/people/{person_id}").json()
+    assert set(detail) == EXPECTED_PERSON_FIELDS
+    assert detail["role"] == "public_figure"
     listed = client_public.get("/api/people?role=public_figure").json()["items"]
     assert [item["id"] for item in listed] == [person_id]
+    assert set(listed[0]) == EXPECTED_PERSON_FIELDS
     changed = send(client_public, "patch", f"/api/people/{person_id}", {"note": "Ca sĩ"})
     assert (changed.status_code, changed.json()["note"]) == (200, "Ca sĩ")
+    assert set(changed.json()) == EXPECTED_PERSON_FIELDS
 
 
 @pytest.mark.django_db
@@ -249,11 +270,14 @@ def test_a_trashed_person_answers_like_a_missing_one(client_public: Client) -> N
 @pytest.mark.django_db
 def test_the_section_creates_an_nsfw_person_and_refuses_unknown_keys(client_public: Client) -> None:
     base = {"names": [{"text": "Người CANARY-PRIVATE", "language": "vi"}], "role": "creator"}
-    for key in ("nsfw", "nfsw"):  # the path says the mark, the body cannot
-        assert send(client_public, "post", "/api/people", {**base, key: True}).status_code == 422
+    for key, value in (("nsfw", True), ("nfsw", True), ("height_cm", 170), ("weight_kg", 60)):
+        assert send(client_public, "post", "/api/people", {**base, key: value}).status_code == 422
     unlock(client_public)
-    for path, key in product(("/api/people", "/api/nsfw/people"), ("nsfw", "nfsw")):
-        assert send(client_public, "post", path, {**base, key: True}).status_code == 422
+    for path, (key, value) in product(
+        ("/api/people", "/api/nsfw/people"),
+        (("nsfw", True), ("nfsw", True), ("height_cm", 170), ("weight_kg", 60)),
+    ):
+        assert send(client_public, "post", path, {**base, key: value}).status_code == 422
     assert not Person.objects.exists()
 
     created = send(client_public, "post", "/api/nsfw/people", base)
@@ -263,5 +287,11 @@ def test_the_section_creates_an_nsfw_person_and_refuses_unknown_keys(client_publ
     person = Person.objects.get(pk=person_id)
     assert person.nsfw
     assert SyncChange.objects.filter(entity_id=person.pk).count() == 2
+    rev = person.rev
+    for unknown in ({"unknown": 1}, {"height_cm": 170}, {"weight_kg": 60}):
+        patched = send(client_public, "patch", f"/api/nsfw/people/{person_id}", unknown)
+        assert patched.status_code == 200
+        assert set(patched.json()) == EXPECTED_PERSON_FIELDS
+    assert Person.objects.get(pk=person.pk).rev == rev
     assert client_public.post("/api/privacy/lock").status_code == 204
     assert client_public.get(f"/api/people/{person_id}").status_code == 404

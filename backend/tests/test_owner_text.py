@@ -296,8 +296,6 @@ people.Person|gender|giới tính
 people.Person|birth_year|năm sinh|Ví dụ: 1995.
 people.Person|birth_month|tháng sinh
 people.Person|birth_day|ngày sinh|Sinh nhật cần cả ngày và tháng.
-people.Person|height_cm|chiều cao (cm)|Ví dụ: 170.
-people.Person|weight_kg|cân nặng (kg)|Ví dụ: 60.
 people.Person|note|ghi chú
 people.PersonRelationship|person|người
 people.PersonRelationship|kind|quan hệ

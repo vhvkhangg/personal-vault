@@ -23,8 +23,7 @@ def test_create_keeps_every_field() -> None:
     korea = Country.objects.get(code="KR")
     details = PersonDetails(
         country_id=korea.pk, gender=Gender.FEMALE, birth_year=1995, birth_month=2,
-        birth_day=14, height_cm=165, weight_kg=48,
-        note=unicodedata.normalize("NFD", "  Ca sĩ  "),
+        birth_day=14, note=unicodedata.normalize("NFD", "  Ca sĩ  "),
     )  # fmt: skip
     person = make_person("Idol thử", role=PersonRole.PUBLIC_FIGURE, details=details)
     person.refresh_from_db()
@@ -33,16 +32,14 @@ def test_create_keeps_every_field() -> None:
         PersonRole.PUBLIC_FIGURE, korea.pk, Gender.FEMALE,
     )  # fmt: skip
     assert (person.birth_year, person.birth_month, person.birth_day) == (1995, 2, 14)
-    assert (person.height_cm, person.weight_kg) == (165, 48)
     assert person.note == unicodedata.normalize("NFC", "Ca sĩ")
 
 
 @pytest.mark.parametrize(
     "details",
     [
+        PersonDetails(birth_year=999),
         PersonDetails(birth_year=3000),
-        PersonDetails(height_cm=10),
-        PersonDetails(weight_kg=1000),
         PersonDetails(gender="robot"),
         PersonDetails(birth_month=2),  # a birthday needs both month and day
         PersonDetails(birth_month=4, birth_day=31),
@@ -86,16 +83,21 @@ def test_there_is_only_one_me() -> None:
 
 @pytest.mark.django_db
 def test_update_changes_only_the_keys_given() -> None:
-    person = make_person(details=PersonDetails(height_cm=170))
+    person = make_person(details=PersonDetails(birth_year=1995))
     changed = services.update_person(
-        person.pk, mode=PRIVATE, now=T0, changes={"weight_kg": 60, "note": "Mới"}
+        person.pk, mode=PRIVATE, now=T0, changes={"gender": Gender.FEMALE, "note": "Mới"}
     )
-    assert (changed.height_cm, changed.weight_kg, changed.note) == (170, 60, "Mới")
+    assert (changed.birth_year, changed.gender, changed.note) == (1995, Gender.FEMALE, "Mới")
     rev = changed.rev
     same = services.update_person(person.pk, mode=PRIVATE, now=T0, changes={})
     assert Person.objects.get(pk=person.pk).rev == rev == same.rev  # no change, no write
-    with pytest.raises(InvalidPersonValue):
-        services.update_person(person.pk, mode=PRIVATE, now=T0, changes={"nsfw": True})
+    for unknown in ({"nsfw": True}, {"height_cm": 170}, {"weight_kg": 60}):
+        with pytest.raises(InvalidPersonValue) as exc_info:
+            services.update_person(person.pk, mode=PRIVATE, now=T0, changes=unknown)
+        assert exc_info.value.public_message == (
+            "Người cần có tên và loại người; năm sinh từ 1000 đến 2100; sinh nhật cần ngày và "
+            "tháng có thật; quan hệ phải có trong danh sách và mô tả quan hệ tối đa 200 ký tự."
+        )
 
 
 @pytest.mark.django_db

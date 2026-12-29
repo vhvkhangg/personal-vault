@@ -94,7 +94,7 @@ people make the third copy (coding-principles → DRY).
 
 ### Export
 `people.md`: Tên · Tên khác · Loại · Quan hệ với tôi ("Bạn bè, Đồng nghiệp · bạn đại học · không còn liên lạc"; no note, no tick: those parts left out) · Giới tính · Sinh nhật ("14/2" or "14/2/1995") ·
-Quốc gia · Chiều cao (cm) · Cân nặng (kg) · Tag · Điểm · Yêu thích · Ghi chú.
+Quốc gia · Tag · Điểm · Yêu thích · Ghi chú.
 
 ### Privacy notes
 - Every read through `entry_rows` / `get_entry`. The relationships are the person's own rows and hidden with them (`visible_children`), in the filter too.

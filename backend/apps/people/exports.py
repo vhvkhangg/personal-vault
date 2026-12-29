@@ -15,7 +15,7 @@ from shared.privacy import PrivacyMode
 
 COLUMNS = (
     "Tên", "Tên khác", "Loại", "Quan hệ với tôi", "Giới tính", "Sinh nhật", "Quốc gia",
-    "Chiều cao (cm)", "Cân nặng (kg)", "Tag", "Điểm", "Yêu thích", "Ghi chú",
+    "Tag", "Điểm", "Yêu thích", "Ghi chú",
 )  # fmt: skip
 
 
@@ -57,8 +57,6 @@ def people_rows(*, mode: PrivacyMode, only_nsfw: bool = False) -> Iterator[Expor
                 dict(Gender.choices).get(person.gender, person.gender),
                 _birthday(person),
                 person.country.name_vi if person.country else "",
-                _number(person.height_cm),
-                _number(person.weight_kg),
                 ", ".join(tags.get(person.pk, [])),
                 _number(person.rating),
                 "★" if person.favorite else "",

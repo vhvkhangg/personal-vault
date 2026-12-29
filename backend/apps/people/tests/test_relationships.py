@@ -38,9 +38,8 @@ EXPECTED_ME_MESSAGE = (
     "tick “Không còn liên lạc”."
 )
 EXPECTED_INVALID_MESSAGE = (
-    "Người cần có tên và loại người; năm sinh từ 1000 đến 2100, chiều cao từ 50 đến 250 cm, "
-    "cân nặng từ 20 đến 300 kg; sinh nhật cần ngày và tháng có thật; quan hệ phải có trong "
-    "danh sách và mô tả quan hệ tối đa 200 ký tự."
+    "Người cần có tên và loại người; năm sinh từ 1000 đến 2100; sinh nhật cần ngày và tháng có "
+    "thật; quan hệ phải có trong danh sách và mô tả quan hệ tối đa 200 ký tự."
 )
 
 

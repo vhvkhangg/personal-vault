@@ -84,8 +84,6 @@ def create_person(request: HttpRequest, payload: PersonIn) -> Status[Person]:
             birth_year=payload.birth_year,
             birth_month=payload.birth_month,
             birth_day=payload.birth_day,
-            height_cm=payload.height_cm,
-            weight_kg=payload.weight_kg,
             note=payload.note,
         ),
     )
