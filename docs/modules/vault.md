@@ -291,7 +291,17 @@ rules as above; tag names in word capitals. Unused tags show and are usable with
 - The trash lists deleted entries, newest deletion first. From there an entry is restored
   or deleted for good (Xóa vĩnh viễn), one at a time or all at once (Dọn thùng rác).
 - Trash endpoints in the API now (they work for every kind); module write endpoints
-  stay in Phase 3. The UI comes in Phase 9.
+  stay in Phase 3. The admin has a page for it since step 4 (owner, 2026-12-29); the UI comes in Phase 9.
+
+### The page "Thùng rác" (admin; owner, 2026-12-29)
+A link "Thùng rác" on the admin's home. **Nothing with a trash is deleted for good anywhere else.**
+1. *A story deleted by mistake.* "Truyện A" was deleted on its page. Thùng rác lists it on top: Tên "Truyện A", Loại "Truyện", Xóa lúc "29/12/2026 16:40". "Khôi phục" → "Đã khôi phục “Truyện A”.", and the story is back with everything it had.
+2. *Gone for good.* "Xóa hẳn" on a line → a page asks "Xóa hẳn “Truyện A” (Truyện)? Mọi thứ thuộc về nó cũng mất, không lấy lại được." → "Xóa hẳn" → "Đã xóa hẳn." "Quay lại" changes nothing.
+3. *All at once.* "Dọn thùng rác" → a page asks "Xóa hẳn mọi thứ đang hiện trong Thùng rác? Không lấy lại được." → "Đã dọn thùng rác."
+- Newest deletion first, 100 a page, a choice "Loại" (only kinds that are there). Empty: "Thùng rác trống."
+- What a module refuses (`delete_guards`) shows its own text and stays. "Dọn thùng rác" deletes what the page's mode sees, on all its pages and whatever kind is chosen, but only what was there when the question was drawn: something added since is kept.
+- With the PIN it lists NSFW entries too, without it none, and nothing says that some stay behind. Buttons are POST with the page's mode (as `StaleFormMixin`); a line changed or restored meanwhile: "Mục này vừa thay đổi. Xem lại Thùng rác rồi bấm lại."
+- A module with a trash of its own kind adds its lines through a registry (`vault.trash_kinds`, Pattern: Registry): pictures ([media.md](media.md) → In the trash). `vault` imports no module.
 
 ### Data — new field on `Entry`
 | Field | Type | Notes |
@@ -375,14 +385,14 @@ trashed entries, `visible` ∪ `in_trash` in a mode equals the mode's NSFW filte
 and the two never overlap.
 
 ### Deferred
-- Trash for child records on their own (a name): they are edited or removed
-  through their entry, not trashed (YAGNI until a module needs it).
+- Trash for child records on their own (a name, a chapter): they are edited or removed
+  through their entry, not trashed. Pictures have one (owner, 2026-12-29: [media.md](media.md) → In the trash).
 - Automatic emptying after a number of days: not planned; the owner empties the trash
   by hand. Purge is the only way data leaves the trash.
 
 Decisions (owner, 2026-11-25): dedup also checks the trash; no automatic emptying;
 hard delete allowed in PUBLIC mode for entries that mode can see; trash API in this
-slice; no separate trash for child records.
+slice; no separate trash for child records. (Owner, 2026-12-29): pictures go to the trash first, too.
 
 ---
 

@@ -27,8 +27,8 @@ Every question is answered (2026-12-27), so work may start. An item leaves this 
 1. **Remove first**: done (2026-12-28; `film.md`, `people.md` → Slice 1).
 2. **Stories and films**: done (2026-12-28; [work-parts.md](../modules/work-parts.md)).
 3. **Finance**: done (2026-12-29; [budgets-repeats-mail.md](../modules/budgets-repeats-mail.md)).
-4. **First, the owner's changes of 2026-12-29**: a place's latest visit (`location.md` → Rules), no reading runs (`fiction.md`), no height and weight (`people.md`), pictures
-   deleted for good leave Google Drive too (`media.md` → Deleted for good). **Then small gaps**: [small-gaps.md](../modules/small-gaps.md) (places, notes, collections, pictures, feeds, dates in the API).
+4. **First, the owner's changes of 2026-12-29**: a place's latest visit (`location.md` → Rules), no reading runs (`fiction.md`), no height and weight (`people.md`), a trash page (`vault.md` → Slice 6),
+   pictures go to the trash first and leave Google Drive when deleted there (`media.md`). **Then small gaps**: [small-gaps.md](../modules/small-gaps.md) (places, notes, collections, pictures, feeds, dates in the API).
 5. **Search**: field syntax everywhere, exact search in the vault, captions of pictures.
 6. **New modules**: journal, shopping, music, software, vocabulary, one slice each.
 7. **Assistant with Gemini**, after the modules it reads: evaluation set first, then each technique kept only if it measures better.

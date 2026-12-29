@@ -269,6 +269,9 @@ is `PageLink` order *n*. `links` holds one `RenderLink(state, page_id, heading)`
 | callout | below |
 | `$…$`, `$$…$$` | `<span class="math math-inline">` / `<div class="math math-block">`, the TeX as escaped text; `$$…$$` inside a line of text is `<span class="math math-block">` shown as a block by CSS (a `div` would split the paragraph; Claude, 2026-12-16) |
 | ```` ```mermaid ```` | `<pre class="mermaid">`, the source as escaped text |
+| `==…==` | `<mark>`; not inside code, not across lines |
+| `- [ ]`, `- [x]` | the item starts with ☐ or ☑ (no box to press) |
+| `[^1]`, `^[…]` | `<sup class="footnote-ref">` with a link to `<section class="footnotes">` at the end, and back |
 | other fences | `<pre><code class="language-{info}">` (info lowercased, only `a-z0-9_+-`, else no class) |
 | table | markdown-it's, alignment as `style="text-align:…"` |
 | raw HTML | through the allow-list below |

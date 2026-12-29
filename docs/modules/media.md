@@ -137,7 +137,7 @@ with the UI (Phase 9).
   the sealed files are written, then the rows in one transaction; errors carry the
   file's name and the message.
 - `set_primary(media_id, *, mode, primary)`: the Rules; same value → no write.
-- `delete_media(media_id, *, mode)`: removes the row (a tombstone for sync).
+- `trash_media(media_id, *, mode, now)`, `restore_media(media_id, *, mode)`, `purge_media(media_id, *, mode)`: → In the trash; only the last removes the row (a tombstone for sync).
 - `read_picture(media_id, *, mode, small) -> Picture` (bytes and content type): through
   `get_media`; `MediaFileMissing` ("Ảnh chưa tải về máy này. Hãy chờ Google Drive tải
   xong.") when the file is not on this machine yet; `MediaCannotOpen`
@@ -291,17 +291,29 @@ its lines.
   for 30 days, inference; for S8, with a sync folder lost for good); a copy on a second disk (owner:
   later); clearing files no row uses.
 
+## In the trash (owner, 2026-12-29)
+Deleting a picture moves it to the trash; only deleting it there is for good.
+1. On a picture's page or in the list: Xóa → "Đã bỏ ảnh vào Thùng rác." It is gone from Ảnh, from its entry's page and from every answer; its files stay.
+2. Thùng rác ([vault.md](vault.md) → The page "Thùng rác") lists it: the small picture, "Ảnh của Phở Gió (Địa điểm)", Loại "Ảnh", Xóa lúc. "Khôi phục" and "Xóa hẳn" as for an entry; "Dọn thùng rác" takes pictures too.
+- `Media.deleted_at` ("lúc bỏ vào thùng rác", null = live); travels in the sync as any field. Every read of pictures leaves the trashed ones out; the small picture alone also answers for one in the trash, by the same mode rule.
+- A trashed picture is never the main one (database check). Trashing the main one leaves the entry without one, as deleting did; restoring makes it the main one only when the entry has none.
+- Adding the same picture again while it is in the trash: "Ảnh này đang ở trong Thùng rác. Khôi phục nó thay vì thêm lại."
+- **Its entry goes first**: the pictures of a trashed entry are not listed on their own; they come back or go for good with the entry. One trashed by itself before stays in the trash when its entry comes back.
+- The pages that ask: one "Bỏ ảnh này vào Thùng rác?", several "Bỏ những ảnh này vào Thùng rác?".
+- API: `DELETE /api/media/{id}` moves to the trash (204); `GET /api/media/trash` (paged, newest first); `POST /api/media/trash/{id}/restore`; `DELETE /api/media/trash/{id}` for good. `POST /api/trash/empty` empties both. A hidden, live or missing id: the same 404.
+- NSFW: a picture in the trash is as hidden as its entry.
+
 ## Deleted for good (owner, 2026-12-29)
-Deleting for good also deletes the picture files on Google Drive and on both machines. Until then the app deleted only the row.
+Deleting **in the trash** also deletes the picture files on Google Drive and on both machines. Until then every file stays where it is.
 
 ### What the owner gets
-1. **A story deleted from the trash** (an API call until Phase 9 has the trash page). "Truyện A" with two pictures: the four files of the two pictures leave `PV-Media` and this machine
+1. **A story deleted in the trash.** "Truyện A" with two pictures: the four files of the two pictures leave `PV-Media` and this machine
    within about 15 minutes, by themselves; the laptop's copies go after its next sync.
-2. **One picture.** Ảnh → delete: the same, for that picture (pictures have no trash of their own).
-3. **Moved to the trash only**: every file stays, so restoring brings the pictures back.
+2. **One picture**, trashed on its own and then deleted in the trash: the same, for that picture.
+3. **Moved to the trash only**, a picture or an entry: every file stays, on Drive too, so restoring brings the pictures back.
 4. **Google Drive closed at that moment**: the files go once it runs again.
 
-The page that asks before deleting one or several pictures says it: "Ảnh cũng bị xóa khỏi Google Drive và cả hai máy, không lấy lại được." The trash page of Phase 9 says the same.
+The questions of the trash page say it. For an entry: "… Mọi thứ thuộc về nó cũng mất, ảnh thì mất cả trên Google Drive và hai máy, không lấy lại được." For a picture: "Xóa hẳn ảnh này? Ảnh mất cả trên Google Drive và hai máy, không lấy lại được." For all: "Xóa hẳn mọi thứ đang hiện trong Thùng rác? Ảnh mất cả trên Google Drive và hai máy, không lấy lại được."
 
 ### Rules
 - **Only a file whose image was deleted on purpose**: its id stands in a delete this machine made or received (the record itself, or what a delete took with it), and no row has that id now.

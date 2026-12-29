@@ -62,6 +62,23 @@ Module `places`, the shared import ([portability.md](portability.md)); dedup by 
 - The export gets these same columns: "Địa chỉ" becomes its three parts.
 
 ## 2. Notes
+**Written in Markdown, with Obsidian's syntax** (owner, 2026-12-29). A text copied from Obsidian reads the same on "Xem trình bày".
+
+| Written | Shown |
+|:---|:---|
+| headings, bold, italic, lists, tables, quotes, code, links, `~~gạch~~` | as in the Reader ([reader.md](reader.md) → Rendering) |
+| `[[Tiêu đề]]`, `[[Tiêu đề\|chữ]]`, `[[Tiêu đề#Mục]]` | a link to the note |
+| `![[Tiêu đề]]` | the link too, marked "(nhúng)"; the other note's text is not copied in |
+| `> [!note] Tiêu đề`, foldable with `-` or `+` | a coloured box |
+| `==tô sáng==` | highlighted |
+| `- [ ] việc`, `- [x] việc` | ☐, ☑; ticked in the text, not on this page |
+| `[^1]` and `[^1]: …`, `^[…]` | a footnote at the end |
+| `%% … %%`, the block between `---` at the top | not shown |
+| `$…$`, a `mermaid` block | the source as code, until Phase 9 draws them |
+| `#tag` in the text | plain text; tags are chosen in the box Tag |
+
+Highlights, tasks and footnotes are new in the shared renderer, so the Reader shows them too (footnotes and tasks: `mdit-py-plugins`, already installed; allow-list: `mark` is there, `section` and `sup` with their fixed classes added). Links inside them count as links. The page's help on Nội dung lists these in one line with examples.
+
 **Links.** `[[Tiêu đề]]`, `[[Tiêu đề|chữ hiện ra]]`, `[[Tiêu đề#Mục nhỏ]]`, as in Obsidian. Only to notes. Not inside code.
 - Matched as names are compared (case and punctuation do not count, accents do): first the titles, then the other names of notes. A trashed note is not found.
 - Shown with the note's title of now when no text is given. None found: grey, "Chưa có ghi chú này". Several with that title: the most recently updated one, and the note's page says so.
@@ -69,7 +86,7 @@ Module `places`, the shared import ([portability.md](portability.md)); dedup by 
 - `knowledge.NoteLink` (note, normalised target, order) is worked out from the body at every write and received record; local, not synced.
 
 **Pictures in the text.** `![chú thích](anh:<last 12 characters of the picture's id>)`; only pictures of the same note; the text in brackets is shown under it, empty: the picture's own caption.
-- Another address (`https://…`) is not loaded, as in the Reader: "Ảnh ngoài app, không tải." A picture deleted since: "Ảnh này không còn."
+- Another address (`https://…`) is not loaded, as in the Reader: "Ảnh ngoài app, không tải." A picture in the trash or deleted: "Ảnh này không còn."
 - The note's page has the section "Ảnh" of places (`location.md`), each with "Chép mã chèn". Deleting a picture that stands in the text says so on the confirmation page: "Ảnh này đang nằm trong nội dung ghi chú."
 
 **"Xem trình bày"**: a read-only page of the note, laid out by the Reader's renderer and cleaned by the same allow-list (nh3), extended only by pictures from the app's own address. Below it: "Liên kết tới" and "Được nhắc tới trong", also on the edit page; each left out when empty.
@@ -102,7 +119,7 @@ Adding pictures from an entry's page leads back to that page. Captions join the 
 **"Kiểm tra ảnh"** (Ảnh). Each picture has two files, each in two homes: this machine and Google Drive.
 - *At once, on opening*: which files are missing, or have another size than their copy, by names and sizes only. Nothing is downloaded: opening every file on Drive could fetch all of them (up to 20 GB, estimate).
 - *"Kiểm tra kỹ"*: opens every file kept on this machine and compares originals with their `sha256`, in the background: "Đang kiểm tra: 340 trên 1.200 ảnh." The result stays until the app closes. One at a time.
-- Pictures of trashed entries are looked at too, "(trong thùng rác)".
+- Pictures in the trash, by themselves or with their entry, are looked at too, "(trong thùng rác)".
 
 | Tình trạng | Việc cần làm |
 |:---|:---|
@@ -148,7 +165,7 @@ Places take and answer `price` (text) and `currency`. Collections take `rule` wh
 |:---|:---|
 | Giá | Cho một người, một vé hoặc một đêm. Ví dụ: 45.000 hoặc 50.000 - 80.000. |
 | Tọa độ | (as now, then) Dán cả link dài của Google Maps cũng được. |
-| Nội dung (note) | (as now, then) Liên kết sang ghi chú khác: [[Tiêu đề]]. Chèn ảnh: thêm ảnh trước, rồi bấm “Chép mã chèn”. |
+| Nội dung (note) | (as now, then) Dùng được cú pháp Obsidian: [[Tiêu đề]] để liên kết sang ghi chú khác, ==tô sáng==, - [ ] việc cần làm, > [!note] khung ghi chú. Chèn ảnh: thêm ảnh trước, rồi bấm “Chép mã chèn”. |
 | Cách xếp mục | Tạo xong không đổi được. Tự đầy: app tự đưa vào mọi mục hợp điều kiện. |
 | Chú thích | Ví dụ: Bàn cạnh cửa sổ. Tối đa 300 ký tự. (add page: Dùng cho mọi ảnh lần này; sửa từng ảnh sau.) |
 
@@ -194,4 +211,6 @@ read marks shared by both machines; the full article in the app; clearing files 
 3. Bài mới opens with unread ones only, a pressed headline counts as read, each machine for itself.
 4. The six conditions of a self-filling collection are enough, and it takes no hand-picked item.
 5. No list from Google Maps; places come in from the file described above.
-6. No opening hours and no history of visits: only the latest visit ([location.md](location.md) → Rules).
+6. The price of a place comes in from the import file too (the columns Giá and Tiền tệ).
+7. Notes are written in Markdown and take Obsidian's syntax.
+8. No opening hours and no history of visits: only the latest visit ([location.md](location.md) → Rules).
