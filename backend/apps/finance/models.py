@@ -3,6 +3,7 @@
 from datetime import date
 from enum import StrEnum
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 from django.db import models
 
@@ -20,6 +21,7 @@ LAST_OPENED_ON = date(2100, 12, 31)
 FIRST_BUDGET_MONTH = date(1900, 1, 1)
 LAST_BUDGET_MONTH = date(2100, 12, 1)
 MAIL_TAILS_MAX_LENGTH = 200
+MAIL_READING_ID = UUID("019b6580-0000-7000-8000-000000000002")
 RECURRING_NAME_MAX_LENGTH = 200
 RECURRING_EVERY_MIN = 1
 RECURRING_EVERY_MAX = 12
@@ -120,6 +122,26 @@ class MailState(models.TextChoices):
     WAITING = "waiting", "Đang chờ"
     SETTLED = "settled", "Đã xử lý"
     OTHER = "other", "Thư khác"
+
+
+class MailReadingProblem(models.TextChoices):
+    NONE = "", "Không"
+    KEY_REFUSED = "key_refused", "Gmail cần kết nối lại nên chưa đọc được thư mới."
+    CLIENT_GONE = "client_gone", "File chìa khóa này không còn dùng được: làm lại từ bước 1."
+    API_OFF = (
+        "api_off",
+        "Chưa bật Gmail API: làm lại bước 3, đợi vài phút rồi bấm “Đọc thư ngay”.",
+    )
+    NO_ANSWER = "no_answer", "Không kết nối được với Gmail. App tự thử lại sau 15 phút."
+    WRONG_MAILBOX = (
+        "wrong_mailbox",
+        "Đây là hộp thư khác với hộp thư đang dùng: đăng nhập đúng Gmail nhận thư ngân hàng.",
+    )
+    KEY_STORE = (
+        "key_store",
+        "Windows chưa cho đọc chìa khóa Gmail trên máy này. Khởi động lại máy rồi thử lại.",
+    )
+    UNEXPECTED = "unexpected", "App gặp lỗi khi đọc thư. App tự thử lại sau 15 phút."
 
 
 class WaitingReason(StrEnum):
@@ -281,6 +303,34 @@ class BankMail(models.Model):
                 violation_error_message=BANK_MAIL_SUBJECT_ONLY_OTHER_MESSAGE,
             ),
         ]
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
+class MailReading(models.Model):
+    """This machine's Gmail reading window and last status. One row, never synced."""
+
+    id = models.UUIDField(primary_key=True, default=MAIL_READING_ID, editable=False)
+    read_from = models.DateField("đọc từ ngày", null=True, blank=True)
+    complete_at = models.DateTimeField("lần đọc xong gần nhất", null=True, blank=True)
+    complete_mailbox = models.CharField(
+        "hộp thư đã đọc xong", max_length=64, blank=True, default=""
+    )
+    last_ok_at = models.DateTimeField("lần đọc thành công gần nhất", null=True, blank=True)
+    failing_since = models.DateTimeField("bắt đầu lỗi từ", null=True, blank=True)
+    connected_at = models.DateTimeField("lúc kết nối", null=True, blank=True)
+    problem = models.CharField(
+        "vấn đề",
+        max_length=20,
+        choices=MailReadingProblem.choices,
+        blank=True,
+        default=MailReadingProblem.NONE,
+    )
+
+    class Meta:
+        verbose_name = "trạng thái đọc thư"
+        verbose_name_plural = "trạng thái đọc thư"
 
     def __str__(self) -> str:
         return str(self.pk)

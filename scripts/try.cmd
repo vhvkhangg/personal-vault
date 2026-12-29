@@ -17,6 +17,8 @@ rem A new vault must not find the key of an older one. There may be none. The se
 rem keyring moves an entry that is saved over, and it reads that one when the first is gone.
 cmdkey /delete:PersonalVault-try >nul 2>&1
 cmdkey /delete:sync-passphrase@PersonalVault-try >nul 2>&1
+cmdkey /delete:PersonalVault-try-gmail >nul 2>&1
+cmdkey /delete:gmail@PersonalVault-try-gmail >nul 2>&1
 set "PYTHONPATH=%CD%\backend"
 set "DJANGO_SETTINGS_MODULE=config.settings.prod"
 if not exist "%LOCALAPPDATA%\PersonalVault-try\" mkdir "%LOCALAPPDATA%\PersonalVault-try" || goto :error

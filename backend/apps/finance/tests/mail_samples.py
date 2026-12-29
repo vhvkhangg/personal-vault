@@ -32,7 +32,18 @@ AuthArg = str | Sequence[str] | None | _DefaultAuth
 def dmarc_pass(domain: str) -> str:
     return (
         f"mx.google.com; dkim=pass header.i=@{domain}; "
-        f"dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from={domain}"
+        f"spf=pass (google.com: domain of mail@{domain} designates 192.0.2.1 as permitted sender) "
+        f"smtp.mailfrom=mail@{domain}; "
+        f"dmarc=pass (p=NONE sp=NONE dis=NONE) header.from={domain}"
+    )
+
+
+def momo_dmarc_pass(domain: str = "momo.vn") -> str:
+    return (
+        f"mx.google.com; dkim=fail header.i=@{domain}; dkim=pass header.i=@{domain}; "
+        f"spf=pass (google.com: domain of no-reply@{domain} designates 192.0.2.1 as permitted "
+        f"sender) smtp.mailfrom=no-reply@{domain}; "
+        f"dmarc=pass (p=NONE sp=NONE dis=NONE) header.from={domain}"
     )
 
 
@@ -214,11 +225,11 @@ def momo_mail(
     sender: str | Sequence[str] | None = MOMO_SENDER,
     subject: str | Sequence[str] | None = MOMO_SUBJECT,
     auth_results: AuthArg = _DEFAULT_AUTH,
-    plain_body: str | None = None,
+    plain_body: str | None = "Giao dịch thành công",
 ) -> bytes:
     """Build a synthetic MoMo transaction mail (real MoMo mails have no Tình trạng row)."""
     resolved_auth: str | Sequence[str] | None = (
-        dmarc_pass("momo.vn") if isinstance(auth_results, _DefaultAuth) else auth_results
+        momo_dmarc_pass("momo.vn") if isinstance(auth_results, _DefaultAuth) else auth_results
     )
     resolved_rows = (
         rows

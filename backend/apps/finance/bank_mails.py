@@ -703,7 +703,7 @@ def read_mail(raw: bytes, *, minor_units: Mapping[str, int]) -> ReadMail:
     kind = BankMailKind.UNKNOWN
     failure_problem = MailProblem.CHECK_FAILED
     try:
-        if _exceeds_size_limits(raw):
+        if not raw or _exceeds_size_limits(raw):
             return ReadMail(kind=BankMailKind.UNKNOWN, problem=MailProblem.CHECK_FAILED)
         message = email.message_from_bytes(raw, policy=email.policy.default)
         sender_address, kind = _read_sender(message)

@@ -8,6 +8,8 @@ from pytest_django.fixtures import Settings
 
 from apps.feed import adapters
 from apps.feed.tests.factories import OfflineFetcher
+from apps.finance import adapters as finance_adapters
+from apps.finance.tests.gmail_fakes import FakeGmailKeys, OfflineGoogleSignIn, offline_mail_box
 from apps.sync import adapters as sync_adapters
 from apps.sync.tests.fakes import FakeDriveFinder, FakeProcessEnd
 from apps.users import services as user_services
@@ -19,6 +21,20 @@ from tests.helpers import lock_in_another_tab, while_answering
 @pytest.fixture(autouse=True)
 def _disable_real_feeds(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(adapters, "feed_fetcher", OfflineFetcher)
+
+
+@pytest.fixture(autouse=True)
+def _disable_real_gmail(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """No test may touch Windows Credential Manager for Gmail or talk to Google."""
+    from apps.finance.services import mail_box as mail_box_service
+
+    keys = FakeGmailKeys()
+    monkeypatch.setattr(finance_adapters, "gmail_keys", lambda: keys)
+    monkeypatch.setattr(finance_adapters, "google_sign_in", OfflineGoogleSignIn)
+    monkeypatch.setattr(finance_adapters, "mail_box", offline_mail_box)
+    mail_box_service._clear_sign_in_attempt()
+    yield
+    mail_box_service._clear_sign_in_attempt()
 
 
 @pytest.fixture(autouse=True)

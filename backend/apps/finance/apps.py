@@ -1,5 +1,12 @@
 from django.apps import AppConfig
 
+from shared.privacy import PrivacyMode
+
+
+def _no_sync_notes(*, mode: PrivacyMode) -> list[str]:
+    del mode
+    return []
+
 
 class FinanceConfig(AppConfig):
     name = "apps.finance"
@@ -10,7 +17,7 @@ class FinanceConfig(AppConfig):
         from apps.finance.exports import EXPORTER, LEDGER_EXPORTER
         from apps.finance.models import BankMail, Category, LedgerEntry, Recurring, Wallet
         from apps.finance.search_sources import wallet_text
-        from apps.finance.services import check_wallet_delete
+        from apps.finance.services import check_wallet_delete, read_after_sync
         from apps.finance.sync_checks import (
             bank_mail_names,
             check_edited_bank_mail,
@@ -24,7 +31,14 @@ class FinanceConfig(AppConfig):
             ledger_entry_names,
         )
         from apps.portability.exporters import register as register_export
-        from apps.sync.hooks import register_amounts, register_names, register_together
+        from apps.sync.hooks import (
+            register as register_hook,
+        )
+        from apps.sync.hooks import (
+            register_amounts,
+            register_names,
+            register_together,
+        )
         from apps.vault.delete_guards import register as register_delete_guard
         from apps.vault.kinds import register as register_kind
         from apps.vault.record_checks import register as register_check
@@ -115,3 +129,4 @@ class FinanceConfig(AppConfig):
         )
         register_names("finance.ledgerentry", ledger_entry_names)
         register_names("finance.bankmail", bank_mail_names)
+        register_hook("bank_mail", after_sync=read_after_sync, notes=_no_sync_notes)

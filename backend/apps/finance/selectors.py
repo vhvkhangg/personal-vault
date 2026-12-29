@@ -4,6 +4,7 @@ ledger still go through the vault's filter, and a read that touches neither take
 from collections import defaultdict
 from collections.abc import Collection, Sequence
 from datetime import date
+from itertools import batched
 from typing import cast
 from uuid import UUID
 
@@ -19,6 +20,8 @@ from apps.finance.models import (
     LedgerEntry,
     LedgerFlow,
     LedgerSource,
+    MailReading,
+    MailState,
     Recurring,
     RecurringTurn,
     TurnState,
@@ -372,6 +375,35 @@ def bank_mail_rows(*, mode: PrivacyMode) -> QuerySet[BankMail]:
 def bank_mail_exists(*, mail_id: UUID, message_id: str) -> bool:
     """Whether a bank mail with this id or Gmail message_id is already stored here."""
     return BankMail.objects.filter(Q(pk=mail_id) | Q(message_id=message_id)).exists()
+
+
+def known_mailboxes(*, mode: PrivacyMode) -> set[str]:
+    """Fingerprints of mailboxes that have non-'Thư khác' mails stored here."""
+    return set(
+        bank_mail_rows(mode=mode)
+        .exclude(state=MailState.OTHER)
+        .exclude(mailbox="")
+        .values_list("mailbox", flat=True)
+        .distinct()
+    )
+
+
+def existing_mail_message_ids(message_ids: Collection[str], *, mode: PrivacyMode) -> set[str]:
+    """Subset of `message_ids` already stored in `BankMail`, queried in SQLite-safe chunks."""
+    unique_ids = list(dict.fromkeys(message_ids))
+    if not unique_ids:
+        return set()
+    found: set[str] = set()
+    rows = bank_mail_rows(mode=mode)
+    for chunk in batched(unique_ids, 400, strict=False):
+        found.update(rows.filter(message_id__in=list(chunk)).values_list("message_id", flat=True))
+    return found
+
+
+def mail_reading_row(*, mode: PrivacyMode) -> MailReading | None:
+    """This machine's single Gmail reading status row, or None before any connection/read."""
+    del mode  # finance has no hidden record
+    return MailReading.objects.first()
 
 
 def mail_ids_with_entries(mail_ids: Collection[UUID]) -> set[UUID]:

@@ -447,16 +447,24 @@ def test_the_try_script_sets_up_again_until_the_account_is_made() -> None:
 
 
 def test_the_try_script_forgets_the_key_of_an_older_vault_before_a_set_up() -> None:
+    from apps.finance import adapters as finance_adapters
+
     lines = _try_lines()
     forget = [line for line in lines if "cmdkey" in line]
     # Exactly the entries of a try run (test_settings.py), never the real ones; there may be none.
     # `keyring` moves an entry it saves over to `user@service`, and reads it when the first is gone.
+    gmail_service = f"PersonalVault-try{finance_adapters.GMAIL_KEY_SERVICE_SUFFIX}"
     assert forget == [
         f"cmdkey /delete:{entry} >nul 2>&1"
-        for entry in ("PersonalVault-try", f"{adapters.KEY_ENTRY}@PersonalVault-try")
+        for entry in (
+            "PersonalVault-try",
+            f"{adapters.KEY_ENTRY}@PersonalVault-try",
+            gmail_service,
+            f"{finance_adapters.GMAIL_KEY_ENTRY}@{gmail_service}",
+        )
     ]
     [migrate] = [line for line in lines if "manage.py migrate" in line]
-    first, last = (lines.index(line) for line in forget)
+    first, last = lines.index(forget[0]), lines.index(forget[-1])
     assert lines.index(SET_UP_DONE) < first < last < lines.index(migrate)
 
 

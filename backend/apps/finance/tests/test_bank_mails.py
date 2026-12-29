@@ -919,6 +919,14 @@ def test_slow_inputs_finish_within_one_second() -> None:
     _assert_empty_fields(big_result)
 
 
+def test_empty_raw_data_matches_oversized_mail_and_is_never_other() -> None:
+    oversized = read_mail(b"x" * (5 * 1024 * 1024 + 1), minor_units=DEFAULT_MINOR_UNITS)
+    empty = read_mail(b"", minor_units=DEFAULT_MINOR_UNITS)
+    assert empty == oversized
+    assert empty == ReadMail(kind=BankMailKind.UNKNOWN, problem=MailProblem.CHECK_FAILED)
+    assert empty.is_other is False
+
+
 def test_field_length_limits_and_content_truncation() -> None:
     ok_200 = read_mail(mb_card_mail(payee="A" * 200), minor_units=DEFAULT_MINOR_UNITS)
     assert ok_200.problem is MailProblem.NONE

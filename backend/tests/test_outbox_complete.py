@@ -38,10 +38,12 @@ from apps.fiction.models import FictionFormat
 from apps.fiction.tests.factories import T0
 from apps.film import services as film
 from apps.film.models import Episode, FilmFormat, FilmStyle
+from apps.finance import adapters as finance_adapters
 from apps.finance import services as finance
-from apps.finance.adapters import RawMail
+from apps.finance.adapters import RawMail, StoredGmailKey
 from apps.finance.models import BankMail, CategoryFlow, LedgerFlow, WalletType
 from apps.finance.tests.factories import currency_id
+from apps.finance.tests.gmail_fakes import FakeGmailKeys, FakeMailBox
 from apps.finance.tests.mail_samples import mb_card_mail
 from apps.knowledge import services as knowledge
 from apps.location import services as location
@@ -80,6 +82,7 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "finance.walletcheck": RECORD, "finance.budget": RECORD,
     "finance.recurring": RECORD, "finance.recurringturn": RECORD,
     "finance.bankmail": RECORD,
+    "finance.mailreading": (NOT_SYNCED, "this machine's Gmail reading state and last error"),
     "knowledge.note": ENTRY,
     "feed.source": ENTRY,
     "feed.article": ENTRY,
@@ -154,6 +157,14 @@ NOT_WRITES = {
     "check_opening_balance": "a check",
     "check_mail_amount": "a check",
     "check_mail_tails": "a check",
+    "mailbox_of": "a pure hash helper",
+    "is_right_mailbox": "a read",
+    "start_sign_in": "starts an in-memory Gmail sign-in attempt",
+    "finish_sign_in": "writes local Gmail credentials and reading state only",
+    "preview": "a read",
+    "disconnect": "writes local Gmail credentials and reading state only",
+    "connection_state": "a read",
+    "read_after_sync": "after-sync hook delegating to read_new_mails",
     "check_opened_on": "a check", "check_ledger_entry": "a check",
     "check_wallet_entry_guards": "a check", "check_wallet_delete": "a check",
     "check_ledger_delete": "a check",
@@ -374,6 +385,50 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
         )
         return feed.save_items(ids, mode=PRIVATE, now=T0)
 
+    def read_gmail(*, start: bool) -> finance.ReadResult:
+        msg_id = "outboxg1" if start else "outboxg2"
+        address = "outbox-gmail@gmail.example"
+        keys = FakeGmailKeys(
+            StoredGmailKey(
+                client_id="outbox-cid",
+                client_secret="outbox-csec",
+                refresh_token="outbox-rt",
+                address=address,
+            )
+        )
+        box = FakeMailBox(
+            email_address=address,
+            mails={
+                msg_id: RawMail(
+                    msg_id,
+                    T0,
+                    mb_card_mail(
+                        occurred=f"{timezone.localdate(T0):%Y-%m-%d} 09:00:00",
+                        card="400000....4321",
+                        payee="OUTBOX GMAIL CANARY-PRIVATE",
+                    ),
+                )
+            },
+        )
+
+        def make_box(
+            client: Any, refresh_token: str, *, access_token: str = "", sign_in: Any = None
+        ) -> FakeMailBox:
+            del client, refresh_token, access_token, sign_in
+            return box
+
+        old_keys = finance_adapters.gmail_keys
+        old_box = finance_adapters.mail_box
+        finance_adapters.gmail_keys = lambda: keys
+        finance_adapters.mail_box = make_box
+        try:
+            if start:
+                return finance.start_reading(timezone.localdate(T0), now=T0)
+            return finance.read_new_mails(now=T0)
+        finally:
+            finance_adapters.gmail_keys = old_keys
+            finance_adapters.mail_box = old_box
+
     return [
         ('create_wallet', lambda: put('wallet', finance.create_wallet(
             mode=PRIVATE, now=T0, names=[NewName('Ví CANARY-PRIVATE', NameLanguage.VI)],
@@ -427,9 +482,11 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
                 card='400000....4321',
                 payee='OUTBOX CANARY-PRIVATE',
             ))],
-            mailbox='a' * 64,
+            mailbox=finance.mailbox_of('outbox-gmail@gmail.example'),
             now=T0,
         )),
+        ('start_reading', lambda: read_gmail(start=True)),
+        ('read_new_mails', lambda: read_gmail(start=False)),
         ('set_mail_tail', lambda: finance.set_mail_tail(
             ctx['wallet'].pk, '4321', mode=PRIVATE, now=T0)),
         ('skip_mail', lambda: finance.skip_mail(
