@@ -35,7 +35,7 @@ def _wikilink(state: StateInline, silent: bool) -> bool:
     return True
 
 
-def _with_offset(rule: InlineRule, token_type: str) -> InlineRule:
+def with_offset(rule: InlineRule, token_type: str) -> InlineRule:
     def parse(state: StateInline, silent: bool) -> bool:
         offset, start = state.pos, len(state.tokens)
         if not rule(state, silent):
@@ -50,5 +50,5 @@ def _with_offset(rule: InlineRule, token_type: str) -> InlineRule:
 
 def wikilinks_plugin(md: MarkdownIt) -> None:
     md.inline.ruler.before("link", "wikilink", _wikilink)
-    md.inline.ruler.at("link", _with_offset(link, "link_open"))
-    md.inline.ruler.at("image", _with_offset(image, "image"))
+    md.inline.ruler.at("link", with_offset(link, "link_open"))
+    md.inline.ruler.at("image", with_offset(image, "image"))

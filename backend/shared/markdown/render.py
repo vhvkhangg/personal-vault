@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from html import escape
+from itertools import dropwhile
 from typing import override
 from unicodedata import normalize
 from urllib.parse import urlsplit
@@ -154,9 +155,16 @@ def _render_tokens(text: str) -> tuple[list[Token], list[tuple[Token, ParsedLink
         same_headings = [t.map for t in display if t.type == "heading_open"] == [
             t.map for t in tokens if t.type == "heading_open"
         ]
-        if same_links and same_headings:
+        same_footnotes = _footnotes(display) == _footnotes(tokens)
+        if same_links and same_headings and same_footnotes:
             return display, display_links
     return tokens, indexed
+
+
+def _footnotes(tokens: list[Token]) -> list[tuple[str, list[int] | None, str]]:
+    # They are the last tokens of a page.
+    notes = dropwhile(lambda token: token.type != "footnote_block_open", tokens)
+    return [(token.type, token.map, token.content) for token in notes]
 
 
 def render_page(text: str, *, page_id: str, links: Sequence[RenderLink]) -> str:

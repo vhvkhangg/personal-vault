@@ -1,4 +1,5 @@
 import re
+import time
 
 import pytest
 from hypothesis import given
@@ -256,6 +257,360 @@ def test_render_preserves_a_quote_with_an_escaped_opening_bracket() -> None:
 
 def test_render_returns_empty_html_for_a_page_of_only_comments() -> None:
     assert markdown.render_page("<!-- hidden -->\n\n%% hidden %%\n", page_id=PAGE, links=[]) == ""
+
+
+def _render(source: str) -> str:
+    """Render with every vault link pointing at a page of its own, in order."""
+    links = [
+        markdown.RenderLink(markdown.LinkState.RESOLVED, f"{TARGET}-{n}")
+        for n, _ in enumerate(markdown.parse_page(source).links)
+    ]
+    return markdown.render_page(source, page_id=PAGE, links=links)
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("một ==chữ== sáng", "<p>một <mark>chữ</mark> sáng</p>"),
+        ("==a== và ==b==", "<p><mark>a</mark> và <mark>b</mark></p>"),
+        ("==**a** b==", "<p><mark><strong>a</strong> b</mark></p>"),
+        ("**==a== b**", "<p><strong><mark>a</mark> b</strong></p>"),
+        ("## A ==b==", '<h2 id="h-1">A <mark>b</mark></h2>'),
+        ("==a===", "<p><mark>a</mark>=</p>"),
+        ("==a\nb==c==", "<p>==a\nb<mark>c</mark></p>"),
+        ("他说==「走吧」==然后", "<p>他说<mark>「走吧」</mark>然后</p>"),
+        ("==你好。==他说", "<p><mark>你好。</mark>他说</p>"),
+        ("(==chữ==)", "<p>(<mark>chữ</mark>)</p>"),
+        ("==chữ==.", "<p><mark>chữ</mark>.</p>"),
+        ('"==chữ=="', '<p>"<mark>chữ</mark>"</p>'),
+        ("==**đậm**==", "<p><mark><strong>đậm</strong></mark></p>"),
+        ("(==a==) (==b==)", "<p>(<mark>a</mark>) (<mark>b</mark>)</p>"),
+    ],
+)
+def test_render_highlights(source: str, expected: str) -> None:
+    assert _render(source) == expected
+
+
+def test_render_highlight_around_a_link_in_a_cell_and_in_a_callout_title() -> None:
+    link = f'<a href="{TARGET}-0" class="internal-link" rel="noopener noreferrer">A</a>'
+    assert _render("==x [[A]]==") == f"<p><mark>x {link}</mark></p>"
+    assert "<td><mark>b</mark></td>" in _render("| A |\n| - |\n| ==b== |")
+    assert '<div class="callout-title">T <mark>u</mark></div>' in _render("> [!note] T ==u==")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "a == b and c == d",
+        "== a ==",
+        "==a ==",
+        "====",
+        "x ==== y",
+        "a == b",
+        "a !== b, c !== d",
+        "a====b==c",
+        "==a",
+        "`==a==`",
+        "$==a==$",
+        "```\n==a==\n```",
+        "==a\nb==",
+        "==a  \nb==",
+        "==a\n**b ==c** d==",
+        r"\==a==",
+    ],
+)
+def test_render_leaves_other_equals_signs_as_text(source: str) -> None:
+    result = _render(source)
+
+    assert "<mark>" not in result
+    assert result.count("=") - result.count('="') == source.count("=")
+
+
+def test_a_line_of_equals_signs_under_a_text_is_still_a_heading() -> None:
+    assert _render("Tên\n===") == '<h1 id="h-1">Tên</h1>'
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("- [ ] a\n- [x] b\n- [X] c", ["☐ a", "☑ b", "☑ c"]),
+        ("1. [ ] a\n2. [x] b", ["☐ a", "☑ b"]),
+        ("- [ ] a\n  - [x] b", ["☐ a", "☑ b"]),
+        ("- [x] **b**\n\n  [ ] later", ["☑ <strong>b</strong>", "[ ] later"]),
+        ("> - [ ] a", ["☐ a"]),
+        ("- [ ] ==a==", ["☐ <mark>a</mark>"]),
+    ],
+)
+def test_render_tasks(source: str, expected: list[str]) -> None:
+    result = _render(source)
+
+    assert all(text in result for text in expected)
+    assert result.count("☐") + result.count("☑") == sum(text[0] in "☐☑" for text in expected)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "- [ ]a",
+        "- [ ]",
+        "- [-] a",
+        "[ ] a",
+        "- a [ ] b",
+        "- # [ ] a",
+        r"- \[ ] a",
+        "- `[ ] a`",
+        "- [x](https://example.com) a",
+    ],
+)
+def test_render_leaves_other_brackets_in_lists(source: str) -> None:
+    result = _render(source)
+
+    assert "☐" not in result
+    assert "☑" not in result
+
+
+def test_render_a_footnote_used_twice() -> None:
+    assert _render("a[^n] b[^n]\n\n[^n]: Note") == (
+        '<p>a<sup class="footnote-ref"><a href="#fn1" id="fnref1" rel="noopener noreferrer">[1]</a>'
+        '</sup> b<sup class="footnote-ref">'
+        '<a href="#fn1" id="fnref1:1" rel="noopener noreferrer">[1:1]</a></sup></p>\n'
+        '<hr>\n<section class="footnotes">\n<ol class="footnotes-list">\n'
+        '<li id="fn1" class="footnote-item"><p>Note'
+        ' <a href="#fnref1" class="footnote-backref" rel="noopener noreferrer">↩︎</a>'
+        ' <a href="#fnref1:1" class="footnote-backref" rel="noopener noreferrer">↩︎</a></p>\n'
+        "</li>\n</ol>\n</section>"
+    )
+
+
+def test_render_long_and_inline_footnotes_with_their_links_in_order() -> None:
+    result = _render(
+        "[[A]] x[^1] y^[in ==[[D]]==] [[B]]\n\n[^1]: First [[C]]\n\n    Second\n\n    - [ ] item\n"
+    )
+
+    text, notes = result.split('<section class="footnotes">')
+    first, second = notes.split('<li id="fn2"')
+    assert re.findall(r"-(\d)\" class=\"internal-link\"[^>]*>(\w)", result) == [
+        ("0", "A"),
+        ("1", "B"),
+        ("2", "C"),
+        ("3", "D"),
+    ]
+    assert text.index('id="fnref1"') < text.index('id="fnref2"')
+    assert first.index("First") < first.index("<p>Second</p>") < first.index("☐ item")
+    assert first.count("footnote-backref") == 1
+    assert "in <mark><a" in second
+    assert second.count("footnote-backref") == 1
+
+
+def test_render_leaves_out_what_only_an_unused_definition_mentions() -> None:
+    result = _render(
+        "[^x]: Hidden [[Ghost]] ^[inner] [^y] [^x]\n[^y]: Also hidden\n[^z]: Shown\n\nText[^z]"
+    )
+
+    assert "idden" not in result
+    assert "Ghost" not in result
+    assert "inner" not in result
+    assert re.findall(r'id="(\w+)"', result) == ["fnref1", "fn1"]
+    assert "[1]</a>" in result
+    assert _render("Text\n\n[^x]: Hidden") == "<p>Text</p>"
+
+
+def test_render_numbers_footnotes_as_the_text_refers_to_them() -> None:
+    result = _render("[^a]: A note, see[^b]\n[^b]: B note\n\nText[^a] and[^c]\n\n[^c]: C note")
+
+    notes = result.split("<section")[1]
+    assert notes.index("A note") < notes.index("C note") < notes.index("B note")
+    assert re.findall(r'id="fnref(\d)"', result) == ["1", "2", "3"]
+
+
+def test_render_keeps_the_text_around_a_definition_inside_a_definition() -> None:
+    result = _render("x[^a] y[^b]\n\n[^a]: One\n\n    > [^b]: Two\n    >\n    > Three\n\n    Four")
+
+    _, first, second = result.split("<li ")
+    assert first.index("One") < first.index("<blockquote>") < first.index("Three")
+    assert first.index("</blockquote>") < first.index("Four")
+    assert "Two" in second
+
+
+@pytest.mark.parametrize(
+    ("source", "link"),
+    [
+        ("[Tên[^1]](Page.md)", f'<a href="{TARGET}-0" class="internal-link"'),
+        ("[Tên[^1]](https://a.b)", '<a href="https://a.b" class="external-link"'),
+        ("[[Page|Tên]][^1]", f'<a href="{TARGET}-0" class="internal-link"'),
+    ],
+)
+def test_render_a_reference_in_or_behind_a_link(source: str, link: str) -> None:
+    result = _render(f"{source}\n\n[^1]: Note")
+
+    assert re.search(re.escape(link) + "[^>]*>Tên", result)
+    assert result.count(">[1]</a>") == 1
+    assert result.count("Note") == 1
+    assert "](" not in result
+
+
+def test_render_an_image_with_a_reference_in_its_text() -> None:
+    result = _render("![Tên[^1]](a.png) x[^1]\n\n[^1]: Note")
+
+    assert "Tệp a.png: mở trong Obsidian để xem." in result
+    assert result.count("Note") == 1
+
+
+def test_a_reference_whose_label_holds_a_bracket_still_ends_an_inline_footnote() -> None:
+    result = _render("x^[in [^a[b] out]\n\n[^a[b]: Note")
+
+    assert "[^" not in result
+    assert result.count('class="footnote-item"') == 2
+
+
+@pytest.mark.parametrize(
+    "above", ["> [!note] T\n> body[^1]", "> body[^1]", "| A |\n| - |\n| b[^1] |", "- a[^1]"]
+)
+def test_render_a_definition_right_under_another_block(above: str) -> None:
+    result = _render(f"{above}\n[^1]: Note")
+
+    text, notes = result.split('<section class="footnotes">')
+    assert "[^1]" not in result
+    assert "Note" not in text
+    assert "Note" in notes
+
+
+@pytest.mark.parametrize(
+    "definitions",
+    ["[^1]: One\n\nmiddle\n\n[^1]: Two", "[^1]: One\n\n    > [^1]: Two\n\n    Three"],
+)
+def test_render_shows_every_definition_of_one_label_in_the_order_written(definitions: str) -> None:
+    result = _render(f"a[^1]\n\n{definitions}")
+
+    notes = result.split('<section class="footnotes">')[1]
+    assert re.findall("One|Two|Three", notes) == re.findall("One|Two|Three", definitions)
+    assert result.count('class="footnote-item"') == 1
+
+
+@pytest.mark.parametrize(("length", "notes"), [(1_000, 1), (1_001, 0)])
+def test_a_label_over_a_thousand_characters_stays_text(length: int, notes: int) -> None:
+    label = "a" * length
+    result = _render(f"x[^{label}]\n\n[^{label}]: Note")
+
+    assert result.count("Note") == notes
+    assert (f"[^{label}]" in result) == (not notes)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "[x](javascript:a[^1])\n\n[^1]: Note",
+        "![x[^1]](javascript:a)\n\n[^1]: Note",
+        "[x](javascript:a^[Note])",
+    ],
+)
+def test_render_keeps_a_note_that_only_a_blocked_address_mentions(source: str) -> None:
+    assert "Note" in markdown.page_sections(source)[-1].text
+    assert "Note" in _render(source).split('<section class="footnotes">')[1]
+
+
+def test_render_still_shows_a_blocked_link_as_its_text_beside_a_footnote() -> None:
+    result = _render("[x](javascript:void) y[^1]\n\n[^1]: Note")
+
+    assert "<p>x y<sup" in result
+    assert "Note" in result
+
+
+@pytest.mark.parametrize("source", ["a[^1] b", "`[^1]`\n\n[^1]: Note", "![x^[note]](https://a.b)"])
+def test_render_without_a_footnote_that_is_referred_to(source: str) -> None:
+    result = _render(source)
+
+    assert "footnote" not in result
+    assert "[^1]" in result or "remote-image" in result
+
+
+@given(
+    st.lists(
+        st.tuples(
+            st.sampled_from(
+                [
+                    "# H [[A]]",
+                    "Setext ==h==\n===",
+                    "[[A|a]] ==b [[B]]==",
+                    "[A](B.md) ==c",
+                    "d== e",
+                    "[x [[J]]](javascript:void)",
+                    "> [!TIP] ==[[G]]==[^1]\n> [ ] body^[[[K]]]",
+                    "> - [x] [[Q]]",
+                    "%%[[E]]%%",
+                    "%%",
+                    "`[[D]] ==x==`",
+                    "```\n[^1]: [[F]]\n```",
+                    "- [ ] [[T]]\n- [x] t[^2]",
+                    "  - [X] ^[n ^[[[N]] ==m==]]",
+                    "| X[^1] |\n| - |\n| ==[[C\\|c]]==^[[[D]]] |",
+                    "text[^1] and[^2] and[^3]",
+                    "[link[^1]](L.md) [w[^3]](https://a.b)",
+                    "[y](javascript:a[^2])",
+                    "[^1]: Again [[R]]",
+                    "[^1]: One [[O]]\n\n    ## In one",
+                    "[^2]: # Two\n    [^1] [^2]",
+                    "    > [^3]: Three [[P]]\n    > more",
+                    "![alt ^[[[I]]]](Pic.png)",
+                ]
+            ),
+            st.sampled_from(["\n", "\n\n"]),
+        ),
+        max_size=20,
+    )
+)
+def test_all_readers_of_a_page_agree_on_its_links_and_headings(
+    blocks: list[tuple[str, str]],
+) -> None:
+    source = "".join(block + gap for block, gap in blocks)
+    headings = [heading.order for heading in markdown.parse_page(source).headings]
+
+    result = _render(source)
+
+    assert [int(n) for n in re.findall(r'<h\d id="h-(\d+)"', result)] == headings
+    assert [section.heading for section in markdown.page_sections(source)] == [None, *headings]
+    assert _render(source) == result
+    ids = re.findall(r' id="([^"]+)"', result)
+    assert len(ids) == len(set(ids))
+    assert set(re.findall(r'href="#(fn[^"]+)"', result)) == {i for i in ids if i.startswith("fn")}
+
+
+def _assert_read_in_seconds(source: str) -> None:
+    start = time.monotonic()
+    _render(source)
+    assert time.monotonic() - start < 30
+
+
+@pytest.mark.parametrize("before", ["", "[^1]: Note\n\n"])
+@pytest.mark.parametrize("piece", ["=", "==a", "[^", "^[", "- [ ] ", "- [ ] a\n", "a^[b]"])
+def test_long_runs_of_markup_are_read_in_seconds(piece: str, before: str) -> None:
+    _assert_read_in_seconds(before + (piece * 200_000)[:200_000])
+
+
+def test_a_long_run_of_references_closed_at_the_far_end_is_read_in_seconds() -> None:
+    _assert_read_in_seconds("[^1]: Note\n\n" + "[^" * 100_000 + "]")
+
+
+def test_sanitize_keeps_only_the_footnotes_own_ids_and_classes() -> None:
+    result = markdown.sanitize_html(
+        '<ul><li id="x">1</li><li id="h-1">2</li><li id="fn2" class="footnote-item module">3</li>'
+        '</ul><a id="h-1">4</a><a id="fnref2:1" class="footnote-backref module">5</a>'
+        '<a id="fnref1:x">6</a><h1 id="fn1">7</h1><section onclick="x()">8</section>'
+        '<section class="module callout">9</section>'
+        '<section class="footnotes" id="fn1">10</section><input type="checkbox">'
+        '<sup class="footnote-ref math">11</sup>'
+        '<ol class="footnotes-list footnotes"><li>12</li></ol><div class="footnotes">13</div>'
+    )
+
+    assert result == (
+        '<ul><li>1</li><li>2</li><li id="fn2" class="footnote-item">3</li></ul>'
+        '<a rel="noopener noreferrer">4</a>'
+        '<a id="fnref2:1" class="footnote-backref" rel="noopener noreferrer">5</a>'
+        '<a rel="noopener noreferrer">6</a><h1>7</h1><section>8</section>'
+        '<section>9</section><section class="footnotes">10</section>'
+        '<sup class="footnote-ref">11</sup>'
+        '<ol class="footnotes-list"><li>12</li></ol><div>13</div>'
+    )
 
 
 def test_sanitize_filters_tags_attributes_and_styles() -> None:

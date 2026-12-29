@@ -156,6 +156,88 @@ def test_unclosed_comment_hides_the_rest_of_the_page(opener: str) -> None:
     assert page.headings == ()
 
 
+def test_highlight_marks_are_not_in_a_heading_or_its_key() -> None:
+    page = parse_page("## ==Linh== văn ==[[Map|bản đồ]]==\n\nText ==\n==\n")
+    assert page.headings == (
+        ParsedHeading(1, 2, "Linh văn bản đồ", 1),
+        ParsedHeading(2, 1, "Text ==", 3),
+    )
+    assert heading_key(page.headings[0].text) == "linh văn bản đồ"
+    assert page.links == (ParsedLink(1, "Map", "", False),)
+
+
+def test_links_after_a_task_marker_keep_their_line() -> None:
+    page = parse_page(
+        "- [ ] [[A]] then\n  [[B]]\n- [x] ==[[C]]==\n  1. [X] [d](D.md)\n     [[E]]\n"
+    )
+    assert page.links == (
+        ParsedLink(1, "A", "", False),
+        ParsedLink(2, "B", "", False),
+        ParsedLink(3, "C", "", False),
+        ParsedLink(4, "D.md", "", False, markdown=True),
+        ParsedLink(5, "E", "", False),
+    )
+
+
+def test_links_in_footnotes_follow_the_text_and_keep_the_line_they_are_written_on() -> None:
+    page = parse_page(
+        "[[Before]] one[^1] two^[inline [[In]]\n"
+        "and [m](Mark.md) ^[deep\n[[Deep]]]] three\n"
+        "[[After]]\n"
+        "\n"
+        "[^1]: [[Defined]]\n"
+        "    lazy [[Second]]\n"
+        "\n"
+        "    - [[Item]]\n"
+        "\n"
+        "[^unused]: [[Ghost]] ^[[[Ghost inline]]]\n"
+        "\n"
+        "`[^1] [[Code]]` [[Last]]\n"
+    )
+    assert page.links == (
+        ParsedLink(1, "Before", "", False),
+        ParsedLink(4, "After", "", False),
+        ParsedLink(13, "Last", "", False),
+        ParsedLink(6, "Defined", "", False),
+        ParsedLink(7, "Second", "", False),
+        ParsedLink(9, "Item", "", False),
+        ParsedLink(1, "In", "", False),
+        ParsedLink(2, "Mark.md", "", False, markdown=True),
+        ParsedLink(3, "Deep", "", False),
+    )
+
+
+def test_a_reference_in_the_text_of_a_link_leaves_it_a_link() -> None:
+    page = parse_page(
+        "Đầu\n[Tên[^1]](Page.md) [[Page|Tên]][^1]\n![Tên[^1]](a.png)\n\n[^1]: Note [[In note]]\n"
+    )
+    assert page.links == (
+        ParsedLink(2, "Page.md", "", False, markdown=True),
+        ParsedLink(2, "Page", "", False),
+        ParsedLink(3, "a.png", "", True, markdown=True),
+        ParsedLink(5, "In note", "", False),
+    )
+
+
+def test_two_definitions_of_one_label_keep_the_links_of_both() -> None:
+    page = parse_page("a[^1]\n\n[^1]: One [[A]]\n\nb[^1]\n\n[^1]: Two\n    [[B]]\n")
+    assert page.links == (ParsedLink(3, "A", "", False), ParsedLink(8, "B", "", False))
+
+
+def test_an_inline_footnote_in_a_table_keeps_the_line_of_its_row() -> None:
+    page = parse_page("| A |\n| - |\n| x |\n| y^[[[Row]]] |\n")
+    assert page.links == (ParsedLink(4, "Row", "", False),)
+
+
+def test_headings_in_a_definition_come_after_those_of_the_text() -> None:
+    page = parse_page("# One[^1]\n\n[^1]: Note\n\n    ## In the note\n\n[^2]: # Unused\n\n# Two\n")
+    assert page.headings == (
+        ParsedHeading(1, 1, "One", 1),
+        ParsedHeading(2, 1, "Two", 9),
+        ParsedHeading(3, 2, "In the note", 5),
+    )
+
+
 def test_fence_inside_a_comment_cannot_hide_later_code_boundaries() -> None:
     page = parse_page(
         "%%\n```\n%%\n# `keep %% literal %%`\n~~~\n%% [[Code]]\n~~~\n%% hide %% [[Visible]]\n"

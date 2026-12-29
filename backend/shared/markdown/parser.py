@@ -13,7 +13,10 @@ from mdit_py_plugins.dollarmath import dollarmath_plugin
 from mdit_py_plugins.front_matter import front_matter_plugin
 
 from shared.markdown.comments import strip_comments
+from shared.markdown.footnotes import footnotes_plugin
 from shared.markdown.frontmatter import YamlValue, read_frontmatter
+from shared.markdown.marks import marks_plugin
+from shared.markdown.tasks import tasks_plugin
 from shared.markdown.wikilinks import wikilinks_plugin
 
 
@@ -22,6 +25,10 @@ def configure_markdown(md: MarkdownIt) -> MarkdownIt:
     md.use(front_matter_plugin)
     md.use(dollarmath_plugin, double_inline=True, allow_space=False, allow_digits=False)
     md.use(wikilinks_plugin)
+    md.use(marks_plugin)
+    md.use(footnotes_plugin)
+    # Used last, so it runs first: a moved definition cannot make a later paragraph an item's first.
+    md.use(tasks_plugin)
     md.core.ruler.before("block", "obsidian_comments", strip_comments)
     return md
 

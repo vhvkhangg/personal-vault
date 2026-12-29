@@ -323,3 +323,29 @@ def test_rescan_repairs_stale_parser_rows_without_counting_a_file_edit(
     assert link.target == "Missing"
     scan_source(source, now=NOW)
     assert PageLink.objects.get(page=page).pk == link.pk
+
+
+def test_rescan_shows_new_markup_in_a_page_whose_bytes_did_not_change(
+    source: Source, tmp_path: Path
+) -> None:
+    (tmp_path / "Sample.md").write_text(
+        "==Sáng==[^1]\n\n- [x] xong\n\n[^1]: Theo [[Sample]]\n", encoding="utf-8"
+    )
+    scan_source(source, now=NOW)
+    page = Page.objects.get()
+    html = page.html
+    # Simulate what the app stored before it knew this markup, for the same bytes.
+    Page.objects.update(html="<p>==Sáng==[^1]</p>")
+    PageLink.objects.all().delete()
+
+    result = scan_source(source, now=NOW)
+
+    assert result.changed == 0
+    page.refresh_from_db()
+    assert page.html == html
+    assert page.html is not None
+    assert "<mark>Sáng</mark>" in page.html
+    assert "☑ xong" in page.html
+    assert f'Theo <a href="{page.pk}" class="internal-link"' in page.html
+    link = PageLink.objects.get()
+    assert (link.target, link.line, link.status) == ("Sample", 5, LinkStatus.OK)

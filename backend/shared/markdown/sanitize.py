@@ -24,6 +24,7 @@ _TAGS = _HEADINGS | {
     "p",
     "pre",
     "s",
+    "section",
     "span",
     "strong",
     "sub",
@@ -44,10 +45,13 @@ _ATTRIBUTES = {
         key: {"class", "style", "title"}
         for key in ["div", "span", "b", "i", "p", "pre", "code", "td", "th", "summary"]
     },
-    "a": {"href", "title", "target", "class"},
+    "a": {"href", "title", "target", "class", "id"},
     "div": {"class", "style", "title", "data-callout"},
     "details": {"class", "data-callout", "open"},
-    "ol": {"start"},
+    "ol": {"start", "class"},
+    "section": {"class"},
+    "sup": {"class"},
+    "li": {"class", "id"},
 }
 _CLASSES = {
     "internal-link",
@@ -66,6 +70,15 @@ _CLASSES = {
     "callout-title",
     "callout-content",
 }
+_CLASSES_BY_TAG = {
+    "section": {"footnotes"},
+    "ol": {"footnotes-list"},
+    "li": {"footnote-item"},
+    "sup": {"footnote-ref"},
+    "a": _CLASSES | {"footnote-backref"},
+}
+_HEADING_ID = re.compile(r"h-[0-9]+")
+_FOOTNOTE_ID = re.compile(r"fn[0-9]+|fnref[0-9]+(?::[0-9]+)?")
 _STYLES = {
     "color",
     "background-color",
@@ -98,7 +111,7 @@ def _filter_attribute(tag: str, attr: str, value: str) -> str | None:
             " ".join(
                 word
                 for word in value.split()
-                if word in _CLASSES
+                if word in _CLASSES_BY_TAG.get(tag, _CLASSES)
                 or (
                     tag == "code"
                     and word.startswith("language-")
@@ -107,8 +120,9 @@ def _filter_attribute(tag: str, attr: str, value: str) -> str | None:
             )
             or None
         )
-    if attr == "id" and not re.fullmatch(r"h-[0-9]+", value):
-        return None
+    if attr == "id":
+        allowed = _HEADING_ID if tag in _HEADINGS else _FOOTNOTE_ID
+        return value if allowed.fullmatch(value) else None
     if attr == "data-callout" and not CALLOUT_TYPE.fullmatch(value):
         return None
     if attr == "target" and value != "_blank":

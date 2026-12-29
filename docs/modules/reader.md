@@ -79,6 +79,9 @@ the closing `$`, so `giá $5 và [[Lam Phong]] $10` is text with a link.
     `[x](Page.md#Heading%20Text)`): the address is URL-decoded; `http:`, `https:`,
     `mailto:` and other schemes are not vault links.
   - Nothing inside code spans, code blocks, math or comments is a link.
+  - A footnote is read behind the text, where the page shows it: its headings and links are counted
+    after those of the text, each with the line it is written on. One that nobody refers to does not
+    exist, as on the page. Two definitions of one label are one footnote with both texts.
 - **comments** `%%…%%` (inline, or spanning lines) are removed before anything else, as
   in Obsidian's reading view: their headings and links do not exist. Waypoint's
   `%% Begin Waypoint %%` and `%% End Waypoint %%` are such comments; the list between
@@ -269,7 +272,7 @@ is `PageLink` order *n*. `links` holds one `RenderLink(state, page_id, heading)`
 | callout | below |
 | `$…$`, `$$…$$` | `<span class="math math-inline">` / `<div class="math math-block">`, the TeX as escaped text; `$$…$$` inside a line of text is `<span class="math math-block">` shown as a block by CSS (a `div` would split the paragraph; Claude, 2026-12-16) |
 | ```` ```mermaid ```` | `<pre class="mermaid">`, the source as escaped text |
-| `==…==` | `<mark>`; not inside code, not across lines |
+| `==…==` | `<mark>`; not inside code, not across lines, not with a space just inside |
 | `- [ ]`, `- [x]` | the item starts with ☐ or ☑ (no box to press) |
 | `[^1]`, `^[…]` | `<sup class="footnote-ref">` with a link to `<section class="footnotes">` at the end, and back |
 | other fences | `<pre><code class="language-{info}">` (info lowercased, only `a-z0-9_+-`, else no class) |
@@ -301,14 +304,14 @@ callouts work at any depth; a blockquote without the marker stays `<blockquote>`
 page; Ideaverse's raw HTML is `div`, `span`, `b`, `br`, `th`, `s` with inline `style`,
 counted 2026-12-16):
 - Tags: `a b blockquote br code del details div em h1–h6 hr i kbd li mark ol p pre s
-  span strong sub summary sup table tbody td th thead tr u ul`. Everything else (`img`,
+  section span strong sub summary sup table tbody td th thead tr u ul`. Everything else (`img`,
   `iframe`, `script`, `style`, forms) is removed; its text stays where nh3 keeps it.
 - Attributes: `href title target class` on `a`; `start` on `ol`, digits only (a list
   that resumes at `3.` keeps its numbers; Claude, 2026-12-16); `id` on headings, only
-  `h-<digits>`;
+  `h-<digits>`, and on `a li`, only a footnote's `fn<digits>`, `fnref<digits>`, `fnref<digits>:<digits>`;
   `class style title` on `div span b i p pre code td th summary`; `data-callout` on
   `div details`, only `a-z0-9-`; `open` on `details`; `target` only `_blank`.
-- `class` keeps only the names in the table above (`language-*` on `code`).
+- `class` keeps only the names in the table above (`language-*` on `code`; a footnote's five names each on its own tag).
 - `style` keeps only `color background-color font-weight font-style text-decoration
   text-align letter-spacing text-shadow padding margin border border-radius display
   flex flex-direction flex-wrap gap justify-content align-items` (no `position`, no

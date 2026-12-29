@@ -52,7 +52,8 @@
     // The Reader API returns the same sanitised HTML as the admin page.
     body.innerHTML = page.html || "";
     for (const node of body.querySelectorAll("[id]")) node.id = `p-${node.id}`;
-    for (const anchor of body.querySelectorAll('a[href^="#h-"]')) {
+    // Headings and footnotes: the open page can have its own with the same number.
+    for (const anchor of body.querySelectorAll('a[href^="#"]')) {
       anchor.setAttribute("href", `${id}${anchor.getAttribute("href")}`);
     }
     box.replaceChildren(title, body);

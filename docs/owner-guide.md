@@ -371,6 +371,8 @@ App đọc thư mục Ideaverse trên máy này và không bao giờ ghi vào đ
   trong **Mục lục** để nhảy đến heading, hoặc xem **Liên kết tới trang này**. Đưa chuột
   lên liên kết trong bài để xem trước. Bấm **Quét lại Ideaverse** ngay trên màn hình
   đọc để cập nhật và quay lại trang đang mở.
+- Trang đọc hiện như trong Obsidian: chữ tô sáng `==chữ==`, việc cần làm `- [ ]` thành ☐ và `- [x]` thành ☑ (chỉ để
+  xem), chú thích `[^1]` thành số nhỏ, bấm để xuống cuối trang và quay lại.
 - Danh sách hiện mọi file `.md` (trừ thư mục bắt đầu bằng dấu chấm như `.obsidian`), theo
   thứ tự thư mục như trong Obsidian, tối đa 500 trang một lần. Danh sách này không có ô
   tìm kiếm (dùng Ctrl+F); để tìm nội dung, dùng **Tìm trong vault** ở màn hình đọc (bên
