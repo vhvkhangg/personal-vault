@@ -36,6 +36,7 @@ from apps.finance.tests.factories import (
 )
 from apps.finance.tests.mail_samples import (
     advertising_mail,
+    mb_bill_mail,
     mb_card_mail,
     mb_transfer_mail,
     momo_mail,
@@ -2153,3 +2154,100 @@ def test_remaining_rules_tokens_defaults_entry_id_momo_auto_and_estimate_exclusi
         detected_at=t2,
     )
     assert _est_next_amount() is None
+
+
+def test_mb_bill_waits_with_note_and_learns_per_customer_code() -> None:
+    bank, _, _, coffee, _ = _setup_wallets_and_cats()
+    t1 = datetime(2026, 12, 22, 2, 15, tzinfo=UTC)
+    t2 = datetime(2026, 12, 23, 2, 15, tzinfo=UTC)
+    t3 = datetime(2026, 12, 24, 2, 15, tzinfo=UTC)
+
+    # First bill waits with its note and unticked "Lần sau tự ghi".
+    assert services.take_mails(
+        [
+            _raw(
+                "bill1",
+                mb_bill_mail(reference="26356000000000001", customer_code="0000111122"),
+                sent_at=t1,
+            )
+        ],
+        mailbox=MAILBOX,
+        now=t1,
+    ) == services.TakenMails(entered=0, waiting=1)
+
+    waiting = mails.waiting_rows(mode=PUBLIC)
+    assert len(waiting.rows) == 1
+    row1 = waiting.rows[0]
+    assert row1.payee_display == "Thanh toán hóa đơn"
+    assert row1.note == "Thanh toán hóa đơn · Mã khách hàng 0000111122"
+    assert row1.remember is False
+    assert row1.reason is None
+    assert row1.wallet == bank
+    assert row1.amount == 150000
+
+    entered1 = services.enter_mail(
+        row1.mail.pk,
+        mode=PUBLIC,
+        now=t1,
+        values={"flow": LedgerFlow.EXPENSE, "category": coffee.pk},
+        remember=True,
+        expected_state=None,
+    )
+    assert entered1.note == "Thanh toán hóa đơn · Mã khách hàng 0000111122"
+    assert entered1.remember is True
+    assert entered1.source == LedgerSource.MAIL
+
+    # Next bill of the same customer code enters automatically.
+    assert services.take_mails(
+        [
+            _raw(
+                "bill2",
+                mb_bill_mail(
+                    occurred="23-12-2026 09:15:00",
+                    reference="26356000000000002",
+                    customer_code="0000111122",
+                    amount="(VND) 200,000.00",
+                ),
+                sent_at=t2,
+            )
+        ],
+        mailbox=MAILBOX,
+        now=t2,
+    ) == services.TakenMails(entered=1, waiting=0)
+
+    mail2 = BankMail.objects.get(message_id="bill2")
+    entry2 = LedgerEntry.objects.get(mail=mail2)
+    assert entry2.category_id == coffee.pk
+    assert entry2.wallet_id == bank.pk
+    assert entry2.amount == 200000
+    assert entry2.note == "Thanh toán hóa đơn · Mã khách hàng 0000111122"
+    assert entry2.remember is True
+    assert entry2.source == LedgerSource.MAIL
+
+    # A bill of another customer code still waits without inheriting the choice.
+    assert services.take_mails(
+        [
+            _raw(
+                "bill3",
+                mb_bill_mail(
+                    occurred="24-12-2026 09:15:00",
+                    reference="26356000000000003",
+                    customer_code="0000999988",
+                    content="TIEN NUOC THANG 12",
+                ),
+                sent_at=t3,
+            )
+        ],
+        mailbox=MAILBOX,
+        now=t3,
+    ) == services.TakenMails(entered=0, waiting=1)
+
+    waiting_after = mails.waiting_rows(mode=PUBLIC)
+    assert len(waiting_after.rows) == 1
+    row3 = waiting_after.rows[0]
+    assert row3.mail.message_id == "bill3"
+    assert row3.payee_display == "Thanh toán hóa đơn"
+    assert row3.note == "Thanh toán hóa đơn · Mã khách hàng 0000999988 · TIEN NUOC THANG 12"
+    assert row3.target is None
+    assert row3.reason is None
+    assert row3.remember is False

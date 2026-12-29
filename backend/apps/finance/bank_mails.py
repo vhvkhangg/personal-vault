@@ -32,10 +32,13 @@ PAID_FROM_MAX_LENGTH = 100
 _MAX_RAW_BYTES = 5 * 1024 * 1024
 _MAX_HEADER_BYTES = 8 * 1024
 _MAX_BOUNDARY_LINES = 200
+_LABEL_MAX_LENGTH = 200
 _MIN_MAIL_YEAR = 2000
 _GOOGLE_AUTHSERV = "mx.google.com"
 _SUCCESS_STATUS = "giao dịch thành công"
 _OPTIONAL_SUCCESS_STATUSES = frozenset({_SUCCESS_STATUS, "thành công"})
+_MB_BILL_PAYEE_NAME = "Thanh toán hóa đơn"
+_BILL_GENERIC_CONTENT = "thanh toan hoa don"
 _MOMO_WALLET_SOURCE = "ví momo"
 _MOMO_TRANSFER_PHRASE = "chuyển tiền"
 _ALLOWED_CTE = frozenset({"", "7bit", "8bit", "binary", "quoted-printable", "base64"})
@@ -66,9 +69,9 @@ _COMMA_INT = r"(?:0|[1-9][0-9]{0,2}(?:,[0-9]{3})+|[1-9][0-9]*)"
 _DOT_INT = r"(?:[1-9][0-9]{0,2}(?:\.[0-9]{3})+|[1-9][0-9]*)"
 _MB_TRANSFER_AMOUNT = re.compile(rf"\(([A-Z]{{3}})\) ({_COMMA_INT})(?:\.([0-9]+))?")
 _MB_TRANSFER_ACCOUNT = re.compile(r".+ - ([0-9]{4,}) \(([A-Z]{3})\)")
-_MB_TRANSFER_PAYEE = re.compile(
-    r"(.+) - [A-Za-z0-9]*[0-9][A-Za-z0-9]*(?: \([^()\s](?:[^()]*[^()\s])?\))?"
-)
+_MB_ACCOUNT_CODE = r"[A-Za-z]*[0-9][A-Za-z0-9]*"
+_MB_BILL_CODE = re.compile(_MB_ACCOUNT_CODE)
+_MB_TRANSFER_PAYEE = re.compile(rf"(.+) - {_MB_ACCOUNT_CODE}(?: \([^()\s](?:[^()]*[^()\s])?\))?")
 _MB_CARD_AMOUNT = re.compile(rf"-({_COMMA_INT})(?:\.([0-9]+))? ([A-Z]{{3}})")
 _MB_CARD_NUMBER = re.compile(r"[0-9]{6}[.*]+([0-9]{4})")
 _MOMO_AMOUNT = re.compile(_DOT_INT)
@@ -131,11 +134,23 @@ def _label_key(text: str) -> str:
     return unicodedata.normalize("NFC", _clean_text(text).casefold())
 
 
+def _unaccented_key(text: str) -> str:
+    """Fold case, spaces, accents and đ/Đ so generic bill content can be recognised."""
+    decomposed = unicodedata.normalize("NFD", _clean_text(text).casefold())
+    stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    return stripped.replace("đ", "d")
+
+
 _STATUS_LABEL = _label_key("Tình trạng")
+_PAYEE_LABEL = _label_key("Người thụ hưởng")
+_BILL_TRANSACTION_TYPE = _label_key(_MB_BILL_PAYEE_NAME)
 
 
 def _stripped_label_key(text: str) -> str:
     """Normalised label key with at most one trailing colon removed."""
+    # Pieces come out of _PieceParser cleaned, so no real label exceeds _LABEL_MAX_LENGTH.
+    if len(text) > _LABEL_MAX_LENGTH:
+        return ""
     key = _label_key(text)
     return key[:-1].rstrip() if key.endswith(":") else key
 
@@ -348,6 +363,13 @@ class MailReader(Protocol):
     ) -> ReadMail | None: ...
 
 
+def _bill_content(code: str, mail_content: str) -> str:
+    base = f"Mã khách hàng {code}"
+    if mail_content and _unaccented_key(mail_content) != _BILL_GENERIC_CONTENT:
+        return f"{base} · {mail_content}"
+    return base
+
+
 class _MbTransferReader:
     kind = BankMailKind.MB_TRANSFER
     _LABELS = frozenset(
@@ -357,11 +379,28 @@ class _MbTransferReader:
             "Ngày, giờ giao dịch",
             "Số tiền giao dịch",
             "Người thụ hưởng",
+            "Loại giao dịch",
+            "Mã khách hàng",
             "Nội dung chuyển tiền",
+            "Cách thức lệnh",
+            "Ngày nhập lệnh",
+            "Thời gian",
             "Số tham chiếu",
             "Tài khoản trích nợ",
         )
     )
+
+    def _read_payee(self, pieces: Sequence[str]) -> tuple[str, str | None] | None:
+        if any(_piece_matches_label(piece, _PAYEE_LABEL) for piece in pieces):
+            payee = _required_value(pieces, "Người thụ hưởng", labels=self._LABELS)
+            return None if payee is None else (payee, None)
+        tx_type = _required_value(pieces, "Loại giao dịch", labels=self._LABELS)
+        if tx_type is None or _label_key(tx_type) != _BILL_TRANSACTION_TYPE:
+            return None
+        code = _required_value(pieces, "Mã khách hàng", labels=self._LABELS)
+        if code is None or _MB_BILL_CODE.fullmatch(code) is None:
+            return None
+        return f"{_MB_BILL_PAYEE_NAME} - {code}", code
 
     def parse(self, pieces: Sequence[str], *, minor_units: Mapping[str, int]) -> ReadMail | None:
         status = _required_value(pieces, "Tình trạng", labels=self._LABELS)
@@ -369,19 +408,20 @@ class _MbTransferReader:
             return None
         raw_date = _required_value(pieces, "Ngày, giờ giao dịch", labels=self._LABELS)
         raw_amount = _required_value(pieces, "Số tiền giao dịch", labels=self._LABELS)
-        payee = _required_value(pieces, "Người thụ hưởng", labels=self._LABELS)
+        payee_info = self._read_payee(pieces)
         content = _optional_content(pieces, "Nội dung chuyển tiền", labels=self._LABELS)
         reference = _required_value(pieces, "Số tham chiếu", labels=self._LABELS)
         raw_account = _required_value(pieces, "Tài khoản trích nợ", labels=self._LABELS)
         if (
             raw_date is None
             or raw_amount is None
-            or payee is None
+            or payee_info is None
             or content is None
             or reference is None
             or raw_account is None
         ):
             return None
+        payee, bill_code = payee_info
         if len(payee) > PAYEE_MAX_LENGTH or len(reference) > REFERENCE_MAX_LENGTH:
             return None
 
@@ -404,6 +444,9 @@ class _MbTransferReader:
         short_payee = payee_name(self.kind, payee)
         if amount_text is None or not short_payee:
             return None
+
+        if bill_code is not None:
+            content = _bill_content(bill_code, content)
 
         return ReadMail(
             kind=self.kind,

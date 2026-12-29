@@ -172,6 +172,67 @@ def mb_transfer_mail(
     )
 
 
+MB_BILL_ROWS: tuple[tuple[str, str], ...] = (
+    ("Ngày, giờ giao dịch", "22-12-2026 09:15:00"),
+    ("Loại giao dịch", "Thanh toán hóa đơn"),
+    ("Số tham chiếu", "26356000000000001"),
+    ("Tài khoản trích nợ", "TK THANH TOAN THU - 0000996789 (VND)"),
+    ("Mã khách hàng", "0000111122"),
+    ("Số tiền giao dịch", "(VND) 150,000.00"),
+    ("Nội dung chuyển tiền", "THANH TOAN HOA DON"),
+    ("Cách thức lệnh", "Thanh toán ngay"),
+    ("Ngày nhập lệnh", "22-12-2026"),
+    ("Thời gian", "22-12-2026 09:15:00"),
+    ("Tình trạng", "Giao dịch thành công"),
+)
+
+
+def mb_bill_mail(
+    *,
+    occurred: str | None = None,
+    transaction_type: str | None = None,
+    reference: str | None = None,
+    customer_code: str | None = None,
+    amount: str | None = None,
+    content: str | None = None,
+    status: str | None = None,
+    rows: Sequence[tuple[str, str]] | None = None,
+    layout: Layout = "table",
+    encoding: Encoding = "utf-8",
+    escape: bool = True,
+    auth_results: AuthArg = _DEFAULT_AUTH,
+) -> bytes:
+    """Build a synthetic MB bill payment confirmation mail."""
+    resolved_auth: str | Sequence[str] | None = (
+        dmarc_pass("mbbank.com.vn") if isinstance(auth_results, _DefaultAuth) else auth_results
+    )
+    overrides = {
+        label: value
+        for label, value in (
+            ("Ngày, giờ giao dịch", occurred),
+            ("Loại giao dịch", transaction_type),
+            ("Số tham chiếu", reference),
+            ("Mã khách hàng", customer_code),
+            ("Số tiền giao dịch", amount),
+            ("Nội dung chuyển tiền", content),
+            ("Tình trạng", status),
+        )
+        if value is not None
+    }
+    resolved_rows = (
+        rows
+        if rows is not None
+        else [(label, overrides.get(label, value)) for label, value in MB_BILL_ROWS]
+    )
+    return build_raw_mail(
+        sender=MB_TRANSFER_SENDER,
+        subject=MB_TRANSFER_SUBJECT,
+        html_body=render_rows(resolved_rows, layout=layout, escape=escape),
+        auth_results=resolved_auth,
+        encoding=encoding,
+    )
+
+
 def mb_card_mail(
     *,
     occurred: str = "2026-12-25 08:30:00",

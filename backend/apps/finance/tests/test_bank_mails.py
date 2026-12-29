@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 import unicodedata
 from datetime import datetime
@@ -14,6 +15,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from apps.finance.bank_mails import (
+    _MB_BILL_CODE,
     ReadMail,
     _clean_text,
     is_momo_transfer,
@@ -26,6 +28,7 @@ from apps.finance.bank_mails import (
 from apps.finance.models import BankMailKind, MailProblem
 from apps.finance.tests.mail_samples import (
     DEFAULT_MINOR_UNITS,
+    MB_BILL_ROWS,
     MB_CARD_SENDER,
     MB_CARD_SUBJECT,
     MB_TRANSFER_SENDER,
@@ -33,9 +36,11 @@ from apps.finance.tests.mail_samples import (
     MOMO_SENDER,
     MOMO_SUBJECT,
     Encoding,
+    Layout,
     advertising_mail,
     build_raw_mail,
     dmarc_pass,
+    mb_bill_mail,
     mb_card_mail,
     mb_transfer_mail,
     momo_mail,
@@ -239,10 +244,11 @@ def test_momo_reads_every_field_for_wallet_and_other_source(encoding: Encoding) 
     ("from_table_raw", "from_divs_raw"),
     [
         (mb_transfer_mail(layout="table"), mb_transfer_mail(layout="divs")),
+        (mb_bill_mail(layout="table"), mb_bill_mail(layout="divs")),
         (mb_card_mail(layout="table"), mb_card_mail(layout="divs")),
         (momo_mail(layout="table"), momo_mail(layout="divs")),
     ],
-    ids=["mb_transfer", "mb_card", "momo"],
+    ids=["mb_transfer", "mb_bill", "mb_card", "momo"],
 )
 def test_two_divs_and_two_cells_read_the_same(from_table_raw: bytes, from_divs_raw: bytes) -> None:
     from_table = read_mail(from_table_raw, minor_units=DEFAULT_MINOR_UNITS)
@@ -918,6 +924,15 @@ def test_slow_inputs_finish_within_one_second() -> None:
     assert big_result.problem is MailProblem.CHECK_FAILED
     _assert_empty_fields(big_result)
 
+    # (c) Long run of digits ending in a non-alphanumeric must not backtrack quadratically.
+    long_code = mb_bill_mail(customer_code=("1" * 200_000) + "!")
+    start = time.monotonic()
+    code_result = read_mail(long_code, minor_units=DEFAULT_MINOR_UNITS)
+    assert time.monotonic() - start < 1.0
+    assert code_result.kind is BankMailKind.MB_TRANSFER
+    assert code_result.problem is MailProblem.NOT_READ
+    _assert_empty_fields(code_result)
+
 
 def test_empty_raw_data_matches_oversized_mail_and_is_never_other() -> None:
     oversized = read_mail(b"x" * (5 * 1024 * 1024 + 1), minor_units=DEFAULT_MINOR_UNITS)
@@ -1014,7 +1029,7 @@ def test_read_mail_never_raises_on_arbitrary_bytes(raw: bytes) -> None:
     _assert_utf8_text_fields(result)
 
 
-_VALID_SAMPLES = (mb_transfer_mail(), mb_card_mail(), momo_mail())
+_VALID_SAMPLES = (mb_transfer_mail(), mb_bill_mail(), mb_card_mail(), momo_mail())
 
 
 @settings(max_examples=200)
@@ -1435,6 +1450,301 @@ def test_payee_name_returns_empty_for_unshaped_mb_transfer_and_read_mail_hides_f
         ),
         minor_units=DEFAULT_MINOR_UNITS,
     )
+    assert parsed.problem is MailProblem.NONE
     text = repr(parsed)
     for secret in ("SECRET PAYEE", "SECRET CONTENT", "987654", "0000111122"):
         assert secret not in text
+
+    bill = read_mail(
+        mb_bill_mail(
+            customer_code="SECRET998877",
+            content="SECRET BILL CONTENT",
+            amount="(VND) 654,321.00",
+        ),
+        minor_units=DEFAULT_MINOR_UNITS,
+    )
+    assert bill.problem is MailProblem.NONE
+    bill_repr = repr(bill)
+    for secret in ("Thanh toán hóa đơn", "SECRET998877", "SECRET BILL CONTENT", "654321"):
+        assert secret not in bill_repr
+
+
+# --- 4. MB bill payment mails ---------------------------------------------------------
+
+
+_OLD_ACCOUNT_CODE = re.compile(r"[A-Za-z0-9]*[0-9][A-Za-z0-9]*")
+
+
+@settings(max_examples=200)
+@given(
+    text=st.one_of(
+        st.text(alphabet="abcABC019 -_!()", max_size=24),
+        st.text(max_size=24),
+    )
+)
+def test_mb_account_code_matches_same_short_strings_as_old_pattern(text: str) -> None:
+    assert bool(_MB_BILL_CODE.fullmatch(text)) == bool(_OLD_ACCOUNT_CODE.fullmatch(text))
+
+
+@pytest.mark.parametrize("layout", ["table", "divs"])
+@pytest.mark.parametrize("encoding", ["utf-8", "base64", "quoted-printable"])
+def test_mb_bill_reads_every_field_across_layouts_and_encodings(
+    layout: Layout, encoding: Encoding
+) -> None:
+    result = read_mail(
+        mb_bill_mail(layout=layout, encoding=encoding),
+        minor_units=DEFAULT_MINOR_UNITS,
+    )
+    assert result == ReadMail(
+        kind=BankMailKind.MB_TRANSFER,
+        problem=MailProblem.NONE,
+        is_other=False,
+        subject="",
+        occurred_at=datetime(2026, 12, 22, 9, 15, 0, tzinfo=VN),
+        amount_text="150000",
+        currency_code="VND",
+        payee="Thanh toán hóa đơn - 0000111122",
+        content="Mã khách hàng 0000111122",
+        reference="26356000000000001",
+        tail="6789",
+        paid_from="",
+        payee_name="Thanh toán hóa đơn",
+    )
+    assert payee_name(result.kind, result.payee) == "Thanh toán hóa đơn"
+    assert (
+        mail_note(result.kind, result.payee, result.content)
+        == "Thanh toán hóa đơn · Mã khách hàng 0000111122"
+    )
+
+
+def test_mb_bill_content_keeps_extra_text_and_skips_generic_variants() -> None:
+    extra = read_mail(
+        mb_bill_mail(content="TIEN DIEN THANG 12"),
+        minor_units=DEFAULT_MINOR_UNITS,
+    )
+    assert extra.problem is MailProblem.NONE
+    assert extra.content == "Mã khách hàng 0000111122 · TIEN DIEN THANG 12"
+    assert (
+        mail_note(extra.kind, extra.payee, extra.content)
+        == "Thanh toán hóa đơn · Mã khách hàng 0000111122 · TIEN DIEN THANG 12"
+    )
+
+    longer = read_mail(
+        mb_bill_mail(content="THANH TOAN HOA DON DIEN"),
+        minor_units=DEFAULT_MINOR_UNITS,
+    )
+    assert longer.problem is MailProblem.NONE
+    assert longer.content == "Mã khách hàng 0000111122 · THANH TOAN HOA DON DIEN"
+
+    for generic in (
+        "",
+        "thanh toan hoa don",
+        "Thanh toán hóa đơn",
+        "THANH TOÁN HÓA ĐƠN",
+        unicodedata.normalize("NFD", "Thanh toán hóa đơn"),
+        "Thanh toán hoá đơn",
+        "  Thanh   toán   hóa   đơn  ",
+    ):
+        res = read_mail(mb_bill_mail(content=generic), minor_units=DEFAULT_MINOR_UNITS)
+        assert res.problem is MailProblem.NONE
+        assert res.content == "Mã khách hàng 0000111122"
+        assert (
+            mail_note(res.kind, res.payee, res.content)
+            == "Thanh toán hóa đơn · Mã khách hàng 0000111122"
+        )
+
+    content_300 = "x" * 300
+    long_content = read_mail(
+        mb_bill_mail(content=content_300),
+        minor_units=DEFAULT_MINOR_UNITS,
+    )
+    assert long_content.problem is MailProblem.NONE
+    assert long_content.content == f"Mã khách hàng 0000111122 · {content_300}"
+
+    truncated = read_mail(
+        mb_bill_mail(content="x" * 600),
+        minor_units=DEFAULT_MINOR_UNITS,
+    )
+    assert truncated.problem is MailProblem.NONE
+    assert len(truncated.content) == 500
+    assert truncated.content.startswith("Mã khách hàng 0000111122 · ")
+
+    upper_type = read_mail(
+        mb_bill_mail(
+            transaction_type=unicodedata.normalize("NFD", "THANH TOÁN HÓA ĐƠN"),
+            customer_code="PE0100012345",
+        ),
+        minor_units=DEFAULT_MINOR_UNITS,
+    )
+    assert upper_type.problem is MailProblem.NONE
+    assert upper_type.payee == "Thanh toán hóa đơn - PE0100012345"
+    assert upper_type.payee_name == "Thanh toán hóa đơn"
+    assert upper_type.content == "Mã khách hàng PE0100012345"
+
+
+def test_mb_bill_two_codes_give_different_payee_keys() -> None:
+    electric = read_mail(
+        mb_bill_mail(customer_code="PE0100012345"),
+        minor_units=DEFAULT_MINOR_UNITS,
+    )
+    water = read_mail(
+        mb_bill_mail(customer_code="0000111122"),
+        minor_units=DEFAULT_MINOR_UNITS,
+    )
+    assert electric.problem is MailProblem.NONE
+    assert water.problem is MailProblem.NONE
+    assert electric.payee_name == water.payee_name == "Thanh toán hóa đơn"
+    assert payee_key(electric.payee) != payee_key(water.payee)
+
+
+def _bill_rows_without(drop_label: str) -> list[tuple[str, str]]:
+    return [(label, value) for label, value in MB_BILL_ROWS if label != drop_label]
+
+
+def _bill_in_paragraphs_with_empty_content() -> bytes:
+    html_body = "".join(
+        f"<p>{label}</p><p>{'' if label == 'Nội dung chuyển tiền' else value}</p>"
+        for label, value in MB_BILL_ROWS
+    )
+    return build_raw_mail(
+        sender=MB_TRANSFER_SENDER,
+        subject=MB_TRANSFER_SUBJECT,
+        html_body=f"<html><body>{html_body}</body></html>",
+        auth_results=dmarc_pass("mbbank.com.vn"),
+    )
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        # Customer code missing, empty, twice, two words, or without a digit.
+        mb_bill_mail(rows=_bill_rows_without("Mã khách hàng")),
+        mb_bill_mail(customer_code=""),
+        mb_bill_mail(
+            rows=[*MB_BILL_ROWS, ("Mã khách hàng", "0000999988")],
+        ),
+        mb_bill_mail(customer_code="000011 1122"),
+        mb_bill_mail(customer_code="EVN - 0000111122"),
+        mb_bill_mail(customer_code="0000111122 (EVN)"),
+        mb_bill_mail(customer_code="KHACHHANG"),
+        # Transaction type missing, twice, or another type without a payee.
+        mb_bill_mail(rows=_bill_rows_without("Loại giao dịch")),
+        mb_bill_mail(
+            rows=[*MB_BILL_ROWS, ("Loại giao dịch", "Thanh toán hóa đơn")],
+        ),
+        mb_bill_mail(transaction_type="Chuyển tiền nhanh"),
+        mb_bill_mail(
+            rows=[
+                (label, "Chuyển tiền nhanh" if label == "Loại giao dịch" else value)
+                for label, value in _bill_rows_without("Mã khách hàng")
+            ]
+        ),
+        # Non-success status.
+        mb_bill_mail(status="Giao dịch không thành công"),
+        mb_bill_mail(status="Đang xử lý"),
+        # Bill that also carries an empty, doubled, or broken "Người thụ hưởng".
+        mb_bill_mail(rows=[*MB_BILL_ROWS, ("Người thụ hưởng", "")]),
+        mb_bill_mail(
+            rows=[
+                *MB_BILL_ROWS,
+                ("Người thụ hưởng", "NGUYEN VAN A - 0000111122"),
+                ("Người thụ hưởng", "NGUYEN VAN B - 0000333344"),
+            ]
+        ),
+        mb_bill_mail(
+            rows=[*MB_BILL_ROWS, ("Người thụ hưởng", "NGUYEN VAN A")],
+        ),
+        mb_bill_mail(
+            rows=[*MB_BILL_ROWS, ("Người thụ hưởng<br>extra", "NGUYEN VAN A - 111122")],
+            escape=False,
+        ),
+        mb_bill_mail(
+            rows=[*MB_BILL_ROWS, (f"Người thụ hưởng<br>{'x' * 300}", "NGUYEN VAN A - 111122")],
+            escape=False,
+        ),
+        # Label repeated as another field's value (label then stands twice), and over-long code.
+        mb_bill_mail(reference="Loại giao dịch"),
+        mb_bill_mail(content="Mã khách hàng"),
+        mb_bill_mail(customer_code="Số tiền giao dịch"),
+        mb_bill_mail(customer_code="1" * 185),
+        # Bill labels rejected by _LABELS when they stand in as another field's value.
+        mb_transfer_mail(reference="Loại giao dịch"),
+        mb_transfer_mail(content="Mã khách hàng"),
+        mb_transfer_mail(reference="Cách thức lệnh"),
+        mb_transfer_mail(reference="Ngày nhập lệnh"),
+        mb_transfer_mail(reference="Thời gian"),
+        _bill_in_paragraphs_with_empty_content(),
+    ],
+)
+def test_mb_bill_invalid_variants_are_not_read(raw: bytes) -> None:
+    result = read_mail(raw, minor_units=DEFAULT_MINOR_UNITS)
+    assert result.kind is BankMailKind.MB_TRANSFER
+    assert result.problem is MailProblem.NOT_READ
+    _assert_empty_fields(result)
+
+
+def test_mb_transfer_with_transaction_type_and_good_payee_reads_as_transfer() -> None:
+    fast_transfer = read_mail(
+        mb_transfer_mail(
+            rows=[
+                ("Ngày, giờ giao dịch", "25-12-2026 09:15:00"),
+                ("Loại giao dịch", "Chuyển tiền nhanh 24/7"),
+                ("Số tham chiếu", "FT26359000001"),
+                ("Tài khoản trích nợ", "MB - 0000996789 (VND)"),
+                ("Người thụ hưởng", "NGUYEN VAN TEST - 0000111122 (VCB)"),
+                ("Số tiền giao dịch", "(VND) 150,000.00"),
+                ("Nội dung chuyển tiền", "chuyen tien an trua"),
+                ("Tình trạng", "Giao dịch thành công"),
+            ]
+        ),
+        minor_units=DEFAULT_MINOR_UNITS,
+    )
+    assert fast_transfer.problem is MailProblem.NONE
+    assert fast_transfer.payee == "NGUYEN VAN TEST - 0000111122 (VCB)"
+    assert fast_transfer.payee_name == "NGUYEN VAN TEST"
+    assert fast_transfer.content == "chuyen tien an trua"
+
+    bill_type_with_payee = read_mail(
+        mb_bill_mail(
+            rows=[
+                *MB_BILL_ROWS,
+                ("Người thụ hưởng", "CONG TY DIEN LUC - 0000888899"),
+            ]
+        ),
+        minor_units=DEFAULT_MINOR_UNITS,
+    )
+    assert bill_type_with_payee.problem is MailProblem.NONE
+    assert bill_type_with_payee.payee == "CONG TY DIEN LUC - 0000888899"
+    assert bill_type_with_payee.payee_name == "CONG TY DIEN LUC"
+    assert bill_type_with_payee.content == "THANH TOAN HOA DON"
+
+
+@pytest.mark.parametrize(
+    "auth_results",
+    [None, "mx.google.com; dmarc=fail header.from=mbbank.com.vn"],
+)
+def test_mb_bill_failed_dmarc_keeps_check_failed_and_reads_fields(
+    auth_results: str | None,
+) -> None:
+    result = read_mail(
+        mb_bill_mail(auth_results=auth_results),
+        minor_units=DEFAULT_MINOR_UNITS,
+    )
+    assert result.kind is BankMailKind.MB_TRANSFER
+    assert result.problem is MailProblem.CHECK_FAILED
+    assert result.is_other is False
+    assert result.occurred_at == datetime(2026, 12, 22, 9, 15, 0, tzinfo=VN)
+    assert result.amount_text == "150000"
+    assert result.currency_code == "VND"
+    assert result.payee == "Thanh toán hóa đơn - 0000111122"
+    assert result.payee_name == "Thanh toán hóa đơn"
+    assert result.content == "Mã khách hàng 0000111122"
+    assert result.tail == "6789"
+
+    unreadable = read_mail(
+        mb_bill_mail(customer_code="", auth_results=auth_results),
+        minor_units=DEFAULT_MINOR_UNITS,
+    )
+    assert unreadable.kind is BankMailKind.MB_TRANSFER
+    assert unreadable.problem is MailProblem.CHECK_FAILED
+    _assert_empty_fields(unreadable)
