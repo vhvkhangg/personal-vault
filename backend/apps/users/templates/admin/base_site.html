@@ -29,7 +29,7 @@ Overrides Django's admin/base_site.html (apps.users is listed before django.cont
     var lastInput = Date.now();
     var lastPing = Date.now();
     var pinPage = "{% url 'privacy-unlock' %}"{% if request.method == "GET" or answers_get %} + "?next=" + encodeURIComponent(window.location.pathname){% endif %};
-    function leave() { window.location.replace(pinPage); }
+    function leave() { window.pvPrivacyLeaving = true; window.location.replace(pinPage); }
     function ping() {
       var now = Date.now();
       lastPing = now;
@@ -85,7 +85,7 @@ Overrides Django's admin/base_site.html (apps.users is listed before django.cont
 
 {% block userlinks %}
 {% if request.privacy_mode == "PRIVATE" %}
-<form method="post" action="{% url 'privacy-lock' %}" style="display:inline">
+<form method="post" action="{% url 'privacy-lock' %}" data-privacy-lock style="display:inline">
   {% csrf_token %}
   <button type="submit" class="button">Đóng NSFW</button>
 </form>

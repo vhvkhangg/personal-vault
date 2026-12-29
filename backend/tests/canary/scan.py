@@ -66,6 +66,9 @@ from tests.canary.probes import (
     PUBLIC_RECURRING,
     PUBLIC_REOPEN_STATE,
     PUBLIC_REVIEW_STATE,
+    PUBLIC_SKIPPED_MAIL_STATE,
+    PUBLIC_WAITING_MAIL,
+    PUBLIC_WAITING_MAIL_STATE,
     PUBLIC_WALLET,
     PUBLIC_WORK,
     SEVEN_DAYS_AGO,
@@ -230,6 +233,9 @@ def requests(
     public_recurring: UUID | None = None,
     public_review_state: str = "",
     public_reopen_state: str = "",
+    public_waiting_mail: UUID | None = None,
+    public_waiting_mail_state: str = "",
+    public_skipped_mail_state: str = "",
     public_collection: UUID | None = None,
     private_collection: UUID | None = None,
 ) -> list[Request]:
@@ -247,10 +253,17 @@ def requests(
         (THIS_YEAR, f"{today:%Y}"),
         (PUBLIC_REVIEW_STATE, public_review_state),
         (PUBLIC_REOPEN_STATE, public_reopen_state),
+        (PUBLIC_WAITING_MAIL_STATE, public_waiting_mail_state),
+        (PUBLIC_SKIPPED_MAIL_STATE, public_skipped_mail_state),
     ):
         if token in f"{probe.path} {probe.body}":
             body = probe.body.replace(token, value) if probe.body else None
             probe = replace(probe, path=probe.path.replace(token, value), body=body)
+    if PUBLIC_WAITING_MAIL in f"{probe.path} {probe.body}":
+        assert public_waiting_mail is not None
+        mail_id = str(public_waiting_mail)
+        body = probe.body.replace(PUBLIC_WAITING_MAIL, mail_id) if probe.body else None
+        probe = replace(probe, path=probe.path.replace(PUBLIC_WAITING_MAIL, mail_id), body=body)
     if PUBLIC_RECURRING in f"{probe.path} {probe.body}":
         assert public_recurring is not None
         rec = str(public_recurring)
@@ -346,6 +359,9 @@ def all_requests(probe: Probe, fixtures: Fixtures) -> list[Request]:
         public_recurring=fixtures.public_recurring,
         public_review_state=fixtures.public_review_state,
         public_reopen_state=fixtures.public_reopen_state,
+        public_waiting_mail=fixtures.public_waiting_mail,
+        public_waiting_mail_state=fixtures.public_waiting_mail_state,
+        public_skipped_mail_state=fixtures.public_skipped_mail_state,
         public_collection=fixtures.public_collection,
         private_collection=fixtures.private_collection,
     )
@@ -363,6 +379,9 @@ def sampled_requests(probe: Probe, fixtures: Fixtures) -> list[Request]:
         public_recurring=fixtures.public_recurring,
         public_review_state=fixtures.public_review_state,
         public_reopen_state=fixtures.public_reopen_state,
+        public_waiting_mail=fixtures.public_waiting_mail,
+        public_waiting_mail_state=fixtures.public_waiting_mail_state,
+        public_skipped_mail_state=fixtures.public_skipped_mail_state,
         public_collection=fixtures.public_collection,
         private_collection=fixtures.private_collection,
     )

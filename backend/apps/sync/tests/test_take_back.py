@@ -1440,7 +1440,7 @@ def test_module_rules_refuse_with_their_own_text() -> None:
     with pytest.raises(services.TakeBackRuleRefused) as mail_err:
         _take(then_waiting, BANK_MAIL, mail.pk)
     assert mail_err.value.public_message == (
-        "Chưa lấy lại được: Muốn ghi lại khoản này thì bấm “Đưa lại” ở trang “Thư đã đọc”."
+        "Chưa lấy lại được: Muốn ghi lại khoản này thì bấm “Đưa lại” ở trang “Thư ngân hàng”."
     )
     assert (snapshot(), SyncChange.objects.count()) == before
 
@@ -1451,7 +1451,7 @@ def test_module_rules_refuse_with_their_own_text() -> None:
     with pytest.raises(services.TakeBackRuleRefused) as round_err:
         _take(then_settled_r0, BANK_MAIL, mail.pk)
     assert round_err.value.public_message == (
-        "Chưa lấy lại được: Muốn ghi lại khoản này thì bấm “Đưa lại” ở trang “Thư đã đọc”."
+        "Chưa lấy lại được: Muốn ghi lại khoản này thì bấm “Đưa lại” ở trang “Thư ngân hàng”."
     )
     assert (snapshot(), SyncChange.objects.count()) == before
 

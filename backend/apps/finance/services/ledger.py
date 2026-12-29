@@ -9,7 +9,8 @@ from uuid import UUID
 from django.db import transaction
 from django.utils import timezone
 
-from apps.finance import bank_mails, duplicates, selectors
+from apps.finance import duplicates, selectors
+from apps.finance import mails as mail_reads
 from apps.finance.models import (
     FIRST_OPENED_ON,
     LAST_OPENED_ON,
@@ -24,7 +25,6 @@ from apps.finance.models import (
     LedgerEntry,
     LedgerFlow,
     LedgerSource,
-    MailProblem,
     Wallet,
 )
 from apps.finance.services.wallets import FinanceAmountOutOfRange
@@ -244,13 +244,7 @@ def _checked_entry(
     if raw_remember and effective_mail is None:
         raise InvalidLedgerValue
     remember = (
-        False
-        if effective_mail is not None
-        and (
-            effective_mail.problem != MailProblem.NONE
-            or bank_mails.is_momo_transfer(effective_mail.kind, effective_mail.payee)
-        )
-        else raw_remember
+        raw_remember if effective_mail is None or mail_reads.can_teach(effective_mail) else False
     )
     return {
         "flow": flow, "wallet": wallet, "amount": amount, "category": category,

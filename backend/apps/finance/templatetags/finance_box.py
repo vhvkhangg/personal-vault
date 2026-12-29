@@ -9,7 +9,7 @@ from django import template
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.finance import budgets, recurring, selectors
+from apps.finance import budgets, mails, recurring, selectors
 from apps.vault import services as vault
 from shared.privacy import request_mode
 
@@ -45,7 +45,9 @@ def finance_box(context: template.Context) -> dict[str, object]:
                 url = f"{url}?{urlencode({'currency': str(passed.first_currency_id)})}"
         lines.append(FinanceBoxLine(text=text, url=url))
 
-    due_count = recurring.count_review_rows(mode=mode, today=today)
+    due_count = recurring.count_review_rows(mode=mode, today=today) + mails.count_waiting_mails(
+        mode=mode
+    )
     if due_count > 0:
         lines.append(
             FinanceBoxLine(

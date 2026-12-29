@@ -11,6 +11,7 @@ from enum import StrEnum
 from hashlib import sha256
 from uuid import UUID
 
+from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q, QuerySet
 from django.utils import timezone
@@ -33,6 +34,8 @@ from shared.money import AMOUNT_LIMIT, AmountOutOfRange, InvalidAmount, parse_am
 from shared.privacy import PrivacyMode
 
 REVIEW_PAGE_LIMIT = 100
+SKIPPED_PAGE_SIZE = 100
+OTHER_MAIL_LIMIT = 50
 BANK_MAIL_ENTITY = "finance.bankmail"
 LEDGER_ENTITY = "finance.ledgerentry"
 
@@ -96,6 +99,32 @@ class WaitingMailRow:
 class WaitingMailList:
     rows: tuple[WaitingMailRow, ...]
     total: int
+
+
+@dataclass(frozen=True, slots=True)
+class SkippedMailRow:
+    mail: BankMail
+    day: date
+    payee_display: str = field(repr=False)
+    note: str = field(repr=False)
+    state: str
+
+
+@dataclass(frozen=True, slots=True)
+class SkippedMailPage:
+    rows: tuple[SkippedMailRow, ...]
+    total: int
+    page: int
+    num_pages: int
+    has_previous: bool
+    has_next: bool
+
+
+@dataclass(frozen=True, slots=True)
+class OtherMailRow:
+    mail: BankMail
+    day: date
+    subject: str = field(repr=False)
 
 
 def parse_mail_tails(text: str) -> tuple[str, ...]:
@@ -460,8 +489,15 @@ def _valid_row_target(
     return choice
 
 
+def can_teach(mail: BankMail) -> bool:
+    """Whether entering this mail may remember its choice for future mails."""
+    return mail.problem == MailProblem.NONE and not bank_mails.is_momo_transfer(
+        mail.kind, mail.payee
+    )
+
+
 def _default_remember(mail: BankMail, *, choice: LastChoice | None) -> bool:
-    if mail.problem != MailProblem.NONE or bank_mails.is_momo_transfer(mail.kind, mail.payee):
+    if not can_teach(mail):
         return False
     if choice is not None:
         return choice.remember
@@ -804,6 +840,66 @@ def unknown_waiting_tails(*, mode: PrivacyMode) -> dict[str, BankMailKind]:
 
 def count_waiting_mails(*, mode: PrivacyMode) -> int:
     return int(_waiting_queryset(mode=mode).count())
+
+
+def waiting_row_for(mail_pk: UUID, *, mode: PrivacyMode) -> WaitingMailRow | None:
+    """Build one waiting mail row for 'Sửa rồi ghi', or None when settled or missing."""
+    with transaction.atomic():
+        mail = _waiting_queryset(mode=mode).filter(pk=mail_pk).first()
+        if mail is None:
+            return None
+        return _build_waiting_rows((mail,), mode=mode)[0]
+
+
+def skipped_mails(*, mode: PrivacyMode, page: int | str | None = 1) -> SkippedMailPage:
+    """All settled mails without a transaction, newest first, paginated 100 per page."""
+    qs = (
+        selectors.bank_mail_rows(mode=mode)
+        .filter(state=MailState.SETTLED, entry__isnull=True)
+        .order_by("-sent_at", "-pk")
+    )
+    paginator = Paginator(qs, SKIPPED_PAGE_SIZE)
+    try:
+        parsed_page = int(page) if page is not None else 1
+    except TypeError, ValueError:
+        parsed_page = 1
+    clamped = max(1, min(parsed_page, paginator.num_pages))
+    page_obj = paginator.page(clamped)
+    rows = tuple(
+        SkippedMailRow(
+            mail=mail,
+            day=mail_day(mail),
+            payee_display=bank_mails.payee_name(mail.kind, mail.payee),
+            note=bank_mails.mail_note(mail.kind, mail.payee, mail.content),
+            state=settled_mail_state(mail),
+        )
+        for mail in page_obj.object_list
+    )
+    return SkippedMailPage(
+        rows=rows,
+        total=paginator.count,
+        page=page_obj.number,
+        num_pages=paginator.num_pages,
+        has_previous=page_obj.has_previous(),
+        has_next=page_obj.has_next(),
+    )
+
+
+def other_mails(*, mode: PrivacyMode) -> tuple[OtherMailRow, ...]:
+    """Newest 50 non-transaction ('Thư khác') mails."""
+    rows = (
+        selectors.bank_mail_rows(mode=mode)
+        .filter(state=MailState.OTHER)
+        .order_by("-sent_at", "-pk")[:OTHER_MAIL_LIMIT]
+    )
+    return tuple(
+        OtherMailRow(
+            mail=mail,
+            day=mail_day(mail),
+            subject=mail.subject,
+        )
+        for mail in rows
+    )
 
 
 def waiting_by_wallet(*, mode: PrivacyMode) -> dict[UUID, int]:

@@ -484,6 +484,21 @@ def test_the_recurring_write_probes_succeed_at_least_once(
         )
 
 
+@pytest.mark.django_db
+def test_the_bank_mail_write_probes_succeed_at_least_once(
+    owner: Client, fixtures: Fixtures
+) -> None:
+    mail_writes = [
+        probe
+        for probe in PROBES
+        if probe.mutates and probe.endpoint[1].startswith("/api/bank-mail")
+    ]
+    assert len(mail_writes) == 6
+    for probe in mail_writes:
+        statuses = [send(owner, probe, req).status_code for req in all_requests(probe, fixtures)]
+        assert 200 in statuses, f"{probe.endpoint} {probe.body} never returned 200: {set(statuses)}"
+
+
 def test_every_endpoint_is_probed_or_allowlisted() -> None:
     known = endpoints()
     probed = {probe.endpoint for probe in PROBES}

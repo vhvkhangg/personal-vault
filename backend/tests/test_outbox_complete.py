@@ -152,6 +152,7 @@ NOT_WRITES = {
     "check_budget_amount": "a check",
     "check_recurring": "a check",
     "check_opening_balance": "a check",
+    "check_mail_amount": "a check",
     "check_mail_tails": "a check",
     "check_opened_on": "a check", "check_ledger_entry": "a check",
     "check_wallet_entry_guards": "a check", "check_wallet_delete": "a check",

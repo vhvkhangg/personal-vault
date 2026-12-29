@@ -11,7 +11,7 @@ from uuid import UUID
 
 from django.db import transaction
 
-from apps.finance import bank_mails, selectors
+from apps.finance import bank_mails, displays, selectors
 from apps.finance import mails as mail_reads
 from apps.finance.adapters import RawMail
 from apps.finance.models import (
@@ -55,7 +55,11 @@ class MailChangedMeanwhile(vault_reads.VaultError):
 
 
 class BankMailReopenOnly(vault_reads.VaultError):
-    public_message = "Muốn ghi lại khoản này thì bấm “Đưa lại” ở trang “Thư đã đọc”."
+    public_message = "Muốn ghi lại khoản này thì bấm “Đưa lại” ở trang “Thư ngân hàng”."
+
+
+class MailWalletRequired(vault_reads.VaultError):
+    public_message = "Chọn ví trước khi ghi."
 
 
 class MailOtherCurrency(vault_reads.VaultError):
@@ -71,6 +75,42 @@ class MailOtherCurrency(vault_reads.VaultError):
             "bấm “Sửa rồi ghi” để nhập số tiền ví đã trừ."
         )
         super().__init__(self.public_message)
+
+
+class MailForeignAmountUnchanged(vault_reads.VaultError):
+    public_message = "Thư ghi tiền tệ khác với ví này: nhập số tiền ví đã trừ."
+
+    def __init__(self, *, mail_amount: str, wallet_currency: str) -> None:
+        self.mail_amount = mail_amount
+        self.wallet_currency = wallet_currency
+        self.public_message = (
+            f"Thư ghi {mail_amount}, còn ví này dùng {wallet_currency}: nhập số tiền ví đã trừ."
+        )
+        super().__init__(self.public_message)
+
+
+def check_mail_amount(
+    mail: BankMail,
+    *,
+    wallet: Wallet,
+    amount: str,
+    mode: PrivacyMode,
+) -> None:
+    """Refuse entering a mail's raw foreign figure unchanged into a wallet of another currency."""
+    if (
+        mail.currency_code
+        and mail.amount_text
+        and wallet.currency.code != mail.currency_code
+        and amount.strip() == mail.amount_text
+    ):
+        minor_units = {c.code: c.minor_units for c in selectors.currency_options(mode=mode)}
+        shown = displays.mail_amount_display(
+            mail.amount_text, mail.currency_code, minor_units=minor_units
+        )
+        raise MailForeignAmountUnchanged(
+            mail_amount=shown,
+            wallet_currency=wallet.currency.code,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,6 +207,8 @@ def enter_mail(
     merged.update(values)
 
     wallet_id = merged["wallet"]
+    if wallet_id is None:
+        raise MailWalletRequired
     if not isinstance(wallet_id, UUID):
         raise InvalidLedgerValue
     chosen_wallet = selectors.get_wallet(wallet_id, mode=mode)
@@ -191,16 +233,13 @@ def enter_mail(
         raise InvalidLedgerAmount
     if not isinstance(amount_val, str):
         raise InvalidLedgerValue
+    check_mail_amount(mail, wallet=chosen_wallet, amount=amount_val, mode=mode)
 
     flow_val = merged["flow"]
     if not isinstance(flow_val, str) or flow_val not in LedgerFlow.values:
         raise InvalidLedgerValue
 
-    effective_remember = (
-        False
-        if (mail.problem != MailProblem.NONE or bank_mails.is_momo_transfer(mail.kind, mail.payee))
-        else remember
-    )
+    effective_remember = remember if mail_reads.can_teach(mail) else False
 
     eid = mail_reads.entry_id(mail)
     checked = checked_entry_values(
@@ -344,9 +383,7 @@ def take_mails(
             )
             vault.insert_worked_out(mail, rev=mail_reads.initial_mail_rev(mail))
 
-            if mail.problem != MailProblem.NONE or bank_mails.is_momo_transfer(
-                mail.kind, mail.payee
-            ):
+            if not mail_reads.can_teach(mail):
                 waiting += 1
                 continue
             match = mail_reads.wallet_for(mail, mode=mode)

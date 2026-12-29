@@ -22,7 +22,7 @@ from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.html import format_html
 
-from apps.finance import checks, displays, duplicates, selectors, services
+from apps.finance import checks, displays, duplicates, mails, selectors, services
 from apps.finance.checks import CheckDetail, CheckResult, CheckState, Hint, HintReason
 from apps.finance.models import LedgerEntry, LedgerFlow, Wallet
 from apps.vault import selectors as vault_reads
@@ -32,6 +32,7 @@ from shared.money import display_amount
 from shared.privacy import PrivacyMode, request_mode
 
 LATEST_CHECK_ATTR = "_pv_latest_check"
+WAITING_MAILS_ATTR = "_pv_waiting_mails"
 CHECK_DELETED_MESSAGE = "Đã xóa lần đối chiếu."
 SYNC_NOTE = "Dùng hai máy thì đồng bộ cả hai trước: máy kia có thể còn giao dịch chưa gửi."
 SIGN_NOTE = (
@@ -309,7 +310,7 @@ def _load_checks_page(
     *,
     mode: PrivacyMode,
     check_id: UUID | None = None,
-) -> tuple[Wallet, list[CheckResult], CheckDetail | None, set[UUID]]:
+) -> tuple[Wallet, list[CheckResult], CheckDetail | None, set[UUID], int]:
     try:
         with transaction.atomic():
             wallet = selectors.get_wallet(wallet_id, mode=mode)
@@ -329,19 +330,23 @@ def _load_checks_page(
                 if detail is not None and (detail.entries or detail.hints)
                 else set()
             )
+            waiting_count = mails.waiting_by_wallet(mode=mode).get(wallet.pk, 0)
     except vault_reads.EntryNotFound, selectors.WalletCheckNotFound:
         raise Http404 from None
-    return wallet, all_checks, detail, dup_ids
+    return wallet, all_checks, detail, dup_ids, waiting_count
 
 
-def _load_checks_history(wallet_id: UUID, *, mode: PrivacyMode) -> tuple[Wallet, list[CheckResult]]:
+def _load_checks_history(
+    wallet_id: UUID, *, mode: PrivacyMode
+) -> tuple[Wallet, list[CheckResult], int]:
     try:
         with transaction.atomic():
             wallet = selectors.get_wallet(wallet_id, mode=mode)
             all_checks = checks.wallet_checks(wallet.pk, mode=mode)
+            waiting_count = mails.waiting_by_wallet(mode=mode).get(wallet.pk, 0)
     except vault_reads.EntryNotFound:
         raise Http404 from None
-    return wallet, all_checks
+    return wallet, all_checks, waiting_count
 
 
 class WalletChecksAdminMixin(_WalletAdminBase):
@@ -367,9 +372,12 @@ class WalletChecksAdminMixin(_WalletAdminBase):
             page = super().get_changelist_instance(request)
             rows = list(page.result_list)
             if rows:
-                latest = checks.latest_results([row.pk for row in rows], mode=request_mode(request))
+                mode = request_mode(request)
+                latest = checks.latest_results([row.pk for row in rows], mode=mode)
+                waiting = mails.waiting_by_wallet(mode=mode)
                 for row in rows:
                     setattr(row, LATEST_CHECK_ATTR, latest.get(row.pk))
+                    setattr(row, WAITING_MAILS_ATTR, waiting.get(row.pk, 0))
         return page
 
     def change_view(
@@ -397,6 +405,17 @@ class WalletChecksAdminMixin(_WalletAdminBase):
             latest = checks.latest_results((obj.pk,), mode=request_mode(request))
             setattr(obj, LATEST_CHECK_ATTR, latest.get(obj.pk))
         return super().render_change_form(request, context, add, change, form_url, obj)
+
+    @admin.display(description="thư chờ xem lại")
+    def waiting_mails_link(self, obj: Wallet) -> str:
+        count: int = getattr(obj, WAITING_MAILS_ATTR, 0)
+        if count <= 0:
+            return ""
+        return format_html(
+            '<a href="{}">{} thư của ví này đang chờ xem lại.</a>',
+            reverse("admin:finance_ledger_review"),
+            count,
+        )
 
     @admin.display(description="đối chiếu")
     def check_link(self, obj: Wallet) -> str:
@@ -427,6 +446,7 @@ class WalletChecksAdminMixin(_WalletAdminBase):
         all_checks: list[CheckResult],
         detail: CheckDetail | None,
         dup_ids: set[UUID],
+        waiting_mail_count: int,
     ) -> TemplateResponse:
         current_id = detail.result.check.pk if detail is not None else None
         context = {
@@ -439,6 +459,8 @@ class WalletChecksAdminMixin(_WalletAdminBase):
                 minor_units=wallet.currency.minor_units,
                 code=wallet.currency.code,
             ),
+            "waiting_mail_count": waiting_mail_count,
+            "review_url": reverse("admin:finance_ledger_review"),
             "wallet_ledger_url": (
                 f"{reverse('admin:finance_ledgerentry_changelist')}?wallet={wallet.pk}"
             ),
@@ -457,7 +479,7 @@ class WalletChecksAdminMixin(_WalletAdminBase):
         if request.method == "GET":
             if not self.has_view_or_change_permission(request):
                 raise PermissionDenied
-            wallet, all_checks, detail, dup_ids = _load_checks_page(
+            wallet, all_checks, detail, dup_ids, waiting_count = _load_checks_page(
                 wallet_id, mode=request_mode(request)
             )
             form = WalletCheckForm(initial={"checked_on": timezone.localdate(vault.clock.now())})
@@ -468,6 +490,7 @@ class WalletChecksAdminMixin(_WalletAdminBase):
                 all_checks=all_checks,
                 detail=detail,
                 dup_ids=dup_ids,
+                waiting_mail_count=waiting_count,
             )
         if request.method != "POST":
             return HttpResponseNotAllowed(["GET", "POST"])
@@ -495,7 +518,7 @@ class WalletChecksAdminMixin(_WalletAdminBase):
                 return HttpResponseRedirect(
                     reverse("admin:finance_wallet_check", args=[wallet_id, created.pk])
                 )
-        wallet, all_checks = _load_checks_history(wallet_id, mode=mode)
+        wallet, all_checks, waiting_count = _load_checks_history(wallet_id, mode=mode)
         return self._render_checks_page(
             request,
             wallet=wallet,
@@ -503,6 +526,7 @@ class WalletChecksAdminMixin(_WalletAdminBase):
             all_checks=all_checks,
             detail=None,
             dup_ids=set(),
+            waiting_mail_count=waiting_count,
         )
 
     def wallet_check_view(
@@ -511,7 +535,7 @@ class WalletChecksAdminMixin(_WalletAdminBase):
         if request.method == "GET":
             if not self.has_view_or_change_permission(request):
                 raise PermissionDenied
-            wallet, all_checks, detail, dup_ids = _load_checks_page(
+            wallet, all_checks, detail, dup_ids, waiting_count = _load_checks_page(
                 wallet_id, mode=request_mode(request), check_id=check_id
             )
             form = WalletCheckForm(initial={"checked_on": timezone.localdate(vault.clock.now())})
@@ -522,6 +546,7 @@ class WalletChecksAdminMixin(_WalletAdminBase):
                 all_checks=all_checks,
                 detail=detail,
                 dup_ids=dup_ids,
+                waiting_mail_count=waiting_count,
             )
         if request.method != "POST":
             return HttpResponseNotAllowed(["GET", "POST"])

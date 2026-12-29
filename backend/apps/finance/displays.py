@@ -1,5 +1,6 @@
 """Shared labels for the finance admin, conflict comparison and Markdown export."""
 
+from collections.abc import Mapping
 from datetime import date
 from typing import Protocol
 
@@ -14,7 +15,7 @@ from apps.finance.models import (
     Recurring,
     WaitingReason,
 )
-from shared.money import display_amount, display_rate
+from shared.money import AmountOutOfRange, InvalidAmount, display_amount, display_rate, parse_amount
 
 
 class WaitingMailDisplay(Protocol):
@@ -93,6 +94,46 @@ def bank_mail_conflict_name(mail: BankMail, *, payee_display: str) -> str:
     day = timezone.localdate(moment)
     base = f"{bank_mail_kind_prefix(mail.kind)} ngày {day:%d/%m/%Y}"
     return f"{base} · {payee_display}" if payee_display else base
+
+
+def bank_mail_source_text(mail: BankMail) -> str:
+    """Read-only source text shown on a transaction's change page ('thư MB ngày 25/12/2026')."""
+    moment = mail.occurred_at if mail.occurred_at is not None else mail.sent_at
+    day = timezone.localdate(moment)
+    prefix = bank_mail_kind_prefix(mail.kind)
+    return f"thư{prefix.removeprefix('Thư')} ngày {day:%d/%m/%Y}"
+
+
+def unknown_tail_question(tail: str, kind: BankMailKind | str) -> str:
+    """Question shown above the review table for an unknown card/account tail."""
+    match kind:
+        case BankMailKind.MB_CARD:
+            label = "thẻ MB"
+        case BankMailKind.MB_TRANSFER:
+            label = "tài khoản MB"
+        case BankMailKind.MOMO:
+            label = "ví MoMo"
+        case _:
+            label = "thư ngân hàng"
+    return f"Số cuối {tail} ({label}) là ví nào?"
+
+
+def mail_amount_display(
+    amount_text: str, currency_code: str, *, minor_units: Mapping[str, int]
+) -> str:
+    """Display the amount read from a mail ('45 000 VND', '12.34 USD'), or '' when unread."""
+    if not amount_text:
+        return ""
+    units = minor_units.get(currency_code)
+    if units is not None:
+        try:
+            parsed = parse_amount(amount_text, minor_units=units)
+        except InvalidAmount, AmountOutOfRange:
+            pass
+        else:
+            formatted = display_amount(parsed, minor_units=units)
+            return f"{formatted} {currency_code}" if currency_code else formatted
+    return f"{amount_text} {currency_code}".strip()
 
 
 def waiting_reason_text(row: WaitingMailDisplay) -> str:

@@ -66,7 +66,16 @@ class WalletForm(NamedEntryForm):
 
     class Meta:
         model = Wallet
-        fields = ["wallet_type", "currency", "opening_balance_text", "opened_on", "closed", "note"]
+        fields = [
+            "wallet_type",
+            "currency",
+            "opening_balance_text",
+            "opened_on",
+            "closed",
+            "mail_tails",
+            "note",
+        ]
+        widgets = {"mail_tails": forms.TextInput(attrs={"autocomplete": "off"})}
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -87,6 +96,13 @@ class WalletForm(NamedEntryForm):
         try:
             return services.check_opened_on(opened_on, now=vault.clock.now())
         except (services.InvalidWalletDate, services.WalletDateAfterToday) as error:
+            raise forms.ValidationError(error.public_message) from None
+
+    def clean_mail_tails(self) -> str:
+        raw: str = self.cleaned_data["mail_tails"]
+        try:
+            return services.check_mail_tails(raw)
+        except services.InvalidMailTails as error:
             raise forms.ValidationError(error.public_message) from None
 
     def clean(self) -> dict[str, Any]:
@@ -156,6 +172,7 @@ class WalletAdmin(WalletChecksAdminMixin, EntryAdminMixin, WalletAdminBase):
         "wallet_type",
         "currency_code",
         "balance_text",
+        "waiting_mails_link",
         "check_link",
         "ledger_link",
         "opened_on",
@@ -239,7 +256,7 @@ class WalletAdmin(WalletChecksAdminMixin, EntryAdminMixin, WalletAdminBase):
                 mode=mode, now=now, names=[vault.NewName(data['name'], NameLanguage.VI)],
                 wallet_type=data['wallet_type'], currency_id=data['currency'].pk,
                 opening_balance=values['opening_balance'], opened_on=data['opened_on'],
-                note=data['note'],
+                note=data['note'], mail_tails=data['mail_tails'],
             )  # fmt: skip
         obj.pk = saved.pk
 

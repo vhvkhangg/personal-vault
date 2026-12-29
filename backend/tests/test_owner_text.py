@@ -646,7 +646,7 @@ def test_bank_mail_owner_texts_match_the_spec() -> None:
         finance_services.TurnChangedMeanwhile.public_message
     )
     assert finance_services.BankMailReopenOnly.public_message == (
-        "Muốn ghi lại khoản này thì bấm “Đưa lại” ở trang “Thư đã đọc”."
+        "Muốn ghi lại khoản này thì bấm “Đưa lại” ở trang “Thư ngân hàng”."
     )
 
     sample_mail = BankMail(

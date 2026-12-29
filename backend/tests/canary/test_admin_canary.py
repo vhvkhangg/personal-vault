@@ -25,6 +25,7 @@ from django.contrib.admin.models import LogEntry
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import transaction
 from django.db.migrations.recorder import MigrationRecorder
 from django.db.models import Model
 from django.test import Client
@@ -367,6 +368,11 @@ CUSTOM_PAGES: dict[str, Callable[[Fixtures], list[Ask]]] = {
     "finance_ledger_report": lambda f: _ledger_report_asks(f),
     "finance_ledger_budgets": lambda f: _ledger_budgets_asks(f),
     "finance_ledger_review": lambda f: _ledger_review_asks(f),
+    "finance_ledger_review_mails": lambda f: _ledger_review_mails_asks(f),
+    "finance_ledger_review_mail_skip": lambda f: _ledger_review_mail_skip_asks(f),
+    "finance_ledger_review_mail_tail": lambda f: _ledger_review_mail_tail_asks(f),
+    "finance_ledger_mail": lambda f: _ledger_mail_asks(f),
+    "finance_ledger_mail_reopen": lambda f: _ledger_mail_reopen_asks(f),
     "finance_recurring_reopen": lambda f: _recurring_reopen_asks(f),
     "finance_ledger_duplicates": lambda f: [
         ("/admin/finance/ledgerentry/duplicates/", None),
@@ -1257,8 +1263,8 @@ def test_repeats_page_home_box_add_form_and_api_hide_nsfw(
     ] == []
 
     # Positive controls: home box, ledger button, recurring pages, and review look-alike.
-    assert "1 khoản cần xem lại." in answers[0][1]
-    assert "Cần xem lại (1)" in answers[1][1]
+    assert "2 khoản cần xem lại." in answers[0][1]
+    assert "Cần xem lại (2)" in answers[1][1]
     assert "Synthetic repeat" in answers[2][1]
     assert "Bỏ qua" in answers[3][1]
     assert "Synthetic repeat" in answers[4][1]
@@ -1299,6 +1305,263 @@ def test_repeats_page_home_box_add_form_and_api_hide_nsfw(
     skip_html = skip_response.content.decode()
     assert "Đã bỏ qua lần này." in skip_html
     assert _leaks(skip_html, ("/admin/finance/ledgerentry/review/", post_data), secrets) == []
+
+
+def _ledger_review_mails_asks(fixtures: Fixtures) -> list[Ask]:
+    return [
+        ("/admin/finance/ledgerentry/review/mails/", {}),
+        ("/admin/finance/ledgerentry/review/", None),
+        (
+            "/admin/finance/ledgerentry/review/mails/",
+            {
+                f"pick_{fixtures.private_ids[0]}": "1",
+                f"state_{fixtures.private_ids[0]}": "wrong",
+                f"amount_{fixtures.private_ids[0]}": "45000",
+                f"target_{fixtures.private_ids[0]}": "",
+            },
+        ),
+        ("/admin/finance/ledgerentry/review/", None),
+        (
+            "/admin/finance/ledgerentry/review/mails/",
+            {
+                f"pick_{fixtures.missing_id}": "1",
+                f"state_{fixtures.missing_id}": "wrong",
+                f"amount_{fixtures.missing_id}": "45000",
+                f"target_{fixtures.missing_id}": "",
+            },
+        ),
+        ("/admin/finance/ledgerentry/review/", None),
+    ]
+
+
+def _ledger_review_mail_skip_asks(fixtures: Fixtures) -> list[Ask]:
+    return [
+        (
+            f"/admin/finance/ledgerentry/review/mails/{fixtures.private_ids[0]}/skip/",
+            {f"state_{fixtures.private_ids[0]}": "wrong"},
+        ),
+        ("/admin/finance/ledgerentry/review/", None),
+        (
+            f"/admin/finance/ledgerentry/review/mails/{fixtures.missing_id}/skip/",
+            {f"state_{fixtures.missing_id}": "wrong"},
+        ),
+        ("/admin/finance/ledgerentry/review/", None),
+    ]
+
+
+def _ledger_review_mail_tail_asks(fixtures: Fixtures) -> list[Ask]:
+    return [
+        (
+            "/admin/finance/ledgerentry/review/mails/tail/",
+            {"tail": "4321", "tail_wallet_4321": str(fixtures.private_ids[0])},
+        ),
+        ("/admin/finance/ledgerentry/review/", None),
+        (
+            "/admin/finance/ledgerentry/review/mails/tail/",
+            {"tail": "4321", "tail_wallet_4321": str(fixtures.missing_id)},
+        ),
+        ("/admin/finance/ledgerentry/review/", None),
+    ]
+
+
+def _ledger_mail_asks(fixtures: Fixtures) -> list[Ask]:
+    return [
+        ("/admin/finance/ledgerentry/mail/", None),
+        ("/admin/finance/ledgerentry/mail/?p=2", None),
+        (f"/admin/finance/ledgerentry/add/?mail={fixtures.private_ids[0]}&state=x", None),
+        ("/admin/finance/ledgerentry/review/", None),
+        (f"/admin/finance/ledgerentry/add/?mail={fixtures.missing_id}&state=x", None),
+        ("/admin/finance/ledgerentry/review/", None),
+    ]
+
+
+def _ledger_mail_reopen_asks(fixtures: Fixtures) -> list[Ask]:
+    return [
+        (
+            f"/admin/finance/ledgerentry/mail/{fixtures.private_ids[0]}/reopen/",
+            {"pv_state": "wrong"},
+        ),
+        ("/admin/finance/ledgerentry/mail/", None),
+        (
+            f"/admin/finance/ledgerentry/mail/{fixtures.missing_id}/reopen/",
+            {"pv_state": "wrong"},
+        ),
+        ("/admin/finance/ledgerentry/mail/", None),
+    ]
+
+
+@pytest.mark.django_db
+def test_bank_mails_pages_home_box_add_form_and_posts_hide_nsfw(
+    fixtures: Fixtures, owner: Client
+) -> None:
+    asks: list[Ask] = [
+        ("/admin/", None),
+        ("/admin/finance/ledgerentry/", None),
+        ("/admin/finance/ledgerentry/review/", None),
+        *_ledger_mail_asks(fixtures),
+        *_ledger_review_mails_asks(fixtures),
+        *_ledger_review_mail_skip_asks(fixtures),
+        *_ledger_review_mail_tail_asks(fixtures),
+        *_ledger_mail_reopen_asks(fixtures),
+    ]
+    secrets = _secrets(fixtures)
+    answers = [_send(owner, ask) for ask in asks]
+    assert [
+        leak
+        for ask, (_, text) in zip(asks, answers, strict=True)
+        for leak in _leaks(text, ask, secrets)
+    ] == []
+
+    # Positive controls: home box, ledger buttons, review mail section, mail page (skipped & other).
+    assert "2 khoản cần xem lại." in answers[0][1]
+    assert "Cần xem lại (2)" in answers[1][1]
+    assert "Thư ngân hàng" in answers[1][1]
+    assert "Từ thư ngân hàng" in answers[2][1]
+    assert "Số cuối 4321 (thẻ MB) là ví nào?" in answers[2][1]
+    assert "Synthetic cafe" in answers[2][1]
+    assert "Synthetic skipped shop" in answers[3][1]
+    assert "Synthetic bank notice" in answers[3][1]
+
+    # Differential check on add form with a hidden vs missing mail id (same redirect & page).
+    hidden_add = owner.get(
+        f"/admin/finance/ledgerentry/add/?mail={fixtures.private_ids[0]}&state=x",
+        follow=True,
+    )
+    missing_add = owner.get(
+        f"/admin/finance/ledgerentry/add/?mail={fixtures.missing_id}&state=x",
+        follow=True,
+    )
+    assert hidden_add.redirect_chain == missing_add.redirect_chain
+    assert hidden_add.status_code == missing_add.status_code == 200
+
+    # Real POSTs while PRIVATE fixtures are live: reopen + skip, then tail 4321 -> tickable row!
+    with transaction.atomic():
+        mail_html = owner.get("/admin/finance/ledgerentry/mail/").content.decode()
+        reopen_action = f"/admin/finance/ledgerentry/mail/{fixtures.public_skipped_mail}/reopen/"
+        reopen_form = re.search(
+            rf'<form[^>]+action="{re.escape(reopen_action)}"[^>]*>(.*?)</form>',
+            mail_html,
+            re.DOTALL | re.IGNORECASE,
+        )
+        assert reopen_form is not None
+        reopen_tok = re.search(
+            r'<input[^>]+type="hidden"[^>]+name="pv_state"[^>]+value="([^"]*)"',
+            reopen_form.group(1),
+        )
+        assert reopen_tok is not None
+        reopen_resp = owner.post(reopen_action, {"pv_state": reopen_tok.group(1)}, follow=True)
+        assert reopen_resp.status_code == 200
+        reopen_html = reopen_resp.content.decode()
+        assert "Đã đưa thư về Cần xem lại." in reopen_html
+        assert (
+            _leaks(reopen_html, (reopen_action, {"pv_state": reopen_tok.group(1)}), secrets) == []
+        )
+
+        skip_action = (
+            f"/admin/finance/ledgerentry/review/mails/{fixtures.public_skipped_mail}/skip/"
+        )
+        skip_tok = re.search(
+            rf'<input[^>]+name="state_{fixtures.public_skipped_mail}"[^>]+value="([^"]*)"',
+            reopen_html,
+        )
+        assert skip_tok is not None
+        skip_post = {f"state_{fixtures.public_skipped_mail}": skip_tok.group(1)}
+        skip_resp = owner.post(skip_action, skip_post, follow=True)
+        assert skip_resp.status_code == 200
+        assert "Đã bỏ qua thư này." in skip_resp.content.decode()
+        assert _leaks(skip_resp.content.decode(), (skip_action, skip_post), secrets) == []
+
+        # Save number 4321 with fixtures.public_wallet -> waiting mail becomes tickable!
+        tail_post = {"tail": "4321", "tail_wallet_4321": str(fixtures.public_wallet)}
+        tail_resp = owner.post(
+            "/admin/finance/ledgerentry/review/mails/tail/", tail_post, follow=True
+        )
+        assert tail_resp.status_code == 200
+        tail_html = tail_resp.content.decode()
+        assert "Đã lưu số cuối 4321." in tail_html
+        assert (
+            _leaks(tail_html, ("/admin/finance/ledgerentry/review/mails/tail/", tail_post), secrets)
+            == []
+        )
+
+        # Review page now has the wallet, "Ghi là", amount, and tick fields.
+        tick_page = owner.get("/admin/finance/ledgerentry/review/")
+        assert tick_page.status_code == 200
+        tick_html = tick_page.content.decode()
+        assert _leaks(tick_html, ("/admin/finance/ledgerentry/review/", None), secrets) == []
+        mid = str(fixtures.public_waiting_mail)
+        assert "Synthetic cash" in tick_html
+        assert f'name="pick_{mid}"' in tick_html
+        assert f'name="target_{mid}"' in tick_html
+        assert f'name="amount_{mid}"' in tick_html
+
+        # Wallet list and wallet checks page say "thư của ví này đang chờ xem lại."
+        wallet_list_html = owner.get("/admin/finance/wallet/").content.decode()
+        assert "thư của ví này đang chờ xem lại." in wallet_list_html
+        assert _leaks(wallet_list_html, ("/admin/finance/wallet/", None), secrets) == []
+        checks_url = f"/admin/finance/wallet/{fixtures.public_wallet}/checks/"
+        checks_html = owner.get(checks_url).content.decode()
+        assert "thư của ví này đang chờ xem lại." in checks_html
+        assert _leaks(checks_html, (checks_url, None), secrets) == []
+
+        # Row's own "Sửa rồi ghi" link gives 200 and "Synthetic cafe".
+        edit_match = re.search(
+            r'<a\b[^>]*href="([^"]*mail=' + re.escape(mid) + r'[^"]*)"[^>]*>Sửa rồi ghi</a>',
+            tick_html,
+            re.IGNORECASE,
+        )
+        assert edit_match is not None
+        edit_url = edit_match.group(1).replace("&amp;", "&")
+        edit_resp = owner.get(edit_url)
+        assert edit_resp.status_code == 200
+        edit_html = edit_resp.content.decode()
+        assert "Synthetic cafe" in edit_html
+        assert _leaks(edit_html, (edit_url, None), secrets) == []
+
+        # Ticked row with target c:<private id> vs c:<missing id>: identical page & error.
+        state_match = re.search(rf'<input[^>]+name="state_{mid}"[^>]+value="([^"]*)"', tick_html)
+        assert state_match is not None
+        row_tok = state_match.group(1)
+        priv_post = {
+            f"pick_{mid}": "1",
+            f"state_{mid}": row_tok,
+            f"amount_{mid}": "45000",
+            f"target_{mid}": f"c:{fixtures.private_ids[0]}",
+        }
+        miss_post = {**priv_post, f"target_{mid}": f"c:{fixtures.missing_id}"}
+        priv_status, priv_html = _send(
+            owner, ("/admin/finance/ledgerentry/review/mails/", priv_post)
+        )
+        miss_status, miss_html = _send(
+            owner, ("/admin/finance/ledgerentry/review/mails/", miss_post)
+        )
+        assert priv_status == miss_status == 200
+        assert (
+            _leaks(priv_html, ("/admin/finance/ledgerentry/review/mails/", priv_post), secrets)
+            == []
+        )
+        assert (
+            _leaks(miss_html, ("/admin/finance/ledgerentry/review/mails/", miss_post), secrets)
+            == []
+        )
+        assert "errorlist" in priv_html
+        assert _comparable(priv_html) == _comparable(miss_html)
+
+        # Valid Chi category enters the mail: "Đã ghi 1 khoản."
+        valid_post = {
+            **priv_post,
+            f"target_{mid}": "c:01a26cdb-d37f-7551-a269-f33a2b7be60b",
+        }
+        ok_resp = owner.post("/admin/finance/ledgerentry/review/mails/", valid_post, follow=True)
+        assert ok_resp.status_code == 200
+        ok_html = ok_resp.content.decode()
+        assert "Đã ghi 1 khoản." in ok_html
+        assert (
+            _leaks(ok_html, ("/admin/finance/ledgerentry/review/mails/", valid_post), secrets) == []
+        )
+        transaction.set_rollback(True)
+
+    _check_same_without_hidden(owner, asks[:4], answers[:4], fixtures)
 
 
 @pytest.mark.django_db

@@ -29,6 +29,7 @@ from apps.fiction.models import Chapter, FictionFormat
 from apps.fiction.services import add_chapter, create_fiction
 from apps.film.models import Episode, FilmFormat, FilmStyle
 from apps.film.services import add_episodes, create_film, update_episode, update_film
+from apps.finance import mails as finance_mails
 from apps.finance import recurring as finance_recurring
 from apps.finance import services as finance
 from apps.finance.adapters import RawMail
@@ -45,7 +46,7 @@ from apps.finance.models import (
     WalletCheck,
     WalletType,
 )
-from apps.finance.tests.mail_samples import mb_card_mail, momo_mail
+from apps.finance.tests.mail_samples import advertising_mail, mb_card_mail, momo_mail
 from apps.knowledge.services import create_note
 from apps.location.models import Province, Ward
 from apps.location.services import create_place
@@ -126,6 +127,10 @@ class Fixtures:
     public_recurring: UUID | None = None  # one waiting repeat with a look-alike and a past turn
     public_review_state: str = ""  # row token for public_recurring on today
     public_reopen_state: str = ""  # turn token for public_recurring 7 days ago
+    public_waiting_mail: UUID | None = None  # one waiting bank mail (tail 4321)
+    public_waiting_mail_state: str = ""  # row token for public_waiting_mail
+    public_skipped_mail: UUID | None = None  # one skipped bank mail (reopenable)
+    public_skipped_mail_state: str = ""  # settled token for public_skipped_mail
     feed_fetcher: FakeFetcher = field(default_factory=FakeFetcher)
     # Probe ids by target, worked out once while every fixture exists (the differential
     # check deletes the PRIVATE ones and must send the same requests again).
@@ -927,6 +932,20 @@ def _ledger(fixtures: Fixtures) -> None:
                     paid_from="Ví MoMo",
                 ),
             ),
+            RawMail(
+                "canarymail3",
+                now,
+                mb_card_mail(
+                    occurred=f"{today:%Y-%m-%d} 08:45:00",
+                    card="400000....4321",
+                    payee="Synthetic skipped shop",
+                ),
+            ),
+            RawMail(
+                "canarymail4",
+                now,
+                advertising_mail(subject="Synthetic bank notice"),
+            ),
         ],
         mailbox="0" * 64,
         now=now,
@@ -934,6 +953,8 @@ def _ledger(fixtures: Fixtures) -> None:
     mail_category = finance.create_category(name="Synthetic mail", flow=CategoryFlow.EXPENSE)
     bank_mail = BankMail.objects.get(message_id="canarymail1")
     entered_mail = BankMail.objects.get(message_id="canarymail2")
+    skipped_mail = BankMail.objects.get(message_id="canarymail3")
+    other_mail = BankMail.objects.get(message_id="canarymail4")
     mail_entry = finance.enter_mail(
         entered_mail.pk,
         mode=mode,
@@ -942,15 +963,23 @@ def _ledger(fixtures: Fixtures) -> None:
         remember=True,
         expected_state=None,
     )
+    skipped_mail = finance.skip_mail(skipped_mail.pk, mode=mode)
     review_state = finance_recurring.waiting_row_state(
         repeat.pk, today, mode=PrivacyMode.PUBLIC, today=today
     )
     assert review_state is not None
     reopen_state = finance_recurring.row_state(repeat, week_ago, turn=past_turn, look_alike=None)
+    waiting_mail_state = finance_mails.waiting_row_state(bank_mail.pk, mode=PrivacyMode.PUBLIC)
+    assert waiting_mail_state is not None
+    skipped_mail_state = finance_mails.settled_mail_state(skipped_mail)
     fixtures.public_wallet = cash.pk
     fixtures.public_recurring = repeat.pk
     fixtures.public_review_state = review_state
     fixtures.public_reopen_state = reopen_state
+    fixtures.public_waiting_mail = bank_mail.pk
+    fixtures.public_waiting_mail_state = waiting_mail_state
+    fixtures.public_skipped_mail = skipped_mail.pk
+    fixtures.public_skipped_mail_state = skipped_mail_state
     fixtures.public_ids.extend(
         [
             *(entry.pk for entry in rows),
@@ -961,6 +990,8 @@ def _ledger(fixtures: Fixtures) -> None:
             mail_category.pk,
             bank_mail.pk,
             entered_mail.pk,
+            skipped_mail.pk,
+            other_mail.pk,
             mail_entry.pk,
         ]
     )

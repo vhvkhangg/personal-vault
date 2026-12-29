@@ -3,6 +3,7 @@
 from datetime import date
 from uuid import UUID
 
+from django.db import transaction
 from django.db.models import QuerySet
 from django.http import HttpRequest
 from django.utils import timezone
@@ -13,14 +14,27 @@ from apps.finance import (
     budgets,
     checks,
     duplicates,
+    mails,
     periods,
     recurring,
     reports,
     selectors,
     services,
 )
-from apps.finance.models import Category, CategoryFlow, LedgerEntry, TurnState, Wallet, WalletType
+from apps.finance.models import (
+    Category,
+    CategoryFlow,
+    LedgerEntry,
+    MailState,
+    TurnState,
+    Wallet,
+    WalletType,
+)
 from apps.finance.schemas import (
+    BankMailAction,
+    BankMailActionIn,
+    BankMailActionOut,
+    BankMailListOut,
     BudgetFilters,
     BudgetPageOut,
     BudgetsPutIn,
@@ -34,6 +48,7 @@ from apps.finance.schemas import (
     LedgerOut,
     LedgerPatch,
     NotDuplicatesIn,
+    OtherMailOut,
     RecurringDetailOut,
     RecurringIn,
     RecurringOut,
@@ -41,9 +56,12 @@ from apps.finance.schemas import (
     ReportFilters,
     ReportOut,
     ReviewOut,
+    SkippedMailOut,
     TurnAction,
     TurnActionIn,
     TurnActionOut,
+    UnknownTailOut,
+    WaitingMailOut,
     WalletCheckDetailOut,
     WalletCheckIn,
     WalletCheckOut,
@@ -63,6 +81,7 @@ categories_router = Router(tags=["finance"])
 ledger_router = Router(tags=["finance"])
 budgets_router = Router(tags=["finance"])
 recurring_router = Router(tags=["finance"])
+bank_mail_router = Router(tags=["finance"])
 
 
 @wallets_router.get("", response=list[WalletOut], summary="Wallets visible in this mode")
@@ -472,3 +491,84 @@ def act_on_recurring_turn(
         "entry": entry_obj,
         "state": new_state,
     }
+
+
+@bank_mail_router.get("", response=BankMailListOut, summary="Waiting, skipped and other bank mails")
+def list_bank_mails(request: HttpRequest, skipped_page: int = 1) -> BankMailListOut:
+    mode = request_mode(request)
+    with transaction.atomic():
+        waiting = mails.waiting_rows(mode=mode)
+        unknown = mails.unknown_waiting_tails(mode=mode)
+        skipped = mails.skipped_mails(mode=mode, page=skipped_page)
+        other = mails.other_mails(mode=mode)
+    return BankMailListOut(
+        waiting=[WaitingMailOut.from_row(row) for row in waiting.rows],
+        waiting_total=waiting.total,
+        unknown_tails=[UnknownTailOut(tail=tail, kind=kind) for tail, kind in unknown.items()],
+        skipped=[SkippedMailOut.from_row(row) for row in skipped.rows],
+        skipped_total=skipped.total,
+        other=[OtherMailOut.from_row(row) for row in other],
+    )
+
+
+@bank_mail_router.post(
+    "/{mail_id}",
+    response={200: BankMailActionOut, 400: ErrorOut, 404: ErrorOut},
+    summary="Record, skip or reopen a bank mail",
+)
+def act_on_bank_mail(
+    request: HttpRequest, mail_id: UUID, payload: BankMailActionIn
+) -> dict[str, object]:
+    mode = request_mode(request)
+    now = vault.clock.now()
+    match payload.action:
+        case BankMailAction.RECORD:
+            if payload.flow is None:
+                raise services.InvalidLedgerValue
+            values: dict[str, object] = {
+                "flow": payload.flow,
+                "category": payload.category,
+                "to_wallet": payload.to_wallet,
+            }
+            if payload.wallet is not None:
+                values["wallet"] = payload.wallet
+            if payload.amount is not None:
+                values["amount"] = payload.amount
+            if payload.to_amount is not None:
+                values["to_amount"] = payload.to_amount
+            if payload.occurred_on is not None:
+                values["occurred_on"] = payload.occurred_on
+            if payload.note is not None:
+                values["note"] = payload.note
+            entry = services.enter_mail(
+                mail_id,
+                mode=mode,
+                now=now,
+                values=values,
+                remember=payload.remember,
+                expected_state=payload.state,
+            )
+            mail = mails.get_mail(mail_id, mode=mode)
+            entry_obj = selectors.get_ledger_entry(entry.pk, mode=mode)
+            return {
+                "id": mail.pk,
+                "mail_state": MailState(mail.state),
+                "entry": entry_obj,
+                "state": mails.settled_mail_state(mail),
+            }
+        case BankMailAction.SKIP:
+            mail = services.skip_mail(mail_id, mode=mode, expected_state=payload.state)
+            return {
+                "id": mail.pk,
+                "mail_state": MailState(mail.state),
+                "entry": None,
+                "state": mails.settled_mail_state(mail),
+            }
+        case BankMailAction.REOPEN:
+            mail = services.reopen_mail(mail_id, mode=mode, expected_state=payload.state)
+            return {
+                "id": mail.pk,
+                "mail_state": MailState(mail.state),
+                "entry": None,
+                "state": mails.waiting_row_state(mail.pk, mode=mode) or "",
+            }

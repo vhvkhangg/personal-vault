@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from datetime import date
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -19,11 +20,20 @@ from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, QueryDi
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.finance import checks, displays, periods, recurring, selectors, services
+from apps.finance import (
+    checks,
+    displays,
+    mails,
+    periods,
+    recurring,
+    selectors,
+    services,
+)
 from apps.finance.admin.budgets import LedgerBudgetsAdminMixin
 from apps.finance.admin.categories import CategoryChoiceField
 from apps.finance.admin.duplicates import LedgerDuplicatesAdminMixin, parse_query_uuid
 from apps.finance.admin.helpers import notify_entry_budgets, single_value
+from apps.finance.admin.mails import LedgerMailsAdminMixin
 from apps.finance.admin.report import LedgerReportAdminMixin
 from apps.finance.admin.review import LedgerReviewAdminMixin
 from apps.finance.admin.wallets import currency_label
@@ -40,17 +50,21 @@ from apps.finance.models import (
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.admin_kit import StaleDeleteMixin, StaleFormMixin
-from shared.money import format_amount
+from shared.money import AmountOutOfRange, InvalidAmount, format_amount, parse_amount
 from shared.privacy import PrivacyMode, request_mode
 
 CHECK_DIFFERENCE_FIELD = "pv_difference"
+PREFILLED_AMOUNT_FIELD = "pv_prefilled"
 REPEAT_ID_FIELD = "pv_repeat"
 REPEAT_DUE_FIELD = "pv_due"
 REPEAT_STATE_FIELD = "pv_repeat_state"
 _REPEAT_FIELDS = (REPEAT_ID_FIELD, REPEAT_DUE_FIELD, REPEAT_STATE_FIELD)
+MAIL_ID_FIELD = "pv_mail"
+MAIL_STATE_FIELD = "pv_mail_state"
+_MAIL_FIELDS = (MAIL_ID_FIELD, MAIL_STATE_FIELD)
 _CHECK_DETAIL_CACHE_ATTR = "_pv_ledger_check_detail"
-_REPEAT_ADD_ATTR = "_pv_ledger_repeat_add"
-_REPEAT_RECORDED_ATTR = "_pv_ledger_repeat_recorded"
+_REVIEW_ADD_ATTR = "_pv_ledger_review_add"
+_REVIEW_RECORDED_ATTR = "_pv_ledger_review_recorded"
 CHECK_ALREADY_MATCHED_MESSAGE = (
     "Lần đối chiếu này đã khớp nên chưa ghi gì: có thể khoản này vừa được ghi hoặc đồng bộ về. "
     "Vẫn muốn ghi thì vào Giao dịch → Thêm."
@@ -184,6 +198,8 @@ class LedgerForm(LedgerFormBase):
             return values
         if "not_duplicate" in data:
             values["not_duplicate"] = data["not_duplicate"]
+        if "remember" in data:
+            values["remember"] = data["remember"]
         changes = {key: value for key, value in values.items() if key in self.changed_data}
         if "wallet" in changes:
             changes["amount"] = values["amount"]
@@ -321,6 +337,101 @@ class LedgerSourceFilter(admin.SimpleListFilter):
         return selectors.filter_ledger_source(queryset, selected)
 
 
+@dataclass(frozen=True, slots=True)
+class _PrefilledAmount:
+    """Amount text and currency filled in by the app on a prefilled add form."""
+
+    amount_text: str = field(repr=False)
+    currency_code: str
+    is_mail_own: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _ReviewAddContext:
+    """Validated context for 'Sửa rồi ghi' of either a repeat turn or a waiting bank mail."""
+
+    token: str
+    repeat: Recurring | None = None
+    due_on: date | None = None
+    mail_row: mails.WaitingMailRow | None = None
+
+
+def _prefilled_amount(
+    ctx: _ReviewAddContext | None, detail: checks.CheckDetail | None = None
+) -> _PrefilledAmount | None:
+    """Return the exact figure and currency filled into the form's amount box, if any."""
+    if ctx is not None and ctx.repeat is not None:
+        repeat = ctx.repeat
+        if not repeat.wallet.closed and repeat.amount is not None:
+            return _PrefilledAmount(
+                amount_text=format_amount(
+                    repeat.amount, minor_units=repeat.wallet.currency.minor_units
+                ),
+                currency_code=repeat.wallet.currency.code,
+                is_mail_own=False,
+            )
+        return None
+    if ctx is not None and ctx.mail_row is not None:
+        row = ctx.mail_row
+        if row.wallet is not None and not row.wallet.closed:
+            if row.amount is not None:
+                return _PrefilledAmount(
+                    amount_text=format_amount(
+                        row.amount, minor_units=row.wallet.currency.minor_units
+                    ),
+                    currency_code=row.wallet.currency.code,
+                    is_mail_own=False,
+                )
+            return None
+        if row.mail.amount_text and row.mail.currency_code:
+            return _PrefilledAmount(
+                amount_text=row.mail.amount_text,
+                currency_code=row.mail.currency_code,
+                is_mail_own=True,
+            )
+        return None
+    if (
+        ctx is None
+        and detail is not None
+        and detail.result.state is checks.CheckState.OFF
+        and not detail.result.check.wallet.closed
+        and detail.result.difference is not None
+        and not detail.entered_after
+    ):
+        wallet = detail.result.check.wallet
+        return _PrefilledAmount(
+            amount_text=format_amount(
+                abs(detail.result.difference), minor_units=wallet.currency.minor_units
+            ),
+            currency_code=wallet.currency.code,
+            is_mail_own=False,
+        )
+    return None
+
+
+def _parse_prefilled_amount(
+    data: Mapping[str, Any], key: str, *, minor_units: Mapping[str, int]
+) -> tuple[str, str] | None:
+    """Parse a posted `pv_prefilled` token ('315000 VND'); missing or odd values give None."""
+    raw = single_value(data, key) if isinstance(data, QueryDict) else data.get(key)
+    if not isinstance(raw, str):
+        return None
+    parts = raw.strip().split()
+    if len(parts) != 2:
+        return None
+    amount_text, currency_code = parts
+    units = minor_units.get(currency_code)
+    if units is None:
+        return None
+    try:
+        parsed = parse_amount(amount_text, minor_units=units)
+    except InvalidAmount, AmountOutOfRange:
+        return None
+    if parsed <= 0:
+        return None
+    return amount_text, currency_code
+
+
 def _parse_repeat_triple(
     mapping: QueryDict, *, keys: tuple[str, str, str]
 ) -> tuple[UUID, date, str] | None:
@@ -335,8 +446,24 @@ def _parse_repeat_triple(
         return None
 
 
+def _parse_mail_pair(mapping: QueryDict, *, keys: tuple[str, str]) -> tuple[UUID, str] | None:
+    raw_id = single_value(mapping, keys[0])
+    raw_state = single_value(mapping, keys[1])
+    if not raw_id or not raw_state:
+        return None
+    try:
+        return UUID(raw_id), raw_state
+    except ValueError:
+        return None
+
+
+def _mail_can_remember(entry: LedgerEntry) -> bool:
+    return entry.mail is not None and mails.can_teach(entry.mail)
+
+
 @admin.register(LedgerEntry)
 class LedgerEntryAdmin(
+    LedgerMailsAdminMixin,
     LedgerReviewAdminMixin,
     LedgerBudgetsAdminMixin,
     LedgerReportAdminMixin,
@@ -366,13 +493,22 @@ class LedgerEntryAdmin(
         )
 
     def get_fields(self, request: HttpRequest, obj: LedgerEntry | None = None) -> tuple[str, ...]:
-        extra = ("not_duplicate",) if obj is not None and obj.not_duplicate else ()
+        extra: list[str] = []
+        if obj is not None and obj.not_duplicate:
+            extra.append("not_duplicate")
+        if obj is not None and _mail_can_remember(obj):
+            extra.append("remember")
         return (*services.LEDGER_FIELDS, *extra, *self.get_readonly_fields(request, obj))
 
     def get_readonly_fields(
         self, request: HttpRequest, obj: LedgerEntry | None = None
     ) -> tuple[str, ...]:
-        return ("rate_text",) if obj is not None and ledger_rate(obj) else ()
+        fields: list[str] = []
+        if obj is not None and ledger_rate(obj):
+            fields.append("rate_text")
+        if obj is not None and obj.mail is not None:
+            fields.append("mail_source_text")
+        return tuple(fields)
 
     def _permitted_check_id(self, request: HttpRequest) -> UUID | None:
         if not (
@@ -428,13 +564,53 @@ class LedgerEntryAdmin(
                 context["preserved_qsl"] = preserved
         return super().render_change_form(request, context, add, change, form_url, obj)
 
-    def _is_repeat_add_request(self, request: HttpRequest) -> bool:
-        if any(key in request.GET for key in ("repeat", "due", "state")):
+    def _is_review_add_request(self, request: HttpRequest) -> bool:
+        if any(key in request.GET for key in ("repeat", "due", "mail", "state")):
             return True
-        return request.method == "POST" and any(key in request.POST for key in _REPEAT_FIELDS)
+        return request.method == "POST" and any(
+            key in request.POST for key in (*_REPEAT_FIELDS, *_MAIL_FIELDS)
+        )
 
-    def _repeat_add_context(self, request: HttpRequest) -> tuple[Recurring, date, str] | None:
-        return cast(tuple[Recurring, date, str] | None, getattr(request, _REPEAT_ADD_ATTR, None))
+    def _review_add_context(self, request: HttpRequest) -> _ReviewAddContext | None:
+        return cast(_ReviewAddContext | None, getattr(request, _REVIEW_ADD_ATTR, None))
+
+    def _resolve_review_add(
+        self, request: HttpRequest, *, mode: PrivacyMode, today: date
+    ) -> _ReviewAddContext | None:
+        get_repeat = any(key in request.GET for key in ("repeat", "due"))
+        get_mail = "mail" in request.GET
+        if request.method == "POST":
+            mapping = request.POST
+            repeat_keys, mail_keys = _REPEAT_FIELDS, _MAIL_FIELDS
+            has_repeat = any(key in mapping for key in repeat_keys)
+            has_mail = any(key in mapping for key in mail_keys)
+            if has_repeat == has_mail or (has_repeat and get_mail) or (has_mail and get_repeat):
+                return None
+        else:
+            mapping = request.GET
+            repeat_keys, mail_keys = ("repeat", "due", "state"), ("mail", "state")
+            has_repeat, has_mail = get_repeat, get_mail
+            if has_repeat == has_mail:
+                return None
+
+        if has_repeat:
+            parsed_repeat = _parse_repeat_triple(mapping, keys=repeat_keys)
+            if parsed_repeat is None:
+                return None
+            repeat_id, due_on, token = parsed_repeat
+            repeat_row = recurring.review_row_for(repeat_id, due_on, mode=mode, today=today)
+            if repeat_row is None or repeat_row.state != token:
+                return None
+            return _ReviewAddContext(token=token, repeat=repeat_row.recurring, due_on=due_on)
+
+        parsed_mail = _parse_mail_pair(mapping, keys=mail_keys)
+        if parsed_mail is None:
+            return None
+        mail_id, token = parsed_mail
+        mail_row = mails.waiting_row_for(mail_id, mode=mode)
+        if mail_row is None or mail_row.state != token:
+            return None
+        return _ReviewAddContext(token=token, mail_row=mail_row)
 
     def add_view(
         self,
@@ -442,7 +618,7 @@ class LedgerEntryAdmin(
         form_url: str = "",
         extra_context: dict[str, Any] | None = None,
     ) -> HttpResponse:
-        if not self._is_repeat_add_request(request):
+        if not self._is_review_add_request(request):
             return super().add_view(request, form_url, extra_context)
         if not self.has_add_permission(request):
             raise PermissionDenied
@@ -453,49 +629,54 @@ class LedgerEntryAdmin(
         today = timezone.localdate(vault.clock.now())
         review_url = reverse("admin:finance_ledger_review")
         with transaction.atomic():
-            parsed = (
-                _parse_repeat_triple(request.POST, keys=_REPEAT_FIELDS)
-                if request.method == "POST"
-                else _parse_repeat_triple(request.GET, keys=("repeat", "due", "state"))
-            )
-            if parsed is None:
+            ctx = self._resolve_review_add(request, mode=mode, today=today)
+            if ctx is None:
                 messages.warning(request, services.TurnChangedMeanwhile.public_message)
                 return HttpResponseRedirect(review_url)
-            repeat_id, due_on, token = parsed
-            row = recurring.review_row_for(repeat_id, due_on, mode=mode, today=today)
-            if row is None or row.state != token:
-                messages.warning(request, services.TurnChangedMeanwhile.public_message)
-                return HttpResponseRedirect(review_url)
-            setattr(request, _REPEAT_ADD_ATTR, (row.recurring, due_on, token))
+            setattr(request, _REVIEW_ADD_ATTR, ctx)
             try:
                 return super().add_view(request, form_url, extra_context)
-            except services.TurnChangedMeanwhile as error:
+            except (services.TurnChangedMeanwhile, services.MailChangedMeanwhile) as error:
                 messages.warning(request, error.public_message)
                 return HttpResponseRedirect(review_url)
 
     def get_changeform_initial_data(self, request: HttpRequest) -> dict[str, str | list[str]]:
         initial = super().get_changeform_initial_data(request)
-        for key in ("check", "repeat", "due", "state"):
+        for key in ("check", "repeat", "due", "mail", "state"):
             initial.pop(key, None)
-        repeat_ctx = self._repeat_add_context(request)
-        if repeat_ctx is not None:
-            repeat, due_on, _ = repeat_ctx
-            initial["flow"] = repeat.flow
-            if repeat.wallet.closed:
-                initial["wallet"] = ""
-            else:
-                initial["wallet"] = str(repeat.wallet_id)
-                if repeat.amount is not None:
-                    initial["amount"] = format_amount(
-                        repeat.amount, minor_units=repeat.wallet.currency.minor_units
+        review_ctx = self._review_add_context(request)
+        if review_ctx is not None:
+            prefilled = _prefilled_amount(review_ctx)
+            if review_ctx.repeat is not None and review_ctx.due_on is not None:
+                repeat = review_ctx.repeat
+                initial["flow"] = repeat.flow
+                initial["wallet"] = "" if repeat.wallet.closed else str(repeat.wallet_id)
+                if prefilled is not None:
+                    initial["amount"] = prefilled.amount_text
+                if repeat.to_wallet is not None:
+                    initial["to_wallet"] = (
+                        "" if repeat.to_wallet.closed else str(repeat.to_wallet_id)
                     )
-            if repeat.to_wallet is not None:
-                initial["to_wallet"] = "" if repeat.to_wallet.closed else str(repeat.to_wallet_id)
-            if repeat.category_id is not None:
-                initial["category"] = str(repeat.category_id)
-            initial["occurred_on"] = due_on.isoformat()
-            initial["note"] = repeat.name
-            return initial
+                if repeat.category_id is not None:
+                    initial["category"] = str(repeat.category_id)
+                initial["occurred_on"] = review_ctx.due_on.isoformat()
+                initial["note"] = repeat.name
+                return initial
+            if review_ctx.mail_row is not None:
+                row = review_ctx.mail_row
+                initial["flow"] = row.target.flow if row.target is not None else LedgerFlow.EXPENSE
+                initial["wallet"] = (
+                    str(row.wallet.pk) if row.wallet is not None and not row.wallet.closed else ""
+                )
+                if prefilled is not None:
+                    initial["amount"] = prefilled.amount_text
+                if row.target is not None and row.target.category_id is not None:
+                    initial["category"] = str(row.target.category_id)
+                if row.target is not None and row.target.to_wallet_id is not None:
+                    initial["to_wallet"] = str(row.target.to_wallet_id)
+                initial["occurred_on"] = row.day.isoformat()
+                initial["note"] = row.note
+                return initial
         detail = self._check_detail(request)
         if detail is None or detail.result.state is not checks.CheckState.OFF:
             return initial
@@ -508,14 +689,13 @@ class LedgerEntryAdmin(
         diff = detail.result.difference
         if diff is not None:
             initial["flow"] = LedgerFlow.INCOME if diff > 0 else LedgerFlow.EXPENSE
-            if not detail.entered_after:
-                initial["amount"] = format_amount(
-                    abs(diff), minor_units=wallet.currency.minor_units
-                )
+            prefilled_check = _prefilled_amount(None, detail)
+            if prefilled_check is not None:
+                initial["amount"] = prefilled_check.amount_text
         return initial
 
     def _uses_difference_field(self, request: HttpRequest) -> bool:
-        if self._repeat_add_context(request) is not None:
+        if self._review_add_context(request) is not None:
             return False
         detail = self._check_detail(request)
         return (detail is not None and detail.result.state is checks.CheckState.OFF) or (
@@ -524,18 +704,25 @@ class LedgerEntryAdmin(
 
     def get_fieldsets(self, request: HttpRequest, obj: Any = None) -> Any:
         fieldsets = list(super().get_fieldsets(request, obj))
-        if obj is None and self._repeat_add_context(request) is not None:
+        review_ctx = self._review_add_context(request) if obj is None else None
+        if review_ctx is not None:
             name, options = fieldsets[-1]
-            fieldsets[-1] = (
-                name,
-                {**options, "fields": (*options["fields"], *_REPEAT_FIELDS)},
-            )
+            if review_ctx.repeat is not None:
+                added: tuple[str, ...] = (*_REPEAT_FIELDS, PREFILLED_AMOUNT_FIELD)
+            elif review_ctx.mail_row is not None and mails.can_teach(review_ctx.mail_row.mail):
+                added = ("remember", *_MAIL_FIELDS, PREFILLED_AMOUNT_FIELD)
+            else:
+                added = (*_MAIL_FIELDS, PREFILLED_AMOUNT_FIELD)
+            fieldsets[-1] = (name, {**options, "fields": (*options["fields"], *added)})
             return fieldsets
         if obj is None and self._uses_difference_field(request):
             name, options = fieldsets[-1]
             fieldsets[-1] = (
                 name,
-                {**options, "fields": (*options["fields"], CHECK_DIFFERENCE_FIELD)},
+                {
+                    **options,
+                    "fields": (*options["fields"], CHECK_DIFFERENCE_FIELD, PREFILLED_AMOUNT_FIELD),
+                },
             )
         return fieldsets
 
@@ -551,15 +738,29 @@ class LedgerEntryAdmin(
             if "fields" in kwargs
             else flatten_fieldsets(self.get_fieldsets(request, obj))
         )
-        excluded = {CHECK_DIFFERENCE_FIELD, *_REPEAT_FIELDS}
+        excluded = {
+            CHECK_DIFFERENCE_FIELD,
+            PREFILLED_AMOUNT_FIELD,
+            *_REPEAT_FIELDS,
+            *_MAIL_FIELDS,
+        }
+        if not change:
+            excluded.add("remember")
         if fields is not None and excluded & set(fields):
             kwargs["fields"] = [name for name in fields if name not in excluded]
         form_class = cast(type[LedgerForm], super().get_form(request, obj, change, **kwargs))
         mode = request_mode(request)
-        repeat_ctx = None if change else self._repeat_add_context(request)
-        detail = None if (change or repeat_ctx is not None) else self._check_detail(request)
+        review_ctx = None if change else self._review_add_context(request)
+        detail = None if (change or review_ctx is not None) else self._check_detail(request)
         has_difference_field = (
-            False if (change or repeat_ctx is not None) else self._uses_difference_field(request)
+            False if (change or review_ctx is not None) else self._uses_difference_field(request)
+        )
+        has_prefilled_field = review_ctx is not None or has_difference_field
+        initial_prefilled = _prefilled_amount(review_ctx, detail) if has_prefilled_field else None
+        prefilled_token = (
+            f"{initial_prefilled.amount_text} {initial_prefilled.currency_code}"
+            if initial_prefilled is not None and not initial_prefilled.is_mail_own
+            else ""
         )
         expected_difference = (
             str(detail.result.difference)
@@ -568,28 +769,106 @@ class LedgerEntryAdmin(
             and detail.result.difference is not None
             else None
         )
+        remember_help = LedgerEntry._meta.get_field("remember").help_text
 
         class RequestLedgerForm(form_class):  # type: ignore[valid-type, misc]
             def __init__(self, *args: Any, **kwargs: Any) -> None:
                 super().__init__(*args, mode=mode, **kwargs)
-                if repeat_ctx is not None:
-                    repeat, due_on, token = repeat_ctx
-                    self.fields[REPEAT_ID_FIELD] = forms.CharField(
-                        required=False, widget=forms.HiddenInput, initial=str(repeat.pk)
-                    )
-                    self.fields[REPEAT_DUE_FIELD] = forms.CharField(
-                        required=False, widget=forms.HiddenInput, initial=due_on.isoformat()
-                    )
-                    self.fields[REPEAT_STATE_FIELD] = forms.CharField(
-                        required=False, widget=forms.HiddenInput, initial=token
-                    )
+                if review_ctx is not None:
+                    if review_ctx.repeat is not None and review_ctx.due_on is not None:
+                        self.fields[REPEAT_ID_FIELD] = forms.CharField(
+                            required=False,
+                            widget=forms.HiddenInput,
+                            initial=str(review_ctx.repeat.pk),
+                        )
+                        self.fields[REPEAT_DUE_FIELD] = forms.CharField(
+                            required=False,
+                            widget=forms.HiddenInput,
+                            initial=review_ctx.due_on.isoformat(),
+                        )
+                        self.fields[REPEAT_STATE_FIELD] = forms.CharField(
+                            required=False,
+                            widget=forms.HiddenInput,
+                            initial=review_ctx.token,
+                        )
+                    elif review_ctx.mail_row is not None:
+                        mail = review_ctx.mail_row.mail
+                        if mail.amount_text:
+                            minor_units = {
+                                c.code: c.minor_units for c in selectors.currency_options(mode=mode)
+                            }
+                            shown = displays.mail_amount_display(
+                                mail.amount_text, mail.currency_code, minor_units=minor_units
+                            )
+                            if shown:
+                                self.fields[
+                                    "amount"
+                                ].help_text = f"Thư ghi {shown}. {self.fields['amount'].help_text}"
+                        if mails.can_teach(mail):
+                            self.fields["remember"] = forms.BooleanField(
+                                required=False,
+                                label="Lần sau tự ghi",
+                                help_text=remember_help,
+                                initial=review_ctx.mail_row.remember,
+                            )
+                        self.fields[MAIL_ID_FIELD] = forms.CharField(
+                            required=False,
+                            widget=forms.HiddenInput,
+                            initial=str(mail.pk),
+                        )
+                        self.fields[MAIL_STATE_FIELD] = forms.CharField(
+                            required=False,
+                            widget=forms.HiddenInput,
+                            initial=review_ctx.token,
+                        )
                 if has_difference_field:
                     self.fields[CHECK_DIFFERENCE_FIELD] = forms.CharField(
                         required=False, widget=forms.HiddenInput, initial=expected_difference or ""
                     )
+                if has_prefilled_field:
+                    self.fields[PREFILLED_AMOUNT_FIELD] = forms.CharField(
+                        required=False, widget=forms.HiddenInput, initial=prefilled_token
+                    )
 
             def clean(self) -> dict[str, Any]:
                 data: dict[str, Any] = super().clean() or {}
+                if has_prefilled_field:
+                    wallet_obj = data.get("wallet")
+                    raw_amount = data.get("amount")
+                    if wallet_obj is not None and isinstance(raw_amount, str):
+                        minor_units = {
+                            c.code: c.minor_units for c in selectors.currency_options(mode=mode)
+                        }
+                        posted_prefilled = _parse_prefilled_amount(
+                            self.data,
+                            self.add_prefix(PREFILLED_AMOUNT_FIELD),
+                            minor_units=minor_units,
+                        )
+                        if (
+                            posted_prefilled is not None
+                            and wallet_obj.currency.code != posted_prefilled[1]
+                            and raw_amount.strip() == posted_prefilled[0]
+                        ):
+                            shown = displays.mail_amount_display(
+                                posted_prefilled[0],
+                                posted_prefilled[1],
+                                minor_units=minor_units,
+                            )
+                            self.add_error(
+                                "amount",
+                                f"App điền {shown}, còn ví này dùng {wallet_obj.currency.code}: "
+                                "nhập số tiền của ví này.",
+                            )
+                        elif review_ctx is not None and review_ctx.mail_row is not None:
+                            try:
+                                services.check_mail_amount(
+                                    review_ctx.mail_row.mail,
+                                    wallet=wallet_obj,
+                                    amount=raw_amount,
+                                    mode=mode,
+                                )
+                            except services.MailForeignAmountUnchanged as error:
+                                self.add_error("amount", error.public_message)
                 if detail is None:
                     if has_difference_field:
                         self.add_error(None, CHECK_DELETED_MESSAGE)
@@ -622,25 +901,45 @@ class LedgerEntryAdmin(
     def rate_text(self, obj: LedgerEntry) -> str:
         return ledger_rate(obj)
 
+    @admin.display(description="nguồn")
+    def mail_source_text(self, obj: LedgerEntry) -> str:
+        return displays.bank_mail_source_text(obj.mail) if obj.mail is not None else ""
+
     def save_model(
         self, request: HttpRequest, obj: LedgerEntry, form: LedgerForm, change: bool
     ) -> None:
         mode, values = request_mode(request), form.values()
-        repeat_ctx = None if change else self._repeat_add_context(request)
-        if repeat_ctx is not None:
-            repeat, due_on, token = repeat_ctx
-            turn = services.record_turn(
-                repeat.pk,
-                due_on,
-                mode=mode,
-                now=form.now,
-                values=values,
-                expected_state=token,
-            )
-            if turn.entry is not None:
-                obj.pk = turn.entry.pk
-            setattr(request, _REPEAT_RECORDED_ATTR, (repeat.name, due_on))
-            return
+        review_ctx = None if change else self._review_add_context(request)
+        if review_ctx is not None:
+            if review_ctx.repeat is not None and review_ctx.due_on is not None:
+                turn = services.record_turn(
+                    review_ctx.repeat.pk,
+                    review_ctx.due_on,
+                    mode=mode,
+                    now=form.now,
+                    values=values,
+                    expected_state=review_ctx.token,
+                )
+                if turn.entry is not None:
+                    obj.pk = turn.entry.pk
+                setattr(
+                    request,
+                    _REVIEW_RECORDED_ATTR,
+                    f"Đã ghi “{review_ctx.repeat.name}” ngày {review_ctx.due_on:%d/%m/%Y}.",
+                )
+                return
+            if review_ctx.mail_row is not None:
+                saved_mail_entry = services.enter_mail(
+                    review_ctx.mail_row.mail.pk,
+                    mode=mode,
+                    now=form.now,
+                    values=values,
+                    remember=bool(form.cleaned_data.get("remember", False)),
+                    expected_state=review_ctx.token,
+                )
+                obj.pk = saved_mail_entry.pk
+                setattr(request, _REVIEW_RECORDED_ATTR, "Đã ghi 1 khoản.")
+                return
         if change:
             saved = services.update_ledger_entry(obj.pk, mode=mode, now=form.now, changes=values)
         else:
@@ -705,10 +1004,9 @@ class LedgerEntryAdmin(
     def response_add(
         self, request: HttpRequest, obj: LedgerEntry, post_url_continue: str | None = None
     ) -> HttpResponse:
-        recorded = cast(tuple[str, date] | None, getattr(request, _REPEAT_RECORDED_ATTR, None))
-        if recorded is not None and IS_POPUP_VAR not in request.POST:
-            repeat_name, due_on = recorded
-            messages.success(request, f"Đã ghi “{repeat_name}” ngày {due_on:%d/%m/%Y}.")
+        recorded_message = cast(str | None, getattr(request, _REVIEW_RECORDED_ATTR, None))
+        if recorded_message is not None and IS_POPUP_VAR not in request.POST:
+            messages.success(request, recorded_message)
             self._notify_budgets(request, obj)
             return HttpResponseRedirect(reverse("admin:finance_ledger_review"))
         response = self._clean_addanother_redirect(

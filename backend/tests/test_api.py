@@ -160,6 +160,11 @@ def test_openapi_schema_lists_every_endpoint(client: Client) -> None:
     assert set(paths["/api/recurring"]) == {"get", "post"}
     assert set(paths["/api/recurring/{recurring_id}"]) == {"get", "patch", "delete"}
     assert set(paths["/api/recurring/{recurring_id}/turns/{due_on}"]) == {"post"}
+    assert set(paths["/api/bank-mail"]) == {"get"}
+    assert {item["name"] for item in paths["/api/bank-mail"]["get"]["parameters"]} == {
+        "skipped_page"
+    }
+    assert set(paths["/api/bank-mail/{mail_id}"]) == {"post"}
     assert set(paths["/api/budgets"]) == {"get", "put"}
     assert {item["name"] for item in paths["/api/budgets"]["get"]["parameters"]} == {
         "month",

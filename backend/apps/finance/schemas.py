@@ -8,17 +8,23 @@ from uuid import UUID
 from ninja import Schema
 from pydantic import ConfigDict, Field, StrictBool, StrictInt, field_validator, model_validator
 
+from apps.finance import displays
 from apps.finance.budgets import BudgetLine, BudgetPage, BudgetState, BudgetTotal
 from apps.finance.checks import CheckDetail, CheckResult, CheckState, HintReason
+from apps.finance.mails import OtherMailRow, SkippedMailRow, WaitingMailRow
 from apps.finance.models import (
+    BankMailKind,
     Category,
     CategoryFlow,
     LedgerEntry,
     LedgerFlow,
     LedgerSource,
+    MailProblem,
+    MailState,
     Recurring,
     RepeatUnit,
     TurnState,
+    WaitingReason,
     Wallet,
     WalletType,
 )
@@ -699,5 +705,172 @@ class TurnActionOut(Schema):
     recurring_id: UUID
     due_on: date
     decision: TurnState
+    entry: LedgerOut | None
+    state: str
+
+
+class UnknownTailOut(Schema):
+    tail: str
+    kind: BankMailKind
+
+
+class WaitingMailOut(Schema):
+    id: UUID
+    kind: BankMailKind
+    message_id: str
+    day: date
+    payee: str
+    note: str
+    amount_text: str
+    currency: str
+    wallet: UUID | None
+    wallets: list[UUID]
+    amount: str | None
+    is_foreign: bool
+    flow: LedgerFlow | None
+    category: UUID | None
+    to_wallet: UUID | None
+    remember: bool
+    problem: MailProblem
+    reason: WaitingReason | None
+    reason_text: str
+    announced_before: date | None
+    state: str
+
+    @classmethod
+    def from_row(cls, row: WaitingMailRow) -> WaitingMailOut:
+        mail = row.mail
+        formatted_amount = (
+            format_amount(row.amount, minor_units=row.wallet.currency.minor_units)
+            if row.wallet is not None and row.amount is not None
+            else None
+        )
+        return cls(
+            id=mail.pk,
+            kind=BankMailKind(mail.kind),
+            message_id=mail.message_id,
+            day=row.day,
+            payee=row.payee_display,
+            note=row.note,
+            amount_text=mail.amount_text,
+            currency=mail.currency_code,
+            wallet=row.wallet.pk if row.wallet is not None else None,
+            wallets=[w.pk for w in row.wallets],
+            amount=formatted_amount,
+            is_foreign=row.is_foreign,
+            flow=row.target.flow if row.target is not None else None,
+            category=row.target.category_id if row.target is not None else None,
+            to_wallet=row.target.to_wallet_id if row.target is not None else None,
+            remember=row.remember,
+            problem=MailProblem(mail.problem),
+            reason=row.reason,
+            reason_text=displays.waiting_reason_text(row),
+            announced_before=row.announced_before,
+            state=row.state,
+        )
+
+
+class SkippedMailOut(Schema):
+    id: UUID
+    kind: BankMailKind
+    message_id: str
+    day: date
+    payee: str
+    note: str
+    amount_text: str
+    currency: str
+    problem: MailProblem
+    state: str
+
+    @classmethod
+    def from_row(cls, row: SkippedMailRow) -> SkippedMailOut:
+        mail = row.mail
+        return cls(
+            id=mail.pk,
+            kind=BankMailKind(mail.kind),
+            message_id=mail.message_id,
+            day=row.day,
+            payee=row.payee_display,
+            note=row.note,
+            amount_text=mail.amount_text,
+            currency=mail.currency_code,
+            problem=MailProblem(mail.problem),
+            state=row.state,
+        )
+
+
+class OtherMailOut(Schema):
+    id: UUID
+    kind: BankMailKind
+    message_id: str
+    day: date
+    subject: str
+
+    @classmethod
+    def from_row(cls, row: OtherMailRow) -> OtherMailOut:
+        mail = row.mail
+        return cls(
+            id=mail.pk,
+            kind=BankMailKind(mail.kind),
+            message_id=mail.message_id,
+            day=row.day,
+            subject=row.subject,
+        )
+
+
+class BankMailListOut(Schema):
+    waiting: list[WaitingMailOut]
+    waiting_total: int
+    unknown_tails: list[UnknownTailOut]
+    skipped: list[SkippedMailOut]
+    skipped_total: int
+    other: list[OtherMailOut]
+
+
+class BankMailAction(StrEnum):
+    RECORD = "record"
+    SKIP = "skip"
+    REOPEN = "reopen"
+
+
+class BankMailActionIn(Schema):
+    model_config = ConfigDict(extra="forbid")
+
+    action: BankMailAction
+    state: str
+    flow: LedgerFlow | None = None
+    wallet: UUID | None = None
+    category: UUID | None = None
+    to_wallet: UUID | None = None
+    to_amount: str | None = None
+    amount: str | None = None
+    occurred_on: date | None = None
+    note: str | None = None
+    remember: StrictBool = False
+
+    @model_validator(mode="after")
+    def _check_action_fields(self) -> BankMailActionIn:
+        if self.action is BankMailAction.RECORD:
+            if self.flow is None:
+                raise ValueError("flow is required for action='record'.")
+            return self
+        record_only = (
+            self.flow,
+            self.wallet,
+            self.category,
+            self.to_wallet,
+            self.to_amount,
+            self.amount,
+            self.occurred_on,
+            self.note,
+        )
+        if any(value is not None for value in record_only) or self.remember:
+            raise ValueError("Transaction fields are only allowed for action='record'.")
+        return self
+
+
+class BankMailActionOut(Schema):
+    id: UUID
+    mail_state: MailState
     entry: LedgerOut | None
     state: str

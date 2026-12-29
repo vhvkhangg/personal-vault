@@ -21,13 +21,14 @@ from apps.fiction.api import router as fiction_router
 from apps.film.api import episodes_router
 from apps.film.api import router as film_router
 from apps.finance.api import (
+    bank_mail_router,
     budgets_router,
     categories_router,
     ledger_router,
     recurring_router,
     wallets_router,
 )
-from apps.finance.services import MailOtherCurrency
+from apps.finance.services import MailForeignAmountUnchanged, MailOtherCurrency
 from apps.knowledge.api import router as notes_router
 from apps.location.api import provinces_router
 from apps.location.api import router as places_router
@@ -101,6 +102,7 @@ api.add_router("/categories", categories_router)
 api.add_router("/ledger", ledger_router)
 api.add_router("/budgets", budgets_router)
 api.add_router("/recurring", recurring_router)
+api.add_router("/bank-mail", bank_mail_router)
 api.add_router("/notes", notes_router)
 api.add_router("/collections", collections_router)
 api.add_router("/collection-items", collection_items_router)
@@ -152,9 +154,12 @@ def mismatched_address(request: HttpRequest, exc: WardNotInProvince) -> HttpResp
     return api.create_response(request, {"detail": exc.public_message}, status=400)
 
 
+@api.exception_handler(MailForeignAmountUnchanged)
 @api.exception_handler(MailOtherCurrency)
-def mismatched_mail_currency(request: HttpRequest, exc: MailOtherCurrency) -> HttpResponse:
-    # Currency codes come from the official public list, never NSFW data.
+def mismatched_mail_currency(
+    request: HttpRequest, exc: MailOtherCurrency | MailForeignAmountUnchanged
+) -> HttpResponse:
+    # Currency codes and mail amounts come from public finance data, never NSFW data.
     return api.create_response(request, {"detail": exc.public_message}, status=400)
 
 

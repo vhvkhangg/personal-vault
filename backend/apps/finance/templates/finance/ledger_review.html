@@ -1,5 +1,7 @@
 {% extends "admin/base_site.html" %}
-{% load i18n %}
+{% load i18n static %}
+
+{% block extrahead %}{{ block.super }}<script src="{% static 'finance/ledger-review.js' %}" defer></script>{% endblock %}
 
 {% block breadcrumbs %}
   <ol class="breadcrumbs">
@@ -11,14 +13,22 @@
 {% endblock %}
 
 {% block content %}
-  <p><a href="{% url 'admin:finance_recurring_changelist' %}">Quản lý khoản lặp lại</a></p>
+  <p>
+    <a href="{% url 'admin:finance_recurring_changelist' %}">Quản lý khoản lặp lại</a>
+    ·
+    <a href="{% url 'admin:finance_ledger_mail' %}">Thư ngân hàng</a>
+  </p>
 
-  <h2>Khoản đến hạn</h2>
-  {% if total > rows|length %}
-    <p>Đang hiện {{ rows|length }} khoản cũ nhất trong {{ total }}.</p>
+  {% if not rows and not mail_rows %}
+    <p>Không có khoản nào cần xem lại.</p>
   {% endif %}
 
   {% if rows %}
+    <h2>Khoản đến hạn</h2>
+    {% if total > rows|length %}
+      <p>Đang hiện {{ rows|length }} khoản cũ nhất trong {{ total }}.</p>
+    {% endif %}
+
     <div class="results" style="overflow-x: auto;">
       <table>
         <thead>
@@ -85,8 +95,151 @@
         </tbody>
       </table>
     </div>
-  {% else %}
-    <p>Không có khoản nào cần xem lại.</p>
+  {% endif %}
+
+  {% if mail_rows %}
+    <h2{% if rows %} style="margin-top: 2rem;"{% endif %}>Từ thư ngân hàng</h2>
+    {% if mail_total > mail_rows|length %}
+      <p>Đang hiện {{ mail_rows|length }} thư cũ nhất trong {{ mail_total }}.</p>
+    {% endif %}
+
+    {% if can_change or can_add %}
+      <form id="review-mails-form" method="post" action="{% url 'admin:finance_ledger_review_mails' %}"{% if mail_has_unsaved %} data-changed{% endif %} novalidate>
+        {% csrf_token %}
+        {% if mail_any_pickable %}
+          <button type="submit" tabindex="-1" aria-hidden="true"
+                  style="position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;">Ghi các dòng đã chọn</button>
+        {% endif %}
+    {% endif %}
+
+    {% if unknown_tails %}
+      <div style="margin-bottom: 1rem;">
+        {% for item in unknown_tails %}
+          {% if can_set_tail %}
+            <p style="margin-bottom: 0.5rem;">
+              <label for="tail-{{ item.tail }}">{{ item.question }}</label>
+              <select id="tail-{{ item.tail }}" name="tail_wallet_{{ item.tail }}">
+                <option value="">---------</option>
+                {% for opt in tail_wallet_options %}
+                  <option value="{{ opt.value }}"{% if opt.value == item.selected_wallet %} selected{% endif %}>{{ opt.label }}</option>
+                {% endfor %}
+              </select>
+              <button type="submit" formaction="{% url 'admin:finance_ledger_review_mail_tail' %}"
+                      name="tail" value="{{ item.tail }}" class="button">Lưu</button>
+            </p>
+          {% else %}
+            <p>{{ item.question }}</p>
+          {% endif %}
+        {% endfor %}
+      </div>
+    {% endif %}
+
+      <div class="results" style="overflow-x: auto;">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Ghi</th>
+              <th scope="col">Ngày</th>
+              <th scope="col">Nơi nhận và nội dung</th>
+              <th scope="col">Ví</th>
+              <th scope="col">Số tiền</th>
+              <th scope="col">Ghi là</th>
+              <th scope="col">Lần sau tự ghi</th>
+              <th scope="col"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in mail_rows %}
+              <tr>
+                <td>
+                  {% if can_change or can_add %}
+                    <input type="hidden" name="state_{{ row.mail_id }}" value="{{ row.state }}">
+                  {% endif %}
+                  {% if row.can_pick %}
+                    <input type="checkbox" name="pick_{{ row.mail_id }}" value="1"{% if row.picked %} checked{% endif %}
+                           aria-label="Ghi thư ngày {{ row.date_text }}">
+                  {% endif %}
+                </td>
+                <td style="white-space: nowrap;">{{ row.date_text }}</td>
+                <td style="min-width: 12rem;">
+                  <div>{{ row.summary_text }}</div>
+                  {% if row.reason_text %}<div class="help">{{ row.reason_text }}</div>{% endif %}
+                  {% if row.error %}<ul class="errorlist"><li>{{ row.error }}</li></ul>{% endif %}
+                </td>
+                <td>
+                  {% if row.can_pick and row.wallet_options %}
+                    <select name="wallet_{{ row.mail_id }}" data-mail-pick="pick_{{ row.mail_id }}"
+                            style="max-width: 9rem;"
+                            aria-label="Ví cho thư ngày {{ row.date_text }}">
+                      <option value="">---------</option>
+                      {% for opt in row.wallet_options %}
+                        <option value="{{ opt.value }}"{% if opt.value == row.selected_wallet %} selected{% endif %}>{{ opt.label }}</option>
+                      {% endfor %}
+                    </select>
+                  {% else %}
+                    {{ row.wallet_text|default:"—" }}
+                  {% endif %}
+                </td>
+                <td style="white-space: nowrap;">
+                  {% if row.can_pick and row.has_amount_input %}
+                    {% if row.foreign_display %}<div>{{ row.foreign_display }}</div>{% endif %}
+                    <input type="text" inputmode="decimal" autocomplete="off"
+                           name="amount_{{ row.mail_id }}" value="{{ row.amount_input }}"
+                           data-mail-pick="pick_{{ row.mail_id }}"
+                           style="width: 6rem;"
+                           aria-label="Số tiền cho thư ngày {{ row.date_text }}">
+                    {{ row.wallet_currency }}
+                  {% else %}
+                    {{ row.amount_display }}
+                  {% endif %}
+                </td>
+                <td>
+                  {% if row.can_pick %}
+                    <select name="target_{{ row.mail_id }}" data-mail-pick="pick_{{ row.mail_id }}"
+                            style="max-width: 9rem;"
+                            aria-label="Ghi là cho thư ngày {{ row.date_text }}">
+                      <option value="">---------</option>
+                      {% for opt in row.target_options %}
+                        <option value="{{ opt.value }}"{% if opt.value == row.selected_target %} selected{% endif %}>{{ opt.label }}</option>
+                      {% endfor %}
+                    </select>
+                  {% else %}
+                    —
+                  {% endif %}
+                </td>
+                <td>
+                  {% if row.can_pick and row.show_remember %}
+                    <input type="checkbox" name="remember_{{ row.mail_id }}" value="1"{% if row.remember_checked %} checked{% endif %}
+                           aria-label="Lần sau tự ghi cho thư ngày {{ row.date_text }}">
+                  {% else %}
+                    —
+                  {% endif %}
+                </td>
+                <td style="min-width: 8.5rem;">
+                  {% if can_add %}
+                    <a href="{{ row.edit_url }}" class="button" style="white-space: nowrap; display: inline-block; margin-bottom: 4px;">Sửa rồi ghi</a>
+                  {% endif %}
+                  {% if can_change %}
+                    <button type="submit" formaction="{{ row.skip_url }}" class="button" style="white-space: nowrap; display: inline-block; margin-bottom: 4px;">Bỏ qua</button>
+                  {% endif %}
+                  <a href="{{ row.gmail_url }}" target="_blank" rel="noopener noreferrer" class="button" style="white-space: nowrap; display: inline-block; margin-bottom: 4px;">Mở thư</a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if mail_any_pickable %}
+        <div class="submit-row">
+          <button type="submit" class="button default">Ghi các dòng đã chọn</button>
+        </div>
+      {% endif %}
+
+    {% if can_change or can_add %}
+      </form>
+    {% endif %}
+
+    <p class="help">{{ gmail_help_text }}</p>
   {% endif %}
 
   {% if coming %}

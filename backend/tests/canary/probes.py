@@ -72,6 +72,9 @@ PUBLIC_WALLET = "{public_wallet}"  # one fixed source wallet in a ledger POST
 PUBLIC_RECURRING = "{public_recurring}"  # one waiting repeat for turn POST
 PUBLIC_REVIEW_STATE = "{public_review_state}"  # row token for PUBLIC_RECURRING today
 PUBLIC_REOPEN_STATE = "{public_reopen_state}"  # turn token for PUBLIC_RECURRING 7 days ago
+PUBLIC_WAITING_MAIL = "{public_waiting_mail}"  # one waiting bank mail
+PUBLIC_WAITING_MAIL_STATE = "{public_waiting_mail_state}"  # row token for PUBLIC_WAITING_MAIL
+PUBLIC_SKIPPED_MAIL_STATE = "{public_skipped_mail_state}"  # token for one skipped bank mail
 # Expanded when each test runs, never at import time.
 TODAY = "{today}"
 SEVEN_DAYS_AGO = "{seven_days_ago}"
@@ -1516,6 +1519,80 @@ PROBES = [
         body=json.dumps({"action": "reopen", "state": PUBLIC_REOPEN_STATE}),
         mutates=True,
         targets=(Recurring,),
+    ),
+    *(
+        shown(endpoint=("GET", "/api/bank-mail"), path=f"/api/bank-mail{query}")
+        for query in ("", "?skipped_page=2")
+    ),
+    shown(
+        endpoint=("POST", "/api/bank-mail/{mail_id}"),
+        path=f"/api/bank-mail/{ID}",
+        body=json.dumps({"action": "skip", "state": PUBLIC_WAITING_MAIL_STATE}),
+        mutates=True,
+        targets=(BankMail,),
+    ),
+    shown(
+        endpoint=("POST", "/api/bank-mail/{mail_id}"),
+        path=f"/api/bank-mail/{ID}",
+        body=json.dumps({"action": "reopen", "state": PUBLIC_SKIPPED_MAIL_STATE}),
+        mutates=True,
+        targets=(BankMail,),
+    ),
+    shown(
+        endpoint=("POST", "/api/bank-mail/{mail_id}"),
+        path=f"/api/bank-mail/{ID}",
+        body=json.dumps(
+            {
+                "action": "record",
+                "state": PUBLIC_WAITING_MAIL_STATE,
+                "flow": "expense",
+                "wallet": PUBLIC_WALLET,
+                "category": "01a26cdb-d37f-7551-a269-f33a2b7be60b",
+            }
+        ),
+        mutates=True,
+        targets=(BankMail,),
+    ),
+    *(
+        shown(
+            endpoint=("POST", "/api/bank-mail/{mail_id}"),
+            path=f"/api/bank-mail/{PUBLIC_WAITING_MAIL}",
+            body=json.dumps(body),
+            mutates=True,
+            targets=targets,
+        )
+        for body, targets in (
+            (
+                {
+                    "action": "record",
+                    "state": PUBLIC_WAITING_MAIL_STATE,
+                    "flow": "expense",
+                    "wallet": ID,
+                    "category": "01a26cdb-d37f-7551-a269-f33a2b7be60b",
+                },
+                (Wallet,),
+            ),
+            (
+                {
+                    "action": "record",
+                    "state": PUBLIC_WAITING_MAIL_STATE,
+                    "flow": "expense",
+                    "wallet": PUBLIC_WALLET,
+                    "category": ID,
+                },
+                (Category,),
+            ),
+            (
+                {
+                    "action": "record",
+                    "state": PUBLIC_WAITING_MAIL_STATE,
+                    "flow": "transfer",
+                    "wallet": PUBLIC_WALLET,
+                    "to_wallet": ID,
+                },
+                (Wallet,),
+            ),
+        )
     ),
     # Every PRIVATE name asked for in a kind that has no hidden entry: no match to show,
     # but the flags cover every kind (vault `find_duplicates`), so they differ by design.

@@ -396,9 +396,11 @@ def test_admin_header_in_private_mode_closes_nsfw(owner_client: Client) -> None:
     unlock(owner_client)
     page = owner_client.get("/admin/").content.decode()
     assert 'action="/privacy/lock/"' in page
+    assert "data-privacy-lock" in page
     assert "Đóng NSFW</button>" in page
     assert "Mở NSFW" not in page
     assert 'href="/privacy/pin/">Đổi PIN</a>' in page
+    assert "window.pvPrivacyLeaving = true;" in page
     assert "location.replace" in page  # the idle guard runs where NSFW may show
     assert "X-PV-Passive" in page  # it asks the server: closed in another tab clears it
     assert '<link rel="icon" href="data:,">' in page

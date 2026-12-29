@@ -13,6 +13,9 @@
 
 {% block content %}
   <p><strong>{{ wallet_name }}</strong> · Số dư trong app: <strong>{{ wallet_balance }}</strong></p>
+  {% if waiting_mail_count %}
+    <p><a href="{{ review_url }}">{{ waiting_mail_count }} thư của ví này đang chờ xem lại.</a></p>
+  {% endif %}
 
   {% if can_change %}
     <section style="margin-bottom: 2rem;">

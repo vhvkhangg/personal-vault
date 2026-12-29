@@ -1,0 +1,86 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block breadcrumbs %}
+  <ol class="breadcrumbs">
+    <li><a href="{% url 'admin:index' %}">{% translate 'Home' %}</a></li>
+    <li><a href="{% url 'admin:app_list' app_label='finance' %}">Tài chính</a></li>
+    <li><a href="{% url 'admin:finance_ledgerentry_changelist' %}">Giao dịch</a></li>
+    <li aria-current="page">Thư ngân hàng</li>
+  </ol>
+{% endblock %}
+
+{% block content %}
+  <p><a href="{% url 'admin:finance_ledger_review' %}">Cần xem lại</a></p>
+
+  {% if not skipped and not other %}
+    <p>Chưa có thư nào.</p>
+  {% endif %}
+
+  {% if skipped %}
+    <h2>Thư đã bỏ qua</h2>
+    <div class="results" style="overflow-x: auto;">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Ngày</th>
+            <th scope="col">Loại thư</th>
+            <th scope="col">Nơi nhận và nội dung</th>
+            <th scope="col">Số tiền</th>
+            <th scope="col"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in skipped %}
+            <tr>
+              <td style="white-space: nowrap;">{{ row.date_text }}</td>
+              <td style="white-space: nowrap;">{{ row.kind_text }}</td>
+              <td>{{ row.summary_text }}</td>
+              <td style="white-space: nowrap;">{{ row.amount_display }}</td>
+              <td style="white-space: nowrap;">
+                {% if can_change %}
+                  <form method="post" action="{{ row.reopen_url }}" style="display: inline;">
+                    {% csrf_token %}
+                    <input type="hidden" name="pv_state" value="{{ row.state }}">
+                    <button type="submit" class="button">Đưa lại</button>
+                  </form>
+                {% endif %}
+                <a href="{{ row.gmail_url }}" target="_blank" rel="noopener noreferrer" class="button">Mở thư</a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if skipped_num_pages > 1 %}
+      <p>
+        Trang {{ skipped_page_num }}/{{ skipped_num_pages }}
+        {% if skipped_prev_url %} · <a href="{{ skipped_prev_url }}">Trang trước</a>{% endif %}
+        {% if skipped_next_url %} · <a href="{{ skipped_next_url }}">Trang sau</a>{% endif %}
+      </p>
+    {% endif %}
+    <p class="help">{{ gmail_help_text }}</p>
+  {% endif %}
+
+  {% if other %}
+    <h2 style="margin-top: 2rem;">Thư khác</h2>
+    <div class="results" style="overflow-x: auto;">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Ngày</th>
+            <th scope="col">Tiêu đề</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in other %}
+            <tr>
+              <td style="white-space: nowrap;">{{ row.date_text }}</td>
+              <td>{{ row.subject }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+{% endblock %}

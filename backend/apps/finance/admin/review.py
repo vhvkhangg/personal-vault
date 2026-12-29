@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Any
@@ -21,8 +22,9 @@ from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils import timezone
 
-from apps.finance import displays, recurring, services
+from apps.finance import displays, mails, recurring, services
 from apps.finance.admin.helpers import notify_entry_budgets, single_value
+from apps.finance.admin.mails import PostedMailRow, mail_review_context
 from apps.finance.models import LedgerEntry
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
@@ -102,8 +104,11 @@ class LedgerReviewAdminMixin(_LedgerAdminBase):
     def changelist_view(
         self, request: HttpRequest, extra_context: dict[str, Any] | None = None
     ) -> HttpResponse:
+        mode = request_mode(request)
         today = timezone.localdate(vault.clock.now())
-        review_count = recurring.count_review_rows(mode=request_mode(request), today=today)
+        review_count = recurring.count_review_rows(mode=mode, today=today) + (
+            mails.count_waiting_mails(mode=mode)
+        )
         return super().changelist_view(
             request, {"review_count": review_count, **(extra_context or {})}
         )
@@ -116,6 +121,8 @@ class LedgerReviewAdminMixin(_LedgerAdminBase):
         today: date,
         typed_amounts: dict[tuple[UUID, date], str] | None = None,
         row_errors: dict[tuple[UUID, date], str] | None = None,
+        mail_posted: Mapping[UUID, PostedMailRow] | None = None,
+        tail_wallets: Mapping[str, str] | None = None,
     ) -> TemplateResponse:
         review = recurring.review_rows(mode=mode, today=today)
         coming = recurring.coming_rows(mode=mode, today=today)
@@ -173,14 +180,24 @@ class LedgerReviewAdminMixin(_LedgerAdminBase):
             for item in coming
         )
 
+        can_change = self.has_change_permission(request)
+        can_add = self.has_add_permission(request)
         context = {
             **self.admin_site.each_context(request),
+            **mail_review_context(
+                request,
+                mode=mode,
+                can_change=can_change,
+                can_add=can_add,
+                posted=mail_posted,
+                tail_wallets=tail_wallets,
+            ),
             "title": "Cần xem lại",
             "rows": tuple(row_views),
             "total": review.total,
             "coming": coming_views,
-            "can_change": self.has_change_permission(request),
-            "can_add": self.has_add_permission(request),
+            "can_change": can_change,
+            "can_add": can_add,
         }
         return TemplateResponse(request, "finance/ledger_review.html", context)
 
