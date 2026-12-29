@@ -13,12 +13,15 @@ from django.http import Http404, HttpRequest, HttpResponse
 from django.template.response import TemplateResponse
 from django.urls import URLPattern, path
 from django.utils import timezone
+from django.utils.html import format_html
 from django.views.decorators.http import require_safe
 
 from apps.knowledge import selectors, services
 from apps.knowledge.displays import excerpt
 from apps.knowledge.models import Note
 from apps.knowledge.page import note_page
+from apps.knowledge.pictures import insert_code
+from apps.media import services as media
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.admin_kit import EntryAdminMixin, TagFilter, TaggedEntryForm
@@ -33,7 +36,22 @@ else:
     AdminBase = admin.ModelAdmin
 
 FORM_FIELDS = ("name", "body", "tags", "favorite")
+PICTURES_ATTR = "pv_note_pictures"
 KEPT_TITLE_MESSAGE = "Giữ tên cũ làm tên khác vì có {n} ghi chú đang liên kết tới."
+ADD_PAGE_PICTURES = "Lưu ghi chú trước, rồi thêm ảnh ở đây."
+
+
+def _code_line(picture_id: UUID, caption: str) -> str:
+    """The code of a picture in a box without a name, so no form sends it, and its button
+    (`vault/copy.js`)."""
+    return format_html(
+        '<input type="text" id="id_code_{id}" value="{code}" aria-label="Mã chèn" readonly '
+        'style="width: 100%; box-sizing: border-box;">'
+        '<button type="button" data-copy-target="id_code_{id}" data-copied-label="Đã chép." '
+        'data-copy-failed-label="Bấm Ctrl+C để chép">Chép mã chèn</button>',
+        id=picture_id,
+        code=insert_code(picture_id, caption),
+    )
 
 
 class NoteForm(TaggedEntryForm):
@@ -45,7 +63,8 @@ class NoteForm(TaggedEntryForm):
             "Viết bằng markdown, ví dụ: ## Tiêu đề nhỏ, - gạch đầu dòng, **chữ đậm**. "
             "Để trống được. Lưu xong, bấm “Xem trình bày” để xem bản đã trình bày. "
             "Dùng được cú pháp Obsidian: [[Tiêu đề]] để liên kết sang ghi chú khác, "
-            "==tô sáng==, - [ ] việc cần làm, > [!note] khung ghi chú."
+            "==tô sáng==, - [ ] việc cần làm, > [!note] khung ghi chú. "
+            "Chèn ảnh: thêm ảnh trước, rồi bấm “Chép mã chèn”."
         ),
     )
 
@@ -71,7 +90,8 @@ class NoteForm(TaggedEntryForm):
 class NoteAdmin(EntryAdminMixin, AdminBase):
     form = NoteForm
     change_form_template = "knowledge/note_change_form.html"
-    fields = FORM_FIELDS
+    fields = (*FORM_FIELDS, "pictures")
+    readonly_fields = ("pictures",)
     list_display = ("title", "snippet", "tag_names", "star", "updated")
     list_filter = (TagFilter, "favorite")
 
@@ -89,6 +109,10 @@ class NoteAdmin(EntryAdminMixin, AdminBase):
     @admin.display(description="Cập nhật")
     def updated(self, obj: Note) -> str:
         return local_text(obj.updated_at, zone=timezone.get_current_timezone())
+
+    @admin.display(description="Ảnh")
+    def pictures(self, obj: Note) -> str:
+        return str(getattr(obj, PICTURES_ATTR, ADD_PAGE_PICTURES))
 
     def get_urls(self) -> list[URLPattern]:
         read = self.admin_site.admin_view(require_safe(self.read_view))
@@ -128,6 +152,11 @@ class NoteAdmin(EntryAdminMixin, AdminBase):
                 backlinks=selectors.backlinks(obj, mode=mode),
                 shared_titles=selectors.shared_titles(obj, mode=mode),
             )
+            # The field above gets the note and not the request, so the note carries its box.
+            box = media.picture_box(
+                obj.pk, mode=mode, line=lambda picture: _code_line(picture.pk, picture.caption)
+            )
+            setattr(obj, PICTURES_ATTR, box)
         return super().render_change_form(request, context, add, change, form_url, obj)
 
     def save_entry_extras(self, request: HttpRequest, obj: Entry, form: Any) -> None:

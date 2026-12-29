@@ -40,6 +40,7 @@ PAGE_MODE_ATTR = "pv_page_mode"
 ADD_CAPTION_HELP = "Dùng cho mọi ảnh lần này; sửa từng ảnh sau."
 TRASH_ONE_QUESTION = "Bỏ ảnh này vào Thùng rác?"
 TRASH_MANY_QUESTION = "Bỏ những ảnh này vào Thùng rác?"
+IN_TEXT_MESSAGE = "Ảnh này đang nằm trong nội dung ghi chú."
 TRASHED_MESSAGE = "Đã bỏ ảnh vào Thùng rác."
 
 
@@ -245,7 +246,8 @@ class MediaAdmin(StaleFormMixin, AdminBase):
     def get_deleted_objects(
         self, objs: Any, request: HttpRequest
     ) -> tuple[list[str], dict[str, int], set[str], list[str]]:
-        return [picture_label(obj) for obj in objs], {}, set(), []
+        in_text = services.pictures_in_text(objs)
+        return [_delete_line(obj, in_text=in_text) for obj in objs], {}, set(), []
 
     def render_delete_form(self, request: HttpRequest, context: dict[str, Any]) -> Any:
         context["trash_question"] = TRASH_ONE_QUESTION
@@ -302,6 +304,13 @@ class MediaAdmin(StaleFormMixin, AdminBase):
         }
         request.current_app = self.admin_site.name
         return TemplateResponse(request, self.delete_selected_confirmation_template, context)
+
+
+def _delete_line(picture: Media, *, in_text: set[UUID]) -> str:
+    label = picture_label(picture)
+    if picture.pk not in in_text:
+        return label
+    return format_html("{}<br>{}", label, IN_TEXT_MESSAGE)
 
 
 def _preset_entry(request: HttpRequest) -> UUID | None:

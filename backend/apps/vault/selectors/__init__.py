@@ -5,6 +5,7 @@ selectors`), never from a submodule. Every function takes the privacy mode keywo
 (docs/privacy.md → Where filtering happens).
 """
 
+from apps.vault.selectors.addresses import api_address
 from apps.vault.selectors.arcs import (
     ARC_ENTRY_NAME,
     ArcNotFound,
@@ -136,6 +137,7 @@ __all__ = [
     "TagNotFound",
     "TagView",
     "VaultError",
+    "api_address",
     "arc_line",
     "arc_range_text",
     "arc_style_of",

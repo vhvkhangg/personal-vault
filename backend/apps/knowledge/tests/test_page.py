@@ -338,5 +338,6 @@ def test_the_help_of_the_text_matches_the_spec(owner: Client) -> None:
         "Viết bằng markdown, ví dụ: ## Tiêu đề nhỏ, - gạch đầu dòng, **chữ đậm**. Để trống được. "
         "Lưu xong, bấm “Xem trình bày” để xem bản đã trình bày. "
         "Dùng được cú pháp Obsidian: [[Tiêu đề]] để liên kết sang ghi chú khác, ==tô sáng==, "
-        "- [ ] việc cần làm, > [!note] khung ghi chú."
+        "- [ ] việc cần làm, > [!note] khung ghi chú. "
+        "Chèn ảnh: thêm ảnh trước, rồi bấm “Chép mã chèn”."
     )

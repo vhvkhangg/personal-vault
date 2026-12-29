@@ -220,6 +220,9 @@ Muốn thôi hẳn trên cả hai máy thì gỡ quyền của app ở trang tà
 - **Liên kết**: gõ `[[Chọn hạt cà phê]]` để dẫn sang ghi chú đó, `[[Chọn hạt cà phê|chữ khác]]` để hiện chữ khác,
   `[[Chọn hạt cà phê#Rang]]` để tới đúng mục nhỏ. Chữ xám là chưa có ghi chú tên đó. Cuối trang có **Liên kết tới** và
   **Được nhắc tới trong**. Đổi tiêu đề thì liên kết không hỏng: app giữ tên cũ làm tên khác và báo cho bạn.
+- **Chèn ảnh giữa bài**: lưu ghi chú trước, bấm **Thêm ảnh** ở mục **Ảnh** cuối trang, rồi bấm **Chép mã chèn** dưới ảnh và
+  dán vào chỗ muốn ảnh hiện ra. Muốn chữ dưới ảnh khác đi thì sửa chữ trong ngoặc vuông của mã. Bấm vào ảnh ở **Xem trình
+  bày** để mở ảnh gốc. Chỉ chèn được ảnh của chính ghi chú đó.
 - Tick **Tag** để xếp nhóm ghi chú. Nhóm **Chủ đề** có sẵn nhưng còn trống: thêm tag
   như "Ẩm thực" ở **Dữ liệu chung → Tag** trước (app tự viết hoa chữ đầu mỗi từ: "Ẩm
   Thực"). Nhóm chỉ chọn một (như Kết thúc) chỉ nhận một tag.

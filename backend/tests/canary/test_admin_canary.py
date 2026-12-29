@@ -974,6 +974,22 @@ def test_with_the_pin_the_lists_show_the_canary(fixtures: Fixtures, owner: Clien
 
 
 @pytest.mark.django_db
+def test_a_note_shows_only_its_own_picture_with_and_without_the_pin(
+    fixtures: Fixtures, owner: Client
+) -> None:
+    """Its text has the code of every hidden picture too (`factory._note_pictures`)."""
+    note = Note.objects.get(body__contains="(anh:")
+    [own] = Media.objects.filter(entry_id=note.pk)
+    codes = note.body.count("(anh:")
+    assert codes > Media.objects.filter(entry__nsfw=True).count() > 0
+    for api in ("/api/media", "/api/nsfw/media"):
+        _, text = _send(owner, (f"/admin/knowledge/note/read/{note.pk}", None))
+        assert re.findall(r'<img src="([^"]+)"', text) == [f"{api}/{own.pk}/small"]
+        assert text.count(">Ảnh này không còn.</span>") == codes - 1
+        unlock(owner)
+
+
+@pytest.mark.django_db
 def test_with_the_pin_the_pages_of_a_backup_show_the_canary(
     fixtures: Fixtures, owner: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:

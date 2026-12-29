@@ -13,7 +13,7 @@ from django.http import Http404, HttpRequest, HttpResponse, HttpResponseNotAllow
 from django.template.response import TemplateResponse
 from django.urls import URLPattern, path, reverse
 from django.utils import timezone
-from django.utils.html import format_html, format_html_join
+from django.utils.html import format_html
 
 from apps.location import selectors, services
 from apps.location.displays import (
@@ -35,11 +35,10 @@ from apps.location.models import (
     Province,
     Ward,
 )
-from apps.media import selectors as media_reads
 from apps.media import services as media
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
-from apps.vault.admin_kit import EntryAdminMixin, TagFilter, TaggedEntryForm, api_address
+from apps.vault.admin_kit import EntryAdminMixin, TagFilter, TaggedEntryForm
 from apps.vault.models import RATING_MAX, RATING_MESSAGE, RATING_MIN, Entry, NameLanguage
 from shared import partial_date
 from shared.clock import local_text
@@ -384,18 +383,14 @@ class PlaceAdmin(EntryAdminMixin, AdminBase):
         fields.insert(fields.index("coordinates") + 1, "map_link")
         return (*fields, "photos")
 
-    def get_object(
-        self, request: HttpRequest, object_id: str, from_field: str | None = None
-    ) -> Place | None:
-        place = super().get_object(request, object_id, from_field)
-        if place is not None:
-            mode = request_mode(request)
-            photos = [
-                (picture, api_address("media_small", picture.pk, mode=mode))
-                for picture in media_reads.list_media(place.pk, mode=mode)
-            ]
-            setattr(place, PHOTOS_ATTR, photos)
-        return place
+    def render_change_form(
+        self, request: HttpRequest, context: dict[str, Any], add: bool = False,
+        change: bool = False, form_url: str = "", obj: Place | None = None,
+    ) -> Any:  # fmt: skip
+        if obj is not None:
+            # The field below gets the place and not the request, so the place carries its box.
+            setattr(obj, PHOTOS_ATTR, media.picture_box(obj.pk, mode=request_mode(request)))
+        return super().render_change_form(request, context, add, change, form_url, obj)
 
     @admin.display(description="Tên")
     def title(self, obj: Place) -> str:
@@ -449,25 +444,7 @@ class PlaceAdmin(EntryAdminMixin, AdminBase):
 
     @admin.display(description="Ảnh")
     def photos(self, obj: Place) -> str:
-        items = []
-        for picture, address in getattr(obj, PHOTOS_ATTR, ()):
-            image = media.picture_problem(picture) or format_html(
-                '<img src="{}" width="80" alt="{}">', address, picture.caption
-            )
-            caption = (
-                format_html("<figcaption>{}</figcaption>", picture.caption)
-                if picture.caption
-                else ""
-            )
-            items.append((image, caption))
-        thumbnails = format_html_join(
-            "",
-            '<figure style="display: inline-block; vertical-align: top; max-width: 10rem; '
-            'margin: 0 .5rem .5rem 0;">{}{}</figure>',
-            items,
-        )
-        add = reverse("admin:media_media_add") + f"?entry={obj.pk}"
-        return format_html('{}<p><a href="{}">Thêm ảnh</a></p>', thumbnails or "Chưa có ảnh.", add)
+        return str(getattr(obj, PHOTOS_ATTR))
 
     def update_from_form(
         self, request: HttpRequest, obj: Entry, form: Any, *, mode: PrivacyMode

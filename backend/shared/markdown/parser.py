@@ -34,6 +34,7 @@ def configure_markdown(md: MarkdownIt) -> MarkdownIt:
 
 
 MARKDOWN = configure_markdown(MarkdownIt("commonmark", {"html": True}))
+_PICTURE_ADDRESS = re.compile(r"anh:([0-9a-fA-F]{12})")
 _HEADING_PUNCTUATION = str.maketrans(dict.fromkeys("#|^:%[]\\", " "))
 
 
@@ -104,8 +105,28 @@ def link_tokens(tokens: list[Token]) -> Iterator[tuple[Token, ParsedLink]]:
                     yield token, link
 
 
+def picture_code(image: Token) -> str | None:
+    """The code of a picture of the page itself, `![…](anh:<code>)`; None for another address."""
+    found = _PICTURE_ADDRESS.fullmatch(str(image.attrGet("src") or ""))
+    return found[1].lower() if found else None
+
+
+def picture_codes(text: str) -> set[str]:
+    """The codes of the pictures that stand in a text; one inside code or a comment does not."""
+    return {
+        code
+        for inline in _parse(text)
+        for token in inline.children or ()
+        if token.type == "image" and (code := picture_code(token))
+    }
+
+
+def _parse(text: str) -> list[Token]:
+    return MARKDOWN.parse(normalize("NFC", text.removeprefix("\ufeff")))
+
+
 def parse_page(text: str) -> ParsedPage:
-    tokens = MARKDOWN.parse(normalize("NFC", text.removeprefix("\ufeff")))
+    tokens = _parse(text)
     frontmatter: dict[str, YamlValue] = {}
     problems: tuple[str, ...] = ()
     headings: list[ParsedHeading] = []

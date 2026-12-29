@@ -1,5 +1,6 @@
 import re
 import time
+from html import unescape
 from typing import Any
 
 import pytest
@@ -682,6 +683,218 @@ def test_sanitize_keeps_only_the_footnotes_own_ids_and_classes() -> None:
         '<sup class="footnote-ref">11</sup>'
         '<ol class="footnotes-list"><li>12</li></ol><div>13</div>'
     )
+
+
+# --- pictures of the page itself (docs/modules/small-gaps.md → Pictures in the text) ---------
+
+SMALL, WHOLE = "/api/media/one/small", "/api/media/one/file"
+OWN = "5d7c1f09ab3e"
+PICTURES = {
+    OWN: markdown.Picture(small=SMALL, whole=WHOLE, caption=""),
+    "aaaaaaaaaaaa": markdown.Picture("/a/small", "/a/file", 'Cốc <b> "to" [1]'),
+}
+GONE = '<span class="remote-image" title="Ảnh này không còn.">'
+OUTSIDE = '<span class="remote-image" title="Ảnh ngoài app, không tải.">'
+
+
+def _with_pictures(source: str, links: Any = ()) -> str:
+    texts = markdown.RenderTexts(remote_image="Ảnh ngoài app, không tải.")
+    return markdown.render_page(source, page_id=PAGE, links=links, texts=texts, pictures=PICTURES)
+
+
+def _image(caption: str) -> str:
+    return f'<img src="{SMALL}" alt="{caption}" loading="lazy">'
+
+
+def _shown(caption: str) -> str:
+    under = f"<br>{caption}" if caption else ""
+    return (
+        f'<span class="note-image"><a href="{WHOLE}" target="_blank" rel="noopener noreferrer">'
+        f"{_image(caption)}</a>{under}</span>"
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (f"![Phin](anh:{OWN})", f"<p>{_shown('Phin')}</p>"),
+        (f"![Phin](anh:{OWN.upper()})", f"<p>{_shown('Phin')}</p>"),
+        (f'![Phin](anh:{OWN} "tựa")', f"<p>{_shown('Phin')}</p>"),
+        (f"![](anh:{OWN})", f"<p>{_shown('')}</p>"),
+        (f"![a](anh:{OWN})![b](anh:{OWN})", f"<p>{_shown('a')}{_shown('b')}</p>"),
+        (f"- ![Phin](anh:{OWN})", f"<ul>\n<li>{_shown('Phin')}</li>\n</ul>"),
+        (f"| A |\n| - |\n| ![Phin](anh:{OWN}) |", f"<td>{_shown('Phin')}</td>"),
+        (f"> [!note] Nhớ\n> ![Phin](anh:{OWN})", f"<p>{_shown('Phin')}</p>"),
+        (f"chữ[^1]\n\n[^1]: ![Phin](anh:{OWN})", _shown("Phin")),
+        (f"javascript: ![Phin](anh:{OWN})", _shown("Phin")),
+    ],
+)
+def test_a_picture_of_the_page_is_shown(source: str, expected: str) -> None:
+    assert expected in _with_pictures(source)
+
+
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [
+        (r"a <3 \"b\" \[c\] \\", "a &lt;3 {q}b{q} [c] \\"),
+        ("a <b>x</b> &lt;", "a &lt;b&gt;x&lt;/b&gt; &lt;"),
+        ("**đậm** `mã` $5$ [[W|al]]", "đậm mã 5 al"),
+        ("hai\ndòng", "hai dòng"),
+    ],
+)
+def test_the_text_in_the_brackets_stands_under_the_picture(written: str, expected: str) -> None:
+    html = _with_pictures(f"![{written}](anh:{OWN})")
+    assert f'alt="{expected.format(q="&quot;")}"' in html
+    assert f"<br>{expected.format(q=chr(34))}</span>" in html
+
+
+def test_empty_brackets_show_the_own_caption_of_the_picture() -> None:
+    html = _with_pictures("![](anh:aaaaaaaaaaaa)")
+    assert 'alt="Cốc &lt;b&gt; &quot;to&quot; [1]"' in html
+    assert '<br>Cốc &lt;b&gt; "to" [1]</span>' in html
+    assert "<br>Khác</span>" in _with_pictures("![Khác](anh:aaaaaaaaaaaa)")
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("![Phin](anh:000000000000)", f"{GONE}Phin</span>"),
+        ("![](anh:000000000000)", f"{GONE}Ảnh này không còn.</span>"),
+        ("![Phin](https://example.com/a.jpg)", f"{OUTSIDE}Phin</span>"),
+        ("![](https://example.com/a.jpg)", f"{OUTSIDE}Ảnh ngoài app, không tải.</span>"),
+        (f"![Phin](anh:{OWN[:-1]})", f"{OUTSIDE}Phin</span>"),
+        (f"![Phin](anh:{OWN}0)", f"{OUTSIDE}Phin</span>"),
+        (f"![Phin](anh:{OWN}?x)", f"{OUTSIDE}Phin</span>"),
+        ("![<img src=x>](anh:000000000000)", f"{GONE}&lt;img src=x&gt;</span>"),
+    ],
+)
+def test_a_picture_that_cannot_be_shown_says_why(source: str, expected: str) -> None:
+    assert _with_pictures(source) == f"<p>{expected}</p>"
+
+
+def test_a_picture_inside_a_link_keeps_the_link_of_the_text() -> None:
+    inside = f'<span class="note-image">{_image("Phin")}<br>Phin</span>'
+    image = f"![Phin](anh:{OWN})"
+    web = _with_pictures(f"[{image}](https://example.com)")
+    assert web == (
+        '<p><a href="https://example.com" class="external-link" target="_blank" '
+        f'rel="noopener noreferrer">{inside}</a></p>'
+    )
+    link = markdown.RenderLink(markdown.LinkState.RESOLVED, TARGET)
+    page = _with_pictures(f"[{image}](Page.md) {image}", [link])
+    assert f">{inside}</a> {_shown('Phin')}</p>" in page
+    lost = markdown.RenderLink(markdown.LinkState.OTHER_FILE)
+    assert _shown("Phin") in _with_pictures(f"[{image}](Page.xlsx)", [lost])
+
+
+@pytest.mark.parametrize("source", [f"![Phin](anh:{OWN})", f'<img src="{SMALL}">', "![](anh:x)"])
+def test_without_pictures_nothing_is_a_picture(source: str) -> None:
+    result = markdown.render_page(source, page_id=PAGE, links=[])
+    assert "<img" not in result
+    if source.startswith("!["):
+        alt = "Phin" if "Phin" in source else ""
+        title = "Ảnh ngoài vault, app không tải."
+        assert result == f'<p><span class="remote-image" title="{title}">{alt}</span></p>'
+
+
+ALLOWED = frozenset({SMALL, WHOLE})
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "/api/media/other/small",
+        "https://example.com/a.jpg",
+        "http://127.0.0.1:8765/api/media/one/small",
+        "data:image/png;base64,aaaa",
+        "//example.com/a.jpg",
+        f"{SMALL}?x",
+        f"{SMALL}#x",
+        SMALL.upper(),
+        f"/x/..{SMALL}",
+        "a.jpg",
+        "",
+    ],
+)
+def test_sanitize_removes_a_picture_from_any_other_address(address: str) -> None:
+    raw = f'<p>a<img alt="x" loading="lazy" src="{address}">b</p>'
+    assert markdown.sanitize_html(raw, pictures=ALLOWED) == "<p>ab</p>"
+    assert markdown.sanitize_html(raw) == "<p>ab</p>"
+
+
+def test_sanitize_keeps_a_picture_of_the_page_and_only_its_plain_attributes() -> None:
+    raw = (
+        f'<img src="{SMALL}" alt="a src=&quot;b&quot; <c>" loading="lazy" onerror="x()" '
+        f'srcset="https://example.com/a 2x" style="position:fixed" title="t" width="9">'
+        f'<img src="{SMALL}" loading="eager"><img><img src>'
+    )
+    assert markdown.sanitize_html(raw, pictures=ALLOWED) == (
+        f'<img src="{SMALL}" alt="a src=&quot;b&quot; &lt;c&gt;" loading="lazy"><img src="{SMALL}">'
+    )
+    assert markdown.sanitize_html(raw) == ""
+
+
+@pytest.mark.parametrize(
+    ("address", "kept"),
+    [
+        (WHOLE, True),
+        (TARGET, True),
+        (f"{TARGET}#h-2", True),
+        ("#fn1", True),
+        ("https://example.com/a", True),
+        ("mailto:a/b@example.com", True),
+        ("/api/media/other/file", False),
+        ("../../../../api/media/other/file", False),
+        ("//example.com/a.jpg", False),
+        (r"\\example.com", False),
+        (f"{WHOLE}?x", False),
+        ("http:/api/media/other/file", False),
+        ("HTTPS:api/media/other/file", False),
+        ("\u00a0http://../../api/media/other/file", False),
+        ("HTTP://example.com/a", True),
+    ],
+)
+def test_sanitize_keeps_the_link_around_a_picture_only_to_the_whole_picture(
+    address: str, kept: bool
+) -> None:
+    raw = f'<a href="{address}"><img src="{SMALL}"></a>'
+    href = f'href="{address}" ' if kept else ""
+    assert markdown.sanitize_html(raw, pictures=ALLOWED) == (
+        f'<a {href}rel="noopener noreferrer"><img src="{SMALL}"></a>'
+    )
+    # The same rule for a page that may have pictures and has none.
+    href = f'href="{address}" ' if kept and address != WHOLE else ""
+    assert markdown.sanitize_html(raw, pictures=frozenset()) == (
+        f'<a {href}rel="noopener noreferrer"></a>'
+    )
+    # The links of the Reader stay as they were.
+    assert f'href="{address}"' in unescape(markdown.sanitize_html(raw))
+
+
+def test_a_page_that_has_no_picture_yet_follows_the_rule_of_pages_with_pictures() -> None:
+    raw = f'<a href="/admin/">a</a><img src="{SMALL}">'
+    link = '<a rel="noopener noreferrer">a</a>'
+    assert markdown.render_page(raw, page_id=PAGE, links=[], pictures={}) == f"<p>{link}</p>"
+    link = '<a href="/admin/" rel="noopener noreferrer">a</a>'
+    assert markdown.render_page(raw, page_id=PAGE, links=[]) == f"<p>{link}</p>"
+
+
+@pytest.mark.parametrize(
+    ("text", "codes"),
+    [
+        (f"a ![x](anh:{OWN.upper()}) ![y](anh:aaaaaaaaaaaa)", {OWN, "aaaaaaaaaaaa"}),
+        (f"- [![x](anh:{OWN})](https://example.com)", {OWN}),
+        (f"chữ[^1]\n\n[^1]: ![x](anh:{OWN})", {OWN}),
+        (f"`![x](anh:{OWN})`", set()),
+        (f"```\n![x](anh:{OWN})\n```", set()),
+        (f"%% ![x](anh:{OWN}) %%", set()),
+        (f"---\na: ![x](anh:{OWN})\n---\n", set()),
+        (f"anh:{OWN} [x](anh:{OWN}) ![x](anh:{OWN[1:]})", set()),
+        ("", set()),
+    ],
+)
+def test_the_picture_codes_of_a_text(text: str, codes: set[str]) -> None:
+    assert markdown.picture_codes(text) == codes
 
 
 def test_sanitize_filters_tags_attributes_and_styles() -> None:

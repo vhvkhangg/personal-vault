@@ -10,6 +10,7 @@ from urllib.parse import urlencode
 from uuid import UUID
 
 import pytest
+from django.contrib.staticfiles import finders
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 
@@ -97,7 +98,8 @@ def test_walkthrough_6_end_to_end(owner: Client, caplog: pytest.LogCaptureFixtur
     assert "### Chương 1\n" in html
     assert "### Chương 20" in html
     assert "Chép" in html
-    assert "portability/copy.js" in html
+    assert "vault/copy.js" in html
+    assert finders.find("vault/copy.js") is not None
 
     # Paste answer for 1..20 + 1 stage -> preview shows Mới and Thay
     first_answer = "\n".join(

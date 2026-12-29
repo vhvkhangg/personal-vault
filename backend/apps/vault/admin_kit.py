@@ -31,6 +31,7 @@ from apps.vault import delete_guards, selectors, services
 from apps.vault.kinds import can_be_nsfw
 from apps.vault.models import NAME_MAX_LENGTH, Entry
 from apps.vault.selectors import PRIMARY_NAME
+from apps.vault.selectors import api_address as api_address
 from apps.vault.selectors import record_token as record_token
 from shared.privacy import PrivacyMode, handle_as_public, request_mode
 
@@ -66,13 +67,6 @@ BULK_TOO_MANY_MESSAGE = (
 PAGE_MODE_FIELD = "pv_mode"
 PAGE_CLOSED_MESSAGE = "Phần NSFW đã đóng trước khi lưu, nên chưa lưu gì. Nhập PIN rồi làm lại."
 FILTER_GONE_MESSAGE = "Bộ lọc này không dùng được nữa nên chưa làm gì. Chọn lại rồi làm lại."
-
-
-def api_address(name: str, *args: object, mode: PrivacyMode) -> str:
-    """The API address of a picture or an export for a page drawn in `mode`: with the PIN,
-    the one of the NSFW section, since the normal one never answers with NSFW."""
-    namespace = "api-nsfw" if mode is PrivacyMode.PRIVATE else "api"
-    return reverse(f"{namespace}:{name}", args=args)
 
 
 def pin_page(request: HttpRequest, *, back_to: str | None = None) -> HttpResponseRedirect:

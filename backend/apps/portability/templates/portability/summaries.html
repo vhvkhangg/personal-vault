@@ -1,7 +1,7 @@
 {% extends "admin/base_site.html" %}
 {% load i18n static %}
 {% block title %}Tóm tắt bằng AI{% endblock %}
-{% block extrahead %}{{ block.super }}<script src="{% static 'portability/copy.js' %}" defer></script>{% endblock %}
+{% block extrahead %}{{ block.super }}<script src="{% static 'vault/copy.js' %}" defer></script>{% endblock %}
 {% block breadcrumbs %}
 <div class="breadcrumbs">
   <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>

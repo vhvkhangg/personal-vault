@@ -421,6 +421,31 @@ def test_place_photos_show_caption_under_picture_as_alt_and_escape_html(
     assert f'href="{MEDIA_ADD}?entry={place.pk}">Thêm ảnh</a>' in html
 
 
+def test_the_photo_box_of_a_place_is_exactly_this(
+    owner: Client, settings: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Notes share the box and add a line to it; a place has none."""
+    place = make_place("Quán có hai ảnh")
+    edit = f"{LIST}{place.pk}/change/"
+    link = f'<p><a href="{MEDIA_ADD}?entry={place.pk}">Thêm ảnh</a></p></div>'
+    assert f'<div class="readonly">Chưa có ảnh.{link}' in owner.get(edit).content.decode()
+
+    configure_drive(settings, tmp_path, monkeypatch)
+    one, two = media.add_media(
+        place.pk, mode=PRIVATE, files=[upload(), upload(data=picture_bytes(color="blue"))]
+    )
+    media.update_media(one.pk, mode=PRIVATE, changes={"caption": "Cửa sổ"})
+    figure = (
+        '<figure style="display: inline-block; vertical-align: top; max-width: 10rem; '
+        'margin: 0 .5rem .5rem 0;">'
+    )
+    assert (
+        f'<div class="readonly">{figure}<img src="/api/media/{one.pk}/small" width="80" '
+        f'alt="Cửa sổ"><figcaption>Cửa sổ</figcaption></figure>{figure}'
+        f'<img src="/api/media/{two.pk}/small" width="80" alt=""></figure>{link}'
+    ) in owner.get(edit).content.decode()
+
+
 def test_place_address_truncates_and_deletion_moves_to_trash(owner: Client) -> None:
     place = make_place(street="A" * 70)
     assert f">{'A' * 60}…</td>" in owner.get(LIST).content.decode()

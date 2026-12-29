@@ -176,7 +176,7 @@ def _look(
                 for what, page in (lists | own).items()
                 if any(mark in page.content.decode() for mark in marks)
             ],
-            "originals": _pictures(client, "original_picture", pictures, mode),
+            "originals": _pictures(client, "media_file", pictures, mode),
             "small_pictures": _pictures(client, "media_small", pictures, mode),
             "open_conflicts": int(open_conflicts),
             "hidden_conflict": HIDDEN_NOTICE in sync_page,

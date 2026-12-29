@@ -47,7 +47,8 @@ from apps.finance.models import (
     WalletType,
 )
 from apps.finance.tests.mail_samples import advertising_mail, mb_card_mail, momo_mail
-from apps.knowledge.services import create_note
+from apps.knowledge.models import Note
+from apps.knowledge.services import create_note, update_note
 from apps.location.models import Province, Ward
 from apps.location.services import create_place
 from apps.media.models import Media
@@ -213,6 +214,7 @@ def build_fixtures() -> Fixtures:
         fixtures, hidden_entry=hidden_entry.pk, trashed_entry=to_trash[0].pk
     )
     _media(fixtures, hidden_entry=hidden_entry.pk, trashed_entry=to_trash[0].pk)
+    _note_pictures(fixtures)
     _places(fixtures)
     _feeds(fixtures)
     _reader_pages(fixtures)
@@ -349,6 +351,23 @@ def _media(fixtures: Fixtures, *, hidden_entry: UUID, trashed_entry: UUID) -> No
             trash_media(row.pk, mode=PrivacyMode.PRIVATE, now=now)
         ids = fixtures.public_ids if entry == public_entry else fixtures.private_ids
         ids.append(row.pk)
+
+
+def _note_pictures(fixtures: Fixtures) -> None:
+    """A note with a picture of its own in its text, and the code of every hidden picture."""
+    mode, now = PrivacyMode.PRIVATE, SystemClock().now()
+    note = Note.objects.get(names__text="Synthetic kitchen note plain")
+    [own] = add_media(
+        note.pk,
+        mode=mode,
+        files=[upload(data=picture_bytes(color="orange"))],
+        caption="Phin",
+        now=now,
+    )
+    fixtures.public_ids.append(own.pk)
+    pictures = Media.objects.filter(pk__in=[own.pk, *fixtures.private_ids]).order_by("pk")
+    codes = "\n\n".join(f"![](anh:{picture.pk.hex[-12:]})" for picture in pictures)
+    update_note(note.pk, mode=mode, now=now, changes={"body": f"{note.body}\n\n{codes}"})
 
 
 def _collections(fixtures: Fixtures, *, hidden_entry: UUID, trashed_entry: UUID) -> list[UUID]:

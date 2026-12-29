@@ -1,7 +1,7 @@
 """Render indexed Obsidian Markdown into sanitised, linkable HTML."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from html import escape
@@ -16,7 +16,13 @@ from markdown_it.token import Token
 from markdown_it.utils import EnvType, OptionsDict
 
 from shared.markdown.callouts import transform
-from shared.markdown.parser import MARKDOWN, ParsedLink, configure_markdown, link_tokens
+from shared.markdown.parser import (
+    MARKDOWN,
+    ParsedLink,
+    configure_markdown,
+    link_tokens,
+    picture_code,
+)
 from shared.markdown.sanitize import FENCE_LANGUAGE, WEB_SCHEMES, sanitize_html
 
 
@@ -36,6 +42,15 @@ class RenderLink:
 
 
 @dataclass(frozen=True)
+class Picture:
+    """A picture of the page itself; both addresses are the app's own."""
+
+    small: str
+    whole: str
+    caption: str
+
+
+@dataclass(frozen=True)
 class RenderTexts:
     """The words around links and files. The defaults are the Reader's."""
 
@@ -43,6 +58,7 @@ class RenderTexts:
     missing_heading: str = "Trang có, heading không có"
     other_file: str = "Tệp không phải trang; mở trong Obsidian để xem."
     remote_image: str = "Ảnh ngoài vault, app không tải."
+    missing_picture: str = "Ảnh này không còn."  # the Reader has no pictures of its own
     file_embed: str = "Tệp {name}: mở trong Obsidian để xem."
     embed_mark: str = ""  # after the link to an embedded page
 
@@ -115,9 +131,38 @@ def _image(
     token = tokens[idx]
     if indexed := token.meta.get("render_link"):
         return _file_embed(indexed[0].target, env["texts"])
+    if env["pictures"] is not None:
+        return _page_image(token, env["pictures"], env["texts"])
     alt = renderer.renderInlineAsText(token.children or [], options, env)
     title = escape(env["texts"].remote_image)
     return f'<span class="remote-image" title="{title}">{escape(alt)}</span>'
+
+
+def _page_image(token: Token, pictures: Mapping[str, Picture], texts: RenderTexts) -> str:
+    written = _plain_text(token.children)
+    code = picture_code(token)
+    picture = pictures.get(code) if code else None
+    if picture is None:
+        reason = texts.missing_picture if code else texts.remote_image
+        label = escape(written or reason)
+        return f'<span class="remote-image" title="{escape(reason)}">{label}</span>'
+    caption = escape(written or picture.caption)
+    image = f'<img src="{escape(picture.small)}" alt="{caption}" loading="lazy">'
+    if not token.meta.get("in_link"):
+        image = f'<a href="{escape(picture.whole)}" target="_blank">{image}</a>'
+    under = f"<br>{caption}" if caption else ""
+    return f'<span class="note-image">{image}{under}</span>'
+
+
+def _plain_text(tokens: Sequence[Token] | None) -> str:
+    """What the brackets of a picture say, without the marks around it."""
+    parts = []
+    for token in tokens or ():
+        if token.type in {"softbreak", "hardbreak"}:
+            parts.append(" ")
+        else:
+            parts.append(_plain_text(token.children) if token.children else token.content)
+    return "".join(parts).strip()
 
 
 def _literal(
@@ -157,6 +202,8 @@ def _render_links(children: list[Token], page_id: str, texts: RenderTexts) -> No
             closings.append(closing)
         elif child.type == "link_close":
             child.type, child.content = "html_inline", closings.pop()
+        elif child.type == "image" and closings and closings[-1].startswith("</a>"):
+            child.meta["in_link"] = True  # HTML has no link inside a link: the written one stays
 
 
 def _render_tokens(text: str) -> tuple[list[Token], list[tuple[Token, ParsedLink]]]:
@@ -183,8 +230,15 @@ def _footnotes(tokens: list[Token]) -> list[tuple[str, list[int] | None, str]]:
 
 
 def render_page(
-    text: str, *, page_id: str, links: Sequence[RenderLink], texts: RenderTexts = READER_TEXTS
+    text: str,
+    *,
+    page_id: str,
+    links: Sequence[RenderLink],
+    texts: RenderTexts = READER_TEXTS,
+    pictures: Mapping[str, Picture] | None = None,
 ) -> str:
+    """`pictures`: the page's own by their code (`picture_code`); None: it can have none, and
+    `anh:` is an address like any other."""
     tokens, indexed = _render_tokens(normalize("NFC", text.removeprefix("\ufeff")))
     if len(indexed) != len(links):
         raise ValueError(f"Expected {len(indexed)} indexed links, received {len(links)}")
@@ -198,9 +252,13 @@ def render_page(
         elif token.type == "inline" and token.children:
             _render_links(token.children, page_id, texts)
     display = transform([token for token in tokens if token.type != "front_matter"])
-    env = {"page_id": page_id, "texts": texts}
+    env = {"page_id": page_id, "texts": texts, "pictures": pictures}
     html = MARKDOWN.renderer.render(display, MARKDOWN.options, env)
-    return sanitize_html(html).strip()
+    if pictures is None:
+        return sanitize_html(html).strip()
+    own = pictures.values()
+    addresses = frozenset(address for one in own for address in (one.small, one.whole))
+    return sanitize_html(html, pictures=addresses).strip()
 
 
 MARKDOWN.add_render_rule("wikilink", _wiki)

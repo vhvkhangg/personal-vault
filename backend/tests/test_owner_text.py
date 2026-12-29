@@ -888,6 +888,16 @@ def test_note_link_owner_texts_match_the_spec() -> None:
     assert NOTE_TEXTS.embed_mark == " (nhúng)"
 
 
+def test_note_picture_owner_texts_match_the_spec() -> None:
+    from apps.knowledge.admin import ADD_PAGE_PICTURES
+    from apps.knowledge.page import NOTE_TEXTS
+    from apps.media.admin import IN_TEXT_MESSAGE
+
+    assert NOTE_TEXTS.missing_picture == "Ảnh này không còn."
+    assert ADD_PAGE_PICTURES == "Lưu ghi chú trước, rồi thêm ảnh ở đây."
+    assert IN_TEXT_MESSAGE == "Ảnh này đang nằm trong nội dung ghi chú."
+
+
 def test_api_date_owner_texts_match_the_spec() -> None:
     from shared import api_date
 

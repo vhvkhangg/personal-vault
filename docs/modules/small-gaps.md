@@ -91,7 +91,7 @@ Highlights, tasks and footnotes are new in the shared renderer, so the Reader sh
 
 **Pictures in the text.** `![chú thích](anh:<last 12 characters of the picture's id>)`; only pictures of the same note; the text in brackets is shown under it, empty: the picture's own caption.
 - Another address (`https://…`) is not loaded, as in the Reader: "Ảnh ngoài app, không tải." A picture in the trash or deleted: "Ảnh này không còn."
-- The note's page has the section "Ảnh" of places (`location.md`), each with "Chép mã chèn". Deleting a picture that stands in the text says so on the confirmation page: "Ảnh này đang nằm trong nội dung ghi chú."
+- The note's page has the section "Ảnh" of places (`location.md`), each with "Chép mã chèn"; the copied code shows the caption exactly as it was typed, marks such as `*` or `%%` included (known limit: a lone backtick typed before it in the same paragraph can pair with one in the caption). Deleting a picture that stands in the text says so on the confirmation page: "Ảnh này đang nằm trong nội dung ghi chú."
 
 **"Xem trình bày"**: a read-only page of the note, laid out by the Reader's renderer and cleaned by the same allow-list (nh3), extended only by pictures from the app's own address. Below it: "Liên kết tới" and "Được nhắc tới trong", also on the edit page; each left out when empty.
 

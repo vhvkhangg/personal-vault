@@ -114,6 +114,7 @@ def _picture_response(request: HttpRequest, media_id: UUID, *, small: bool) -> H
 
 @router.get(
     "/{media_id}/file",
+    url_name="media_file",
     response={200: None, 400: ErrorOut, 404: ErrorOut},
     openapi_extra={"responses": {200: {"content": dict.fromkeys(EXTENSIONS, BINARY_PICTURE)}}},
 )

@@ -5,6 +5,8 @@
 .reader-html table { display: block; }
 .reader-html .missing-link, .reader-html .missing-heading { text-decoration: underline dotted; }
 .reader-html .missing-link, .reader-html .file-link, .reader-html .file-embed, .reader-html .remote-image { color: var(--body-quiet-color); }
+.reader-html .note-image { display: inline-block; max-width: 100%; font-size: .85em; color: var(--body-quiet-color); }
+.reader-html .note-image img { max-width: 100%; height: auto; }
 .reader-html .embed-link { font-style: italic; }
 .reader-html .math, .reader-html .mermaid { font-family: monospace; background: var(--darkened-bg); }
 .reader-html .math-inline { padding: .1rem .25rem; }

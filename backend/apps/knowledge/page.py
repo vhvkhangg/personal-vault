@@ -10,6 +10,7 @@ from uuid import UUID
 from apps.knowledge import selectors
 from apps.knowledge.links import linked_name
 from apps.knowledge.models import Note
+from apps.knowledge.pictures import pictures_by_code
 from apps.vault.selectors import PRIMARY_NAME
 from shared.markdown import (
     LinkState,
@@ -28,6 +29,7 @@ NOTE_TEXTS = RenderTexts(
     missing_heading="Ghi chú có, mục nhỏ này không có",
     other_file="Không phải ghi chú, app không mở được.",
     remote_image="Ảnh ngoài app, không tải.",
+    missing_picture="Ảnh này không còn.",
     file_embed="Tệp {name}: app không mở được.",
     embed_mark=" (nhúng)",
 )
@@ -70,7 +72,13 @@ def _html(note: Note, *, mode: PrivacyMode) -> str:
         _render_link(link, end, here=note.pk, headings=headings)
         for link, end in zip(page.links, ends, strict=True)
     ]
-    return render_page(note.body, page_id=str(note.pk), links=links, texts=NOTE_TEXTS)
+    return render_page(
+        note.body,
+        page_id=str(note.pk),
+        links=links,
+        texts=NOTE_TEXTS,
+        pictures=pictures_by_code(note.pk, mode=mode),
+    )
 
 
 def _headings(headings: Sequence[ParsedHeading]) -> _Headings:
