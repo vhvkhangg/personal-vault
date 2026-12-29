@@ -29,7 +29,8 @@ Places, notes and sites are made up.
 `price_low`, `price_high` (whole minor units, as in finance; the second one null for a single price), `currency` (FK, PROTECT). No price: all three empty. A price: the first and the currency are set.
 - One box "Giá" and "Tiền tệ" (VND chosen). Reads `45.000`, `50.000 - 80.000`, `50k-80k`, `0`. In a currency without small units `.`, `,` and a space group thousands; in others `.` is the decimal mark and `,` groups. Low ≤ high; the same twice is one price.
   A group is three digits, so `45.00` is refused, not read as 4.500. `k` (thousand) stands on both numbers or on none: `50-80k` is refused instead of becoming 50 to 80.000. No negative price.
-- Emptying the box empties the currency. Another currency for the same price reads the same text again ("4.50" is no price in VND: refused). The API: a price without a currency is VND.
+- Emptying the box empties the currency. An empty currency is VND; the API keeps the place's own when none is sent. Another currency with the price left as it is keeps the number: 50.000 VND → 50,000.00 USD, 5.000 KWD (five) → 5 VND; 4.50 USD is no price in VND: refused.
+- The box shows a saved price grouped as it is typed (`50.000 - 80.000`, `1,250.50`); the API answers the same text.
 - Shown "50.000 – 80.000 VND", "1,250.50 USD", `0` as "Miễn phí", in the column Giá of the list too. It is what the owner writes for a person, a ticket or a night; the app adds nothing up.
 - List filter "giá", for VND, by the lower price: Miễn phí · Dưới 50.000 · 50.000 – dưới 100.000 · 100.000 – dưới 200.000 · 200.000 – dưới 500.000 · Từ 500.000; only those in use.
 
@@ -110,7 +111,7 @@ Highlights, tasks and footnotes are new in the shared renderer, so the Reader sh
 | Trạng thái | its status is one of the ticked: Muốn đọc/xem, Đang đọc/xem, Đã đọc/xem, Tạm dừng, Bỏ dở, Muốn đến, Đã đến; a kind without a status does not fit |
 
 - All conditions together; at least one is needed. "Xếp theo": **Tên**, Điểm cao trước, Mới thêm trước; ties by name.
-- No item is added, removed, numbered or given a note by hand; the table is a read-only list. Trashed entries are left out by themselves.
+- No item is added, removed, numbered or given a note by hand; the table is a read-only list (the page shows the first 200, then "Còn {n} mục nữa."). Trashed entries are left out by themselves.
 - A tag that is gone, or that this mode may not see: the list is empty and the page says "Không thấy một tag của điều kiện nên bộ này đang trống. Sửa điều kiện để chọn lại." Never a wider list than asked. Saving the form without a new choice keeps the condition as it was.
 - NSFW: a normal one holds normal entries only, an NSFW one NSFW entries only, whatever the conditions; its mark can be changed at any time, as it holds no item.
 - Counted, exported and answered like any other. Export: a new column "Điều kiện" ("Truyện · HE · từ 8 điểm").
@@ -183,6 +184,9 @@ Places take and answer `price` (text) and `currency`. Collections take `rule` wh
 | Row: province unknown | Tỉnh/thành: không có “{v}” trong 34 tỉnh, thành. |
 | No condition | Chọn ít nhất một điều kiện. |
 | Item into a self-filling one | Bộ này tự đầy theo điều kiện. Sửa điều kiện thay vì thêm mục. |
+| By hand to self-filling, or back (API) | Cách xếp mục chọn lúc tạo nên không đổi được. |
+| Conditions with “Tự chọn từng mục” | Chọn “Tự đầy theo điều kiện” để dùng các điều kiện này. |
+| Nothing fits | Chưa có mục nào hợp điều kiện. |
 | Same tag wanted and unwanted | Một tag không thể vừa phải có vừa không được có. |
 | Caption too long | Chú thích dài quá 300 ký tự. |
 | Thorough check running | Đang kiểm tra rồi. Chờ xong rồi bấm lại. |
