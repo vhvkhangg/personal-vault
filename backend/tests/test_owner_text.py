@@ -379,6 +379,8 @@ vault.Language|name_en|tên tiếng Anh|Ví dụ: Vietnamese.
 vault.Currency|name_vi|tên tiếng Việt|Ví dụ: Đồng Việt Nam.
 vault.Currency|name_en|tên tiếng Anh|Ví dụ: Vietnamese dong.
 vault.Country vault.Language vault.Currency|common|thường dùng|Bật: đứng đầu danh sách chọn.
+location.Place|last_visited_on|ghé gần nhất|Ví dụ: 20/12/2026, 12/2026 hoặc 2026. \
+Lần sau ghé lại thì sửa ngày ở đây. Điền ngày thì trạng thái tự thành Đã đến.
 """
 
 

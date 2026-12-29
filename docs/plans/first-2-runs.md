@@ -1,6 +1,6 @@
 # Plan: a story without reading runs
 
-**Goal**: "Các lần đọc" and "Thêm một lần đọc" are gone everywhere. "Tiến độ" alone says where the owner is; everything else of a story looks and works as before. Starts after `first-1-last-visit.md` is on `main`.
+**Goal**: "Các lần đọc" and "Thêm một lần đọc" are gone everywhere. "Tiến độ" alone says where the owner is; everything else of a story looks and works as before. 
 Spec, read first: `docs/modules/fiction.md` (top part), `docs/modules/vault.md` → "Deleting a record that has no trash", `docs/modules/portability.md` → Columns, `docs/modules/location.md` → Rules → Last visit (the one partial date that stays).
 Approved by the owner (2026-12-29): deleting the table with its rows (destructive migration) and the content of the sync bundles that follows. No real data exists: no conversion of old files, bundles or backups. No new dependency.
 

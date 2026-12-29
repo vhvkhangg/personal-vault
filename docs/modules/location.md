@@ -189,7 +189,7 @@ Vietnamese, one message per rule, the same text in the API.
 - `create_place(*, mode, now, names, fields)`: `fields`
   holds the place's own fields, named as in the API (`place_type`, `status`, `last_visited_on`, `street`,
   `ward`, `province`, `country` as ids, `coordinates` as text, `review`); the Rules
-  through one `clean_place_fields(fields, *, mode, current)`, which the admin form also
+  through one `clean_place_fields(fields, *, mode, now, current)`, which the admin form also
   calls (each error names its form field); country by `vault.selectors
   .get_reference`; through `vault.create_entry`, then `add_names`, as `create_note`.
 - `update_place(entry_id, *, mode, now, changes)`: only those keys (another →
@@ -262,12 +262,12 @@ preset, read-only unit pages); kit Điểm; canary; `SYNC_TABLE` and owner-text 
 ## Deferred
 A map view and "near me" (UI, Phase 9; its endpoint adds the hidden fixtures'
 coordinates to the canary's secret texts, since the text scan looks for names and
-ids only); places as a RAG source (Phase 8); visit dates
-and visit history (journal, Phase 10); old district names and old-to-new ward lookup;
+ids only); places as a RAG source (Phase 8); a
+history of visits (only the latest is kept: owner, 2026-12-29); old district names and old-to-new ward lookup;
 links from places to people; opening hours and prices as fields; importing places
 (import slices).
 
-Decisions (owner, 2026-12-14): a Muốn đến / Đã đến status without a visit date; a fixed
+Decisions (owner, 2026-12-14): a Muốn đến / Đã đến status (since 2026-12-29 with the latest visit: Rules → Last visit); a fixed
 type list with Quán nước for cafés and bars; the "Mở trên Google Maps" link; the address
 as street (free text) plus ward and province picked from the official list; photos shown
 on the place's page with a Thêm ảnh link; downloading the official lists from the

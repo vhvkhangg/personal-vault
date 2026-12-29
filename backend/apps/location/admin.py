@@ -15,13 +15,21 @@ from django.utils.html import format_html, format_html_join
 
 from apps.location import selectors, services
 from apps.location.displays import coordinates_text, format_coordinate
-from apps.location.models import STREET_HELP, VIETNAM_CODE, Place, Province, Ward
+from apps.location.models import (
+    LAST_VISITED_HELP,
+    STREET_HELP,
+    VIETNAM_CODE,
+    Place,
+    Province,
+    Ward,
+)
 from apps.media import selectors as media_reads
 from apps.media import services as media
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.admin_kit import EntryAdminMixin, TagFilter, TaggedEntryForm, api_address
 from apps.vault.models import RATING_MAX, RATING_MESSAGE, RATING_MIN, Entry, NameLanguage
+from shared import partial_date
 from shared.clock import local_text
 from shared.privacy import PrivacyMode, request_mode
 
@@ -32,7 +40,7 @@ else:
     AdminBase = UnitAdminBase = admin.ModelAdmin
 
 FORM_FIELDS = (
-    "name", "place_type", "status", "street", "ward", "province", "country",
+    "name", "place_type", "status", "last_visited_on", "street", "ward", "province", "country",
     "coordinates", "rating", "review", "tags", "favorite",
 )  # fmt: skip
 PHOTOS_ATTR = "pv_location_photos"
@@ -40,6 +48,12 @@ RATING_ERRORS = dict.fromkeys(("invalid", "min_value", "max_value"), RATING_MESS
 
 
 class PlaceForm(TaggedEntryForm):
+    last_visited_on = forms.CharField(
+        label="Ghé gần nhất",
+        required=False,
+        help_text=LAST_VISITED_HELP,
+        widget=forms.TextInput(attrs={"autocomplete": "off"}),
+    )
     street = forms.CharField(label="Số nhà, đường", required=False, help_text=STREET_HELP)
     coordinates = forms.CharField(
         label="Tọa độ",
@@ -83,6 +97,7 @@ class PlaceForm(TaggedEntryForm):
                 self.initial["country"] = next(
                     (country.pk for country in countries if country.code == VIETNAM_CODE), None
                 )
+        self.initial["last_visited_on"] = partial_date.show(place.last_visited_on)
         self.initial["coordinates"] = coordinates_text(place)
 
     def place_fields(self) -> dict[str, object]:
@@ -120,13 +135,23 @@ class PlaceForm(TaggedEntryForm):
         current = None if self.instance._state.adding else self.instance
         try:
             cleaned = services.clean_place_fields(
-                self.place_fields(), mode=self.mode, current=current
+                self.place_fields(), mode=self.mode, now=vault.clock.now(), current=current
             )
         except vault_reads.VaultError as error:
             self.add_error(getattr(error, "field", None), error.public_message)
         else:
-            data.update(street=cleaned["street"], review=cleaned["review"])
+            # Store short ISO dates so the model's `PartialDateField` validator accepts them.
+            data.update(
+                last_visited_on=cleaned["last_visited_on"],
+                street=cleaned["street"],
+                review=cleaned["review"],
+            )
         return data
+
+    def _post_clean(self) -> None:
+        if self.errors:
+            return
+        super()._post_clean()  # type: ignore[misc]  # django-stubs omits BaseModelForm._post_clean
 
 
 class PlaceChoiceFilter(admin.SimpleListFilter):
@@ -193,6 +218,7 @@ class PlaceAdmin(EntryAdminMixin, AdminBase):
         "title",
         "type_label",
         "status_label",
+        "last_visited",
         "address",
         "rating_display",
         "star",
@@ -237,6 +263,10 @@ class PlaceAdmin(EntryAdminMixin, AdminBase):
     @admin.display(description="Trạng thái", empty_value="—")
     def status_label(self, obj: Place) -> str | None:
         return obj.get_status_display() or None
+
+    @admin.display(description="Ghé gần nhất", empty_value="—")
+    def last_visited(self, obj: Place) -> str | None:
+        return partial_date.show(obj.last_visited_on) or None
 
     @admin.display(description="Địa chỉ", empty_value="—")
     def address(self, obj: Place) -> str | None:

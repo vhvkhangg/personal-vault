@@ -3,11 +3,12 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 
 from django.db import transaction
+from django.utils import timezone
 
 from apps.location import selectors
 from apps.location.admin_units import apply_units, read_units
@@ -27,12 +28,14 @@ from apps.location.models import (
 )
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
+from shared import partial_date
 from shared.privacy import PrivacyMode
 from shared.text import clean_multiline
 
 PLACE_FIELDS = (
     "place_type",
     "status",
+    "last_visited_on",
     "street",
     "ward",
     "province",
@@ -57,6 +60,11 @@ class ReviewTooLong(vault_reads.VaultError):
 class InvalidCoordinates(vault_reads.VaultError):
     field = "coordinates"
     public_message = COORDINATES_MESSAGE
+
+
+class InvalidVisitDate(vault_reads.VaultError):
+    field = "last_visited_on"
+    public_message = partial_date.INVALID_DATE_MESSAGE
 
 
 class WardNotInProvince(vault_reads.VaultError):
@@ -167,8 +175,20 @@ def _address_fields(
     }
 
 
+def _clean_visit_date(value: object, *, today: date) -> str:
+    if not isinstance(value, str):
+        raise InvalidVisitDate
+    try:
+        stored = partial_date.parse(value)
+    except ValueError:
+        raise InvalidVisitDate from None
+    if stored and partial_date.first_day(stored) > today:
+        raise InvalidVisitDate
+    return stored
+
+
 def clean_place_fields(
-    fields: Mapping[str, object], *, mode: PrivacyMode, current: Place | None
+    fields: Mapping[str, object], *, mode: PrivacyMode, now: datetime, current: Place | None
 ) -> dict[str, object]:
     if set(fields).difference(PLACE_FIELDS):
         raise InvalidPlace
@@ -178,6 +198,16 @@ def clean_place_fields(
         if value != "" and value not in choices:
             raise InvalidPlace(field)
         clean[field] = value
+
+    current_visit = current.last_visited_on if current is not None else ""
+    if "last_visited_on" in fields:
+        last_visited_on = _clean_visit_date(
+            fields["last_visited_on"], today=timezone.localdate(now)
+        )
+    else:
+        last_visited_on = current_visit
+    if last_visited_on and last_visited_on != current_visit:
+        clean["status"] = PlaceStatus.VISITED
 
     street = fields.get("street", current.street if current else "")
     if not isinstance(street, str):
@@ -196,7 +226,13 @@ def clean_place_fields(
         latitude, longitude = parse_coordinates(fields["coordinates"]) or (None, None)
     else:
         latitude, longitude = (current.latitude, current.longitude) if current else (None, None)
-    clean.update(street=street, review=review, latitude=latitude, longitude=longitude)
+    clean.update(
+        last_visited_on=last_visited_on,
+        street=street,
+        review=review,
+        latitude=latitude,
+        longitude=longitude,
+    )
     clean.update(_address_fields(fields, mode=mode, current=current))
     return clean
 
@@ -209,7 +245,7 @@ def create_place(
     names: Sequence[vault.NewName],
     fields: Mapping[str, object],
 ) -> Place:
-    values = clean_place_fields(fields, mode=mode, current=None)
+    values = clean_place_fields(fields, mode=mode, now=now, current=None)
     # `nsfw` is named for mypy: `values` is typed `object` and could otherwise fill it.
     entry_id = vault.create_named_entry(
         Place, mode=mode, now=now, names=names, nsfw=False, **values
@@ -222,7 +258,7 @@ def update_place(
     entry_id: UUID, *, mode: PrivacyMode, now: datetime, changes: Mapping[str, object]
 ) -> Place:
     place = selectors.get_place(entry_id, mode=mode)
-    values = clean_place_fields(changes, mode=mode, current=place)
+    values = clean_place_fields(changes, mode=mode, now=now, current=place)
     changed = {key: value for key, value in values.items() if getattr(place, key) != value}
     if changed:
         for key, value in changed.items():

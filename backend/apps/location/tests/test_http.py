@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 import pytest
 from django.test import Client
 
@@ -164,6 +166,7 @@ def test_search_dedup_and_export_use_place_visibility(owner: Client) -> None:
         coordinates="10.7723,106.698",
         place_type="food",
         status="visited",
+        last_visited_on="12/2026",
     )
     make_place("Ánh Sáng")
     hidden = make_place(
@@ -199,14 +202,15 @@ def test_search_dedup_and_export_use_place_visibility(owner: Client) -> None:
     md = report.content.decode()
     assert "# Địa điểm" in md
     assert (
-        "| Tên | Tên khác | Loại | Trạng thái | Địa chỉ | Quốc gia | Tọa độ |"
+        "| Tên | Tên khác | Loại | Trạng thái | Ghé gần nhất | Địa chỉ | Quốc gia | Tọa độ |"
         " Điểm | Yêu thích | Tag | Cập nhật | Nhận xét |"
     ) in md
     assert (
-        "| Phở Gió | Draft | Quán ăn | Đã đến | 12 Hoa Sữa, Phường Bến Thành,"
+        "| Phở Gió | Draft | Quán ăn | Đã đến | 12/2026 | 12 Hoa Sữa, Phường Bến Thành,"
         " Thành phố Hồ Chí Minh | Việt Nam | 10.772300, 106.698000 | 8 | ★ | HE |"
         " 14/12/2026 | Tái nạm Nước trong |"
     ) in md
+    assert "| Ánh Sáng |  |  |  |  |  |  |  |  |  |  | 14/12/2026 |  |" in md
     assert md.index("| Ánh Sáng |") < md.index("| Phở Gió |")
     assert "CANARY-PRIVATE" not in md
     unlock(owner)
@@ -224,3 +228,56 @@ def test_create_place_refuses_unknown_keys_and_the_nsfw_mark(owner: Client) -> N
             refused = owner.post(URL, {**base, key: True}, content_type=JSON)
             assert refused.status_code == 422
     assert not Place.objects.exists()
+
+
+def test_place_http_last_visited_on_create_patch_clear_and_refuse(
+    owner: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class FixedClock:
+        def now(self) -> datetime:
+            return datetime(2026, 12, 20, 9, 20, tzinfo=UTC)
+
+    monkeypatch.setattr(vault, "clock", FixedClock())
+    message = (
+        "Ngày ghi như 12/05/2019, 05/2019 hoặc 2019, từ năm 1900 đến hôm nay; "
+        "để trống nếu không nhớ."
+    )
+
+    bad_create = owner.post(
+        URL,
+        {"names": [{"text": TITLE, "language": "vi"}], "last_visited_on": "31/02/2026"},
+        content_type=JSON,
+    )
+    assert (bad_create.status_code, bad_create.json()) == (400, {"detail": message})
+    assert not Place.objects.exists()
+
+    created = owner.post(
+        URL,
+        {
+            "names": [{"text": TITLE, "language": "vi"}],
+            "status": "want",
+            "last_visited_on": "12/2026",
+        },
+        content_type=JSON,
+    )
+    assert created.status_code == 201
+    payload = created.json()
+    assert (payload["last_visited_on"], payload["status"]) == ("2026-12", "visited")
+    detail = f"{URL}/{payload['id']}"
+    assert owner.get(detail).json()["last_visited_on"] == "2026-12"
+
+    place = Place.objects.get(pk=payload["id"])
+    rev_before = place.rev
+    bad_patch = owner.patch(detail, {"last_visited_on": "hôm qua"}, content_type=JSON)
+    assert (bad_patch.status_code, bad_patch.json()) == (400, {"detail": message})
+    place.refresh_from_db()
+    assert (place.last_visited_on, place.rev) == ("2026-12", rev_before)
+
+    patched = owner.patch(detail, {"last_visited_on": "20/12/2026"}, content_type=JSON)
+    assert patched.status_code == 200
+    assert patched.json()["last_visited_on"] == "2026-12-20"
+    assert owner.get(detail).json()["last_visited_on"] == "2026-12-20"
+
+    cleared = owner.patch(detail, {"last_visited_on": ""}, content_type=JSON)
+    assert cleared.status_code == 200
+    assert (cleared.json()["last_visited_on"], cleared.json()["status"]) == ("", "visited")

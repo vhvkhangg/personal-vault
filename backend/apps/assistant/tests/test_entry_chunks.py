@@ -137,6 +137,7 @@ def test_place_lines_and_kind_fallback_when_primary_is_missing() -> None:
         changes={
             "place_type": "drink",
             "status": "visited",
+            "last_visited_on": "12/2026",
             "street": "12 Trần Phú",
             "ward": ward.pk,
             "coordinates": "11.930501, 108.447901",
@@ -155,12 +156,14 @@ def test_place_lines_and_kind_fallback_when_primary_is_missing() -> None:
         "Tên khác: Cloud Café",
         "Loại: Quán nước",
         "Trạng thái: Đã đến",
+        "Ghé gần nhất: 12/2026",
         "Địa chỉ: 12 Trần Phú, Phường Xuân Hương - Đà Lạt, Tỉnh Lâm Đồng",
         "Quốc gia: Việt Nam",
     ]
     japan = Country.objects.get(code="JP")
     abroad = entry(PLACE, "Cloud Cafe International")
     update_place(abroad.pk, mode=PRIVATE, now=NOW, changes={"country": japan.pk})
+    assert "Ghé gần nhất" not in chunks(abroad.pk)[0].body
     assert chunks(abroad.pk)[0].body == f"Loại mục: Địa điểm\nQuốc gia: {japan.name_vi}"
 
 

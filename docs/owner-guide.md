@@ -271,6 +271,8 @@ Muốn thôi hẳn trên cả hai máy thì gỡ quyền của app ở trang tà
 
 - Vào **Địa điểm → Thêm**. Nhập **Tên** (ví dụ "Phở Gió"), chọn **Loại** (Quán ăn, Quán
   nước cho cà phê, trà sữa, quán bar…) và **Trạng thái**: Muốn đến hoặc Đã đến.
+- **Ghé gần nhất**: ngày ghé lần gần nhất, nhớ tới đâu ghi tới đó: `20/12/2026`, `12/2026` hoặc `2026`. Lần sau ghé lại
+  thì sửa ngày đè lên; app chỉ giữ lần gần nhất. Điền hay đổi ngày thì trạng thái tự thành Đã đến.
 - Địa chỉ có ba ô: **Số nhà, đường** gõ tự do (ví dụ `12 Hoa Sữa`); **Phường/xã** gõ vài
   chữ rồi chọn (ví dụ gõ `bến thành`); **Tỉnh/thành** để trống thì app tự điền theo
   phường. Chưa biết phường thì chỉ chọn Tỉnh/thành. Danh sách theo đơn vị hành chính từ

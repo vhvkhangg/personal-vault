@@ -1,9 +1,11 @@
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 import pytest
+from django import forms
 from django.test import Client
 
 from apps.fiction.tests.factories import make_fiction
@@ -12,7 +14,7 @@ from apps.location.tests.factories import PRIVATE, T0, country_id, make_place
 from apps.media import services as media
 from apps.media.tests.factories import configure_drive, drop_copies, picture_bytes, upload
 from apps.vault import services as vault
-from apps.vault.models import RATING_MESSAGE, Tag
+from apps.vault.models import RATING_MESSAGE, SyncChange, Tag
 from shared.ids import new_id
 from tests.helpers import assert_pin_page, change_token, form_token, make_owner_client, unlock
 
@@ -37,6 +39,7 @@ def test_add_visited_place_and_show_address_rating_and_map(owner: Client) -> Non
         "name",
         "place_type",
         "status",
+        "last_visited_on",
         "street",
         "ward",
         "province",
@@ -74,7 +77,7 @@ def test_add_visited_place_and_show_address_rating_and_map(owner: Client) -> Non
     assert list(place.tag_links.values_list("tag_id", flat=True)) == [tag.pk]
     vault.set_favorite(place.pk, mode=PRIVATE, now=T0, favorite=True)
     html = owner.get(LIST).content.decode()
-    for label in ("Tên", "Loại", "Trạng thái", "Địa chỉ", "Điểm", "★", "Cập nhật"):
+    for label in ("Tên", "Loại", "Trạng thái", "Ghé gần nhất", "Địa chỉ", "Điểm", "★", "Cập nhật"):
         assert f">{label}<" in html
     for cell in (
         "Phở Gió",
@@ -347,3 +350,149 @@ def test_place_address_truncates_and_deletion_moves_to_trash(owner: Client) -> N
     assert owner.post(f"{LIST}{place.pk}/delete/", {"post": "yes"}).status_code == 302
     place.refresh_from_db()
     assert place.deleted_at is not None
+
+
+def test_last_visited_on_walkthrough_9_validation_and_unchanged_save(
+    owner: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class FixedClock:
+        def now(self) -> datetime:
+            return datetime(2026, 12, 20, 9, 20, tzinfo=UTC)
+
+    monkeypatch.setattr(vault, "clock", FixedClock())
+    help_text = (
+        "Ví dụ: 20/12/2026, 12/2026 hoặc 2026. Lần sau ghé lại thì sửa ngày ở đây. "
+        "Điền ngày thì trạng thái tự thành Đã đến."
+    )
+    error_text = (
+        "Ngày ghi như 12/05/2019, 05/2019 hoặc 2019, từ năm 1900 đến hôm nay; "
+        "để trống nếu không nhớ."
+    )
+
+    add_page = owner.get(ADD)
+    add_form = add_page.context["adminform"].form
+    field_names = list(add_form.fields)
+    assert field_names.index("last_visited_on") == field_names.index("status") + 1
+    assert add_form["last_visited_on"].label == "Ghé gần nhất"
+    assert add_form["last_visited_on"].help_text == help_text
+    widget = add_form.fields["last_visited_on"].widget
+    assert isinstance(widget, forms.TextInput)
+    assert widget.attrs.get("autocomplete") == "off"
+    assert 'name="last_visited_on"' in add_page.content.decode()
+    assert 'autocomplete="off"' in str(add_form["last_visited_on"])
+
+    pho = make_place("Phở Gió", status="visited")
+    lake = make_place("Hồ Tuyền Lâm", status="want")
+    pho_edit = f"{LIST}{pho.pk}/change/"
+    lake_edit = f"{LIST}{lake.pk}/change/"
+
+    # Walk-through 9: Phở Gió gets 20/12/2026; list shows the date and "—" when empty.
+    page = owner.get(pho_edit)
+    edit_fields = list(page.context["adminform"].form.fields)
+    assert edit_fields.index("last_visited_on") == edit_fields.index("status") + 1
+    assert (
+        owner.post(
+            pho_edit,
+            {
+                **form_token(page),
+                "name": "Phở Gió",
+                "status": "visited",
+                "last_visited_on": "20/12/2026",
+            },
+        ).status_code
+        == 302
+    )
+    pho.refresh_from_db()
+    assert pho.last_visited_on == "2026-12-20"
+    list_html = owner.get(LIST).content.decode()
+    assert '<td class="field-last_visited">20/12/2026</td>' in list_html
+    assert '<td class="field-last_visited">—</td>' in list_html
+
+    # Opening Phở Gió shows 20/12/2026; typing over it keeps only the latest date.
+    reopened = owner.get(pho_edit)
+    assert reopened.context["adminform"].form["last_visited_on"].value() == "20/12/2026"
+    assert (
+        owner.post(
+            pho_edit,
+            {
+                **form_token(reopened),
+                "name": "Phở Gió",
+                "status": "visited",
+                "last_visited_on": "12/2026",
+            },
+        ).status_code
+        == 302
+    )
+    pho.refresh_from_db()
+    assert pho.last_visited_on == "2026-12"
+
+    # Opening and saving without touching the box writes nothing (12/2026 == 2026-12).
+    untouched = owner.get(pho_edit)
+    assert untouched.context["adminform"].form["last_visited_on"].value() == "12/2026"
+    rev_before = pho.rev
+    outbox_before = SyncChange.objects.filter(entity_id=pho.pk).count()
+    assert (
+        owner.post(
+            pho_edit,
+            {
+                **form_token(untouched),
+                "name": "Phở Gió",
+                "status": "visited",
+                "last_visited_on": "12/2026",
+            },
+        ).status_code
+        == 302
+    )
+    pho.refresh_from_db()
+    assert pho.rev == rev_before
+    assert SyncChange.objects.filter(entity_id=pho.pk).count() == outbox_before
+
+    # Refused date keeps what was typed, marks this field, and writes nothing.
+    before_bad = owner.get(pho_edit)
+    bad = owner.post(
+        pho_edit,
+        {
+            **form_token(before_bad),
+            "name": "Phở Gió",
+            "status": "visited",
+            "last_visited_on": "31/02/2026",
+        },
+    )
+    assert bad.status_code == 200
+    bad_form = bad.context["adminform"].form
+    assert bad_form.errors == {"last_visited_on": [error_text]}
+    assert bad_form["last_visited_on"].value() == "31/02/2026"
+    assert 'value="31/02/2026"' in bad.content.decode()
+    pho.refresh_from_db()
+    assert (pho.last_visited_on, pho.rev) == ("2026-12", rev_before)
+
+    # A valid typed date gets no bogus error when another field fails validation.
+    other_bad = owner.post(
+        pho_edit,
+        {
+            **form_token(owner.get(pho_edit)),
+            "name": "Phở Gió",
+            "status": "visited",
+            "last_visited_on": "20/12/2026",
+            "street": "a" * 201,
+        },
+    )
+    assert other_bad.status_code == 200
+    assert list(other_bad.context["adminform"].form.errors) == ["street"]
+
+    # Walk-through 9: on Hồ Tuyền Lâm (Muốn đến), typing 2026 also sets Đã đến.
+    lake_page = owner.get(lake_edit)
+    assert (
+        owner.post(
+            lake_edit,
+            {
+                **form_token(lake_page),
+                "name": "Hồ Tuyền Lâm",
+                "status": "want",
+                "last_visited_on": "2026",
+            },
+        ).status_code
+        == 302
+    )
+    lake.refresh_from_db()
+    assert (lake.last_visited_on, lake.status) == ("2026", "visited")

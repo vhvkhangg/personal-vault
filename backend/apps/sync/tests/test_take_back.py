@@ -312,10 +312,15 @@ def _every_kind_examples(
         return ENTRY_ENTITY, art.pk, mutate
 
     def _place() -> tuple[str, UUID, Callable[[], None]]:
-        place = make_place("Quán cũ", review="Nhận xét cũ")
+        place = make_place("Quán cũ", review="Nhận xét cũ", last_visited_on="05/2019")
 
         def mutate() -> None:
-            location.update_place(place.pk, mode=PRIVATE, now=LATER, changes={"review": "Mới"})
+            location.update_place(
+                place.pk,
+                mode=PRIVATE,
+                now=LATER,
+                changes={"review": "Mới", "last_visited_on": "2026"},
+            )
 
         return ENTRY_ENTITY, place.pk, mutate
 
@@ -1505,3 +1510,19 @@ def test_clashes_refuse_with_the_clash_text(
         _take(then_pic, MEDIA, pic1.pk)
     assert pic_clash.value.public_message == clash_text
     assert (snapshot(), SyncChange.objects.count()) == before
+
+
+def test_taking_back_a_place_restores_its_old_visit_date() -> None:
+    from apps.location.models import Place
+
+    place = make_place("Quán cũ ngày ghé", last_visited_on="05/2019")
+    then = _backup()
+    location.update_place(place.pk, mode=PRIVATE, now=LATER, changes={"last_visited_on": "2026"})
+    assert Place.objects.get(pk=place.pk).last_visited_on == "2026"
+
+    view = _one(then, ENTRY_ENTITY, place.pk)
+    by_field = {row.field: (row.here, row.there, row.differs) for row in view.rows}
+    assert by_field["Ghé gần nhất"] == ("2026", "05/2019", True)
+
+    _take(then, ENTRY_ENTITY, place.pk)
+    assert Place.objects.get(pk=place.pk).last_visited_on == "2019-05"

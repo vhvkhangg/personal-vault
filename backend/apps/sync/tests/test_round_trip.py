@@ -495,6 +495,38 @@ def test_runs_arrive_as_they_are_and_removed_ones_go(
 
 
 @pytest.mark.django_db(transaction=True)
+def test_place_last_visited_on_arrives_as_it_is(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
+) -> None:
+    from apps.location import selectors as location_selectors
+    from apps.location import services as location
+    from apps.location.tests.factories import make_place
+    from apps.sync.tests.laptop import TwoMachines
+
+    settings.DATA_DIR = tmp_path / "data"
+    settings.DATA_DIR.mkdir()
+    keys.set(SECRET)
+    machines = TwoMachines(settings.DATA_DIR)
+
+    place = make_place("Quán đồng bộ ngày", now=NOW, last_visited_on="05/2019")
+    machines.sync_both()
+
+    arrived = location_selectors.get_place(place.pk, mode=PrivacyMode.PRIVATE)
+    assert arrived.last_visited_on == "2019-05"
+    assert not Conflict.objects.exists()
+
+    location.update_place(
+        place.pk, mode=PrivacyMode.PRIVATE, now=NOW, changes={"last_visited_on": "2020"}
+    )
+    machines.sync_both()
+
+    assert location_selectors.get_place(place.pk, mode=PrivacyMode.PRIVATE).last_visited_on == (
+        "2020"
+    )
+    assert not Conflict.objects.exists()
+
+
+@pytest.mark.django_db(transaction=True)
 def test_ledger_not_duplicate_mark_travels_to_the_other_machine(
     keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
 ) -> None:
@@ -1015,6 +1047,41 @@ def test_a_bundle_with_non_stored_run_date_is_refused(keys: FakeKeys, drive: Pat
     assert services.apply_received(now=NOW) == 0
     assert SyncProblem.objects.get(machine="laptop").kind == ProblemKind.CANNOT_APPLY
     assert vault_selectors.get_run(run.pk, mode=PrivacyMode.PRIVATE).started_on == "2019-05"
+
+
+@pytest.mark.django_db
+def test_a_bundle_with_non_stored_place_visit_date_is_refused(keys: FakeKeys, drive: Path) -> None:
+    from apps.location import selectors as location_selectors
+    from apps.location.tests.factories import make_place
+    from apps.sync.models import ProblemKind, SyncProblem
+    from apps.sync.tests.laptop import item, record_now, with_rev
+    from shared.ids import new_id
+
+    keys.set(SECRET)
+    services.set_machine_name("desktop")
+    place = make_place("Quán ngày sai", now=NOW, last_visited_on="05/2019")
+    peer = record_now(ENTRY_ENTITY, place.pk)
+    assert peer is not None
+    peer["module"]["row"]["last_visited_on"] = "05/2019"
+    rev = new_id()
+    deliver(
+        drive,
+        [
+            item(
+                ENTRY_ENTITY,
+                place.pk,
+                base=Entry.objects.get(pk=place.pk).rev,
+                rev=rev,
+                record=with_rev(peer, rev),
+            )
+        ],
+    )
+
+    assert services.apply_received(now=NOW) == 0
+    assert SyncProblem.objects.get(machine="laptop").kind == ProblemKind.CANNOT_APPLY
+    assert location_selectors.get_place(place.pk, mode=PrivacyMode.PRIVATE).last_visited_on == (
+        "2019-05"
+    )
 
 
 def _two_finance_machines(

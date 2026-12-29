@@ -1,5 +1,5 @@
 """Partial dates: a year, a month or a day, stored as short ISO text
-(docs/modules/vault.md → Reading runs).
+(docs/modules/vault.md → Reading runs; docs/modules/location.md → Rules → Last visit).
 
 Stored form: ``""``, ``"YYYY"``, ``"YYYY-MM"`` or ``"YYYY-MM-DD"`` (ASCII digits,
 zero-padded, year >= 1900, real calendar date). The owner types ``12/05/2019``,

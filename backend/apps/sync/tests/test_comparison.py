@@ -539,6 +539,19 @@ def test_partial_date_columns_format_stored_dates_and_keep_unreadable_text() -> 
     assert "not-a-date" in there
 
 
+def test_place_last_visited_on_formats_stored_date_and_keeps_unreadable_text() -> None:
+    from apps.location.tests.factories import make_place
+
+    place = make_place("Quán hiển thị ngày", last_visited_on="05/2019")
+
+    def spoil_date(record: dict[str, Any]) -> None:
+        record["module"]["row"]["last_visited_on"] = "not-a-date"
+
+    rows = _rows(ENTRY_ENTITY, place.pk, spoil_date)
+    here, there, differs = rows["Ghé gần nhất"]
+    assert (here, there, differs) == ("05/2019", "not-a-date", True)
+
+
 def test_bank_mail_name_never_shows_account_and_whole_mail_is_one_choice() -> None:
     from datetime import UTC, datetime
 

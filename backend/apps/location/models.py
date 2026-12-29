@@ -2,6 +2,7 @@ from django.db import models
 from django.db.models import Q
 
 from apps.vault.models import Entry
+from shared.partial_date import PartialDateField
 
 STREET_MAX = 200
 VIETNAM_CODE = "VN"
@@ -13,6 +14,10 @@ COORDINATES_MESSAGE = "Tọa độ là vĩ độ, kinh độ dạng số thập 
 WARD_PROVINCE_HELP = "Để trống ô Tỉnh/thành thì app tự điền."
 WARD_PROVINCE_MESSAGE = f"Phường/xã cần có tỉnh/thành. {WARD_PROVINCE_HELP}"
 STREET_HELP = "Ví dụ: 12 Hoa Sữa. Ở nước ngoài thì ghi cả địa chỉ ở đây."
+LAST_VISITED_HELP = (
+    "Ví dụ: 20/12/2026, 12/2026 hoặc 2026. Lần sau ghé lại thì sửa ngày ở đây. "
+    "Điền ngày thì trạng thái tự thành Đã đến."
+)
 
 
 def closed_name(name: str, *, closed: bool) -> str:
@@ -81,6 +86,7 @@ class Place(Entry):
         help_text="Quán nước gồm cà phê, trà sữa, quán bar. Chi tiết hơn thì thêm tag.",
     )  # fmt: skip
     status = models.CharField("trạng thái", max_length=7, choices=PlaceStatus, blank=True)
+    last_visited_on = PartialDateField("ghé gần nhất", help_text=LAST_VISITED_HELP)
     street = models.CharField(
         "số nhà, đường", max_length=STREET_MAX, blank=True,
         help_text=STREET_HELP,

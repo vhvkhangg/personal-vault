@@ -24,6 +24,7 @@ class PlacePatch(Schema):
 
     place_type: PlaceType | Literal[""] = ""
     status: PlaceStatus | Literal[""] = ""
+    last_visited_on: str = ""
     street: str = ""
     ward: UUID | None = None
     province: UUID | None = None
@@ -51,6 +52,7 @@ class UnitOut(Schema):
 class PlaceOut(EntryOut):
     place_type: str
     status: str
+    last_visited_on: str
     street: str
     ward: UnitRef | None
     province: UnitRef | None

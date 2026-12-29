@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -13,6 +13,11 @@ from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.models import NameLanguage, SyncChange
 from shared.ids import new_id
+
+T_VISIT = datetime(2026, 12, 20, 9, 20, tzinfo=UTC)
+INVALID_VISIT_DATE_MESSAGE = (
+    "Ngày ghi như 12/05/2019, 05/2019 hoặc 2019, từ năm 1900 đến hôm nay; để trống nếu không nhớ."
+)
 
 
 def _make_with_fields(fields: dict[str, object]) -> Place:
@@ -252,3 +257,113 @@ def test_ward_search_keeps_accents_ignores_case_and_respects_position() -> None:
     positions = list(selectors.search_wards(wards, "xã").values_list("position", flat=True))
     assert positions
     assert positions == sorted(positions)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        ("20/12/2026", "2026-12-20"),
+        ("12/2026", "2026-12"),
+        ("2026", "2026"),
+        ("2026-12-20", "2026-12-20"),
+        ("", ""),
+    ],
+)
+def test_last_visited_on_accepts_and_stores_partial_dates(typed: str, expected: str) -> None:
+    place = make_place(now=T_VISIT, last_visited_on=typed)
+    assert place.last_visited_on == expected
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "bad",
+    ["31/02/2026", "1899", "21/12/2026", "01/2027", "2027", "hôm qua", 2026, None],
+)
+def test_last_visited_on_refuses_bad_and_future_values(bad: object) -> None:
+    with pytest.raises(services.InvalidVisitDate) as caught:
+        make_place(now=T_VISIT, last_visited_on=bad)
+    assert caught.value.field == "last_visited_on"
+    assert caught.value.public_message == INVALID_VISIT_DATE_MESSAGE
+
+
+@pytest.mark.django_db
+def test_last_visited_on_uses_vietnam_date_at_23_30_utc() -> None:
+    # 2026-12-31 23:30 UTC is already 2027-01-01 06:30 in Vietnam.
+    late_utc = datetime(2026, 12, 31, 23, 30, tzinfo=UTC)
+    for typed, expected in (("01/01/2027", "2027-01-01"), ("01/2027", "2027-01"), ("2027", "2027")):
+        place = make_place(now=late_utc, last_visited_on=typed)
+        assert place.last_visited_on == expected
+    for future in ("02/01/2027", "02/2027", "2028"):
+        with pytest.raises(services.InvalidVisitDate) as caught:
+            make_place(now=late_utc, last_visited_on=future)
+        assert caught.value.public_message == INVALID_VISIT_DATE_MESSAGE
+
+
+@pytest.mark.django_db
+def test_last_visited_on_status_rules_and_no_op_update() -> None:
+    # Create: no status or Muốn đến with a date -> Đã đến; Đã đến without a date is fine.
+    created_no_status = make_place(now=T_VISIT, last_visited_on="20/12/2026")
+    assert (created_no_status.status, created_no_status.last_visited_on) == (
+        "visited",
+        "2026-12-20",
+    )
+
+    created_want = make_place(now=T_VISIT, status="want", last_visited_on="12/2026")
+    assert (created_want.status, created_want.last_visited_on) == ("visited", "2026-12")
+
+    visited_no_date = make_place(now=T_VISIT, status="visited")
+    assert (visited_no_date.status, visited_no_date.last_visited_on) == ("visited", "")
+
+    # Update: no status or Muốn đến with a new date -> Đã đến, even if Muốn đến is sent too.
+    blank = make_place(now=T_VISIT)
+    blank = services.update_place(
+        blank.pk, mode=PUBLIC, now=T_VISIT, changes={"last_visited_on": "2026"}
+    )
+    assert (blank.status, blank.last_visited_on) == ("visited", "2026")
+
+    want = make_place(now=T_VISIT, status="want")
+    want = services.update_place(
+        want.pk, mode=PUBLIC, now=T_VISIT, changes={"status": "want", "last_visited_on": "2026"}
+    )
+    assert (want.status, want.last_visited_on) == ("visited", "2026")
+
+    # Same date again with Muốn đến -> stays Muốn đến and keeps the date.
+    want_again = services.update_place(
+        created_no_status.pk,
+        mode=PUBLIC,
+        now=T_VISIT,
+        changes={"status": "want", "last_visited_on": "20/12/2026"},
+    )
+    assert (want_again.status, want_again.last_visited_on) == ("want", "2026-12-20")
+
+    # Same date typed another way writes nothing (rev and outbox unchanged).
+    before_count = SyncChange.objects.filter(entity_id=want_again.pk).count()
+    same = services.update_place(
+        want_again.pk, mode=PUBLIC, now=T_VISIT, changes={"last_visited_on": "2026-12-20"}
+    )
+    assert same.rev == want_again.rev
+    assert SyncChange.objects.filter(entity_id=want_again.pk).count() == before_count
+
+    # A changed date on a Muốn đến place flips it back to Đã đến even when Muốn đến is sent.
+    revisited = services.update_place(
+        want_again.pk,
+        mode=PUBLIC,
+        now=T_VISIT,
+        changes={"status": "want", "last_visited_on": "12/2026"},
+    )
+    assert (revisited.status, revisited.last_visited_on) == ("visited", "2026-12")
+
+    # Emptying the date leaves the status untouched.
+    cleared = services.update_place(
+        revisited.pk, mode=PUBLIC, now=T_VISIT, changes={"last_visited_on": ""}
+    )
+    assert (cleared.status, cleared.last_visited_on) == ("visited", "")
+
+    want_with_date = services.update_place(
+        blank.pk, mode=PUBLIC, now=T_VISIT, changes={"status": "want"}
+    )
+    cleared_want = services.update_place(
+        want_with_date.pk, mode=PUBLIC, now=T_VISIT, changes={"last_visited_on": ""}
+    )
+    assert (cleared_want.status, cleared_want.last_visited_on) == ("want", "")

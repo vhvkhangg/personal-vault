@@ -30,6 +30,8 @@ from apps.finance.models import Category, CategoryFlow, LedgerEntry, Wallet
 from apps.finance.tests.factories import MARK as FINANCE_NOTE
 from apps.finance.tests.factories import NOW as FINANCE_NOW
 from apps.finance.tests.factories import book, currency_id, make_category, make_wallet, transfer
+from apps.location import selectors as location_reads
+from apps.location import services as location
 from apps.location.tests.factories import make_place
 from apps.media import selectors as media_selectors
 from apps.media.services import add_media
@@ -765,6 +767,40 @@ def test_two_machines_adding_runs_make_one_list_choice_with_formatted_dates(
     machines.on("desktop")
     assert Entry.objects.get(pk=story.pk).rev == desktop_rev
     assert not Conflict.objects.filter(entity_id=story.pk, closed_at__isnull=True).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_two_machines_changing_place_last_visited_on_make_one_choice_with_formatted_dates(
+    machines: TwoMachines,
+) -> None:
+    place = make_place("Quán hai máy", now=T0, last_visited_on="2020")
+    machines.sync_both()
+    location.update_place(place.pk, mode=PRIVATE, now=T0, changes={"last_visited_on": "05/2024"})
+    machines.on("desktop")
+    location.update_place(place.pk, mode=PRIVATE, now=T0, changes={"last_visited_on": "12/06/2025"})
+    machines.on("laptop")
+    machines.sync_both()
+
+    conflict = Conflict.objects.get(closed_at__isnull=True)
+    detail = detail_of(conflict)
+    assert set(picks(conflict)) == {"location.place.last_visited_on"}
+    [visit_row] = [row for row in detail.rows if row.choice == "location.place.last_visited_on"]
+    assert visit_row.field == "Ghé gần nhất"
+    assert (visit_row.here, visit_row.there) == ("12/06/2025", "05/2024")
+
+    assert settle(conflict, "location.place.last_visited_on") == []
+    desktop_rev = Entry.objects.get(pk=place.pk).rev
+    assert location_reads.get_place(place.pk, mode=PRIVATE).last_visited_on == "2024-05"
+    assert not Conflict.objects.filter(entity_id=place.pk, closed_at__isnull=True).exists()
+
+    machines.sync_both()
+    assert location_reads.get_place(place.pk, mode=PRIVATE).last_visited_on == "2024-05"
+    assert Entry.objects.get(pk=place.pk).rev == desktop_rev
+    assert not Conflict.objects.filter(entity_id=place.pk, closed_at__isnull=True).exists()
+
+    machines.on("desktop")
+    assert Entry.objects.get(pk=place.pk).rev == desktop_rev
+    assert not Conflict.objects.filter(entity_id=place.pk, closed_at__isnull=True).exists()
 
 
 @pytest.mark.django_db(transaction=True)
