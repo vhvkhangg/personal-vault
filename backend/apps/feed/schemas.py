@@ -8,6 +8,7 @@ from apps.feed.models import NEVER_FETCHED, FetchOutcome, Source
 from apps.feed.selectors import current_fetch_state
 from apps.feed.services import fetch_message
 from apps.vault.schemas import MAX_TAG_FILTER, EntryOut, NameIn
+from shared.api_date import ApiDateTime
 
 
 class EntryFilters(Schema):
@@ -61,7 +62,7 @@ class SourceOut(EntryOut):
 
 class ArticleIn(_EntryIn):
     summary: str = ""
-    published_at: datetime | None = None
+    published_at: ApiDateTime | None = None
 
 
 class ArticlePatch(Schema):
@@ -69,7 +70,7 @@ class ArticlePatch(Schema):
 
     url: str = ""
     summary: str = ""
-    published_at: datetime | None = None
+    published_at: ApiDateTime | None = None
 
 
 class ArticleOut(EntryOut):

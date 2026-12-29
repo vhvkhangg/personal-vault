@@ -24,6 +24,7 @@ from apps.people.selectors import (
     relationship_kinds,
 )
 from apps.vault.schemas import EntryOut, NameIn
+from shared.api_date import ApiDate
 
 
 class PersonIn(Schema):
@@ -88,14 +89,14 @@ class PersonRefOut(Schema):
 
 class DecisionIn(Schema):
     status: FollowStatus
-    decided_on: date | None = None  # today (Vietnam time) when left out
+    decided_on: ApiDate | None = None  # today (Vietnam time) when left out
     reason: str = ""  # lengths: the service's rule (after NFC and trimming)
     seen_at: str = ""
 
 
 class DecisionPatch(Schema):
     status: FollowStatus | None = None
-    decided_on: date | None = None
+    decided_on: ApiDate | None = None
     reason: str | None = None
     seen_at: str | None = None
 

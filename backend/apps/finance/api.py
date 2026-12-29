@@ -1,7 +1,6 @@
 """Wallet, category and ledger HTTP routes (docs/modules/finance.md → API)."""
 
 import logging
-from datetime import date
 from uuid import UUID
 
 from django.db import transaction
@@ -77,6 +76,7 @@ from apps.finance.schemas import (
 )
 from apps.vault import services as vault
 from apps.vault.schemas import MAX_TAG_FILTER, ErrorOut
+from shared.api_date import ApiDate
 from shared.privacy import nsfw_only, request_mode
 
 wallets_router = Router(tags=["finance"])
@@ -443,7 +443,7 @@ def delete_recurring(request: HttpRequest, recurring_id: UUID) -> Status[None]:
     summary="Record, skip, attach or reopen a repeat turn",
 )
 def act_on_recurring_turn(
-    request: HttpRequest, recurring_id: UUID, due_on: date, payload: TurnActionIn
+    request: HttpRequest, recurring_id: UUID, due_on: ApiDate, payload: TurnActionIn
 ) -> dict[str, object]:
     mode = request_mode(request)
     now = vault.clock.now()

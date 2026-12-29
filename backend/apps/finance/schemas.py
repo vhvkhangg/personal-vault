@@ -33,6 +33,7 @@ from apps.finance.recurring import ComingRow, ReviewRow, TurnHistoryRow
 from apps.finance.reports import CategoryLine, CurrencyBlock, PeriodTotals, Report, WalletLine
 from apps.finance.services import ConnectionState
 from apps.vault.schemas import EntryOut, EntryTagOut, NameIn, NameOut
+from shared.api_date import ApiDate
 from shared.money import format_amount
 
 
@@ -165,7 +166,7 @@ class WalletIn(Schema):
     wallet_type: WalletType
     currency: UUID
     opening_balance: str
-    opened_on: date | None = None
+    opened_on: ApiDate | None = None
     note: str = ""
     mail_tails: str = ""
 
@@ -176,7 +177,7 @@ class WalletPatch(Schema):
     wallet_type: WalletType | None = None
     currency: UUID | None = None
     opening_balance: str | None = None
-    opened_on: date | None = None  # The service rejects an explicit null with the date error.
+    opened_on: ApiDate | None = None  # The service rejects an explicit null with the date error.
     closed: bool | None = None
     note: str | None = None
     mail_tails: str | None = None
@@ -243,8 +244,8 @@ class LedgerFilters(Schema):
     wallet: UUID | None = None
     flow: LedgerFlow | None = None
     category: UUID | None = None
-    date_from: date | None = Field(None, alias="from")
-    date_to: date | None = Field(None, alias="to")
+    date_from: ApiDate | None = Field(None, alias="from")
+    date_to: ApiDate | None = Field(None, alias="to")
 
 
 class LedgerIn(Schema):
@@ -254,7 +255,7 @@ class LedgerIn(Schema):
     category: UUID | None = None
     to_wallet: UUID | None = None
     to_amount: str | None = None
-    occurred_on: date | None = None
+    occurred_on: ApiDate | None = None
     note: str = ""
 
 
@@ -267,7 +268,7 @@ class LedgerPatch(Schema):
     category: UUID | None = None
     to_wallet: UUID | None = None
     to_amount: str | None = None
-    occurred_on: date | None = None
+    occurred_on: ApiDate | None = None
     note: str | None = None
     not_duplicate: StrictBool | None = None
 
@@ -332,7 +333,7 @@ class WalletCheckIn(Schema):
     model_config = ConfigDict(extra="forbid")
 
     balance: str
-    checked_on: date | None = None
+    checked_on: ApiDate | None = None
 
 
 def _check_fields(result: CheckResult) -> dict[str, object]:
@@ -415,7 +416,7 @@ class BudgetItemIn(Schema):
 class BudgetsPutIn(Schema):
     model_config = ConfigDict(extra="forbid")
 
-    month: date
+    month: ApiDate
     currency: UUID
     only_this_month: StrictBool = False
     budgets: list[BudgetItemIn]
@@ -515,8 +516,8 @@ class RecurringIn(Schema):
     to_wallet: UUID | None = None
     unit: RepeatUnit = RepeatUnit.MONTH
     every: StrictInt = 1
-    first_on: date
-    last_on: date | None = None
+    first_on: ApiDate
+    last_on: ApiDate | None = None
 
 
 class RecurringPatch(Schema):
@@ -530,8 +531,8 @@ class RecurringPatch(Schema):
     to_wallet: UUID | None = None
     unit: RepeatUnit | None = None
     every: StrictInt | None = None
-    first_on: date | None = None
-    last_on: date | None = None
+    first_on: ApiDate | None = None
+    last_on: ApiDate | None = None
 
 
 class RecurringTurnOut(Schema):
@@ -868,7 +869,7 @@ class BankMailActionIn(Schema):
     to_wallet: UUID | None = None
     to_amount: str | None = None
     amount: str | None = None
-    occurred_on: date | None = None
+    occurred_on: ApiDate | None = None
     note: str | None = None
     remember: StrictBool = False
 

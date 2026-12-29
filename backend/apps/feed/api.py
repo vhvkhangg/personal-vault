@@ -1,6 +1,5 @@
 """Sources, their fetched items, and saved articles."""
 
-from datetime import date
 from typing import cast
 from uuid import UUID
 
@@ -28,6 +27,7 @@ from apps.feed.schemas import (
 )
 from apps.vault import services as vault
 from apps.vault.schemas import ErrorOut
+from shared.api_date import ApiDate
 from shared.privacy import nsfw_only, request_mode
 
 feed_router = Router(tags=["feed"])
@@ -88,7 +88,7 @@ def fetch_sources(request: HttpRequest, payload: FetchIn) -> FetchOut:
 )
 @paginate(LimitOffsetPagination)
 def list_items(
-    request: HttpRequest, source: UUID | None = None, since: date | None = None
+    request: HttpRequest, source: UUID | None = None, since: ApiDate | None = None
 ) -> QuerySet[Item]:
     return selectors.list_items(mode=request_mode(request), source_id=source, since=since)
 

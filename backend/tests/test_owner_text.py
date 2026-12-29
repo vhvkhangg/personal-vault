@@ -854,3 +854,10 @@ def test_media_trash_owner_texts_match_the_spec() -> None:
         == "Ảnh này đang ở trong Thùng rác. Khôi phục nó thay vì thêm lại."
     )
     assert TRASHED_PRIMARY_MESSAGE == "Ảnh trong Thùng rác không thể là ảnh chính."
+
+
+def test_api_date_owner_texts_match_the_spec() -> None:
+    from shared import api_date
+
+    assert api_date.DATE_MESSAGE == "Ngày ghi như 2026-12-29."
+    assert api_date.DATETIME_MESSAGE == "Ngày ghi như 2026-12-29 hoặc 2026-12-29T08:30."

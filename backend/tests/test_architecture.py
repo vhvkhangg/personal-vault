@@ -1290,3 +1290,126 @@ def test_every_editable_synced_admin_uses_stale_form_mixin() -> None:
         and not isinstance(model_admin, StaleFormMixin)
     ]
     assert missing == []
+
+
+def _walk_api_date_type(
+    annotation: Any,
+    *,
+    field_path: str,
+    metadata: tuple[Any, ...],
+    seen: frozenset[type[Any]],
+) -> tuple[list[str], int]:
+    """Return `(violations, valid_count)` for every `date` / `datetime` inside `annotation`."""
+    from datetime import date, datetime
+    from typing import Annotated, get_args, get_origin
+
+    from pydantic import BaseModel, BeforeValidator
+
+    from shared import api_date
+
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        inner, *extra = get_args(annotation)
+        return _walk_api_date_type(
+            inner, field_path=field_path, metadata=(*metadata, *extra), seen=seen
+        )
+    if isinstance(annotation, type) and issubclass(annotation, date):
+        expected_validator = (
+            api_date._parse_datetime if issubclass(annotation, datetime) else api_date._parse_date
+        )
+        if any(
+            isinstance(item, BeforeValidator) and item.func is expected_validator
+            for item in metadata
+        ):
+            return [], 1
+        return [f"{field_path}: plain {annotation.__name__} (use shared.api_date)"], 0
+    if origin is not None:
+        violations: list[str] = []
+        valid_count = 0
+        for arg in get_args(annotation):
+            found, ok = _walk_api_date_type(arg, field_path=field_path, metadata=(), seen=seen)
+            violations.extend(found)
+            valid_count += ok
+        return violations, valid_count
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        if annotation in seen:
+            return [], 0
+        next_seen = seen | {annotation}
+        violations = []
+        valid_count = 0
+        for name, field_info in annotation.model_fields.items():
+            found, ok = _walk_api_date_type(
+                field_info.annotation,
+                field_path=f"{field_path}.{name}",
+                metadata=tuple(field_info.metadata),
+                seen=next_seen,
+            )
+            violations.extend(found)
+            valid_count += ok
+        return violations, valid_count
+    return [], 0
+
+
+def plain_api_date_fields(ninja_api: Any) -> tuple[list[str], int]:
+    """Walk parameters and bodies of every API operation; refuse plain `date` / `datetime`."""
+    violations: list[str] = []
+    valid_count = 0
+    for prefix, router in ninja_api._routers:
+        for path, path_view in router.path_operations.items():
+            for operation in path_view.operations:
+                method = operation.methods[0]
+                for model in operation.models:
+                    found, ok = _walk_api_date_type(
+                        model,
+                        field_path=f"{method} {prefix}{path} [{model.__name__}]",
+                        metadata=(),
+                        seen=frozenset(),
+                    )
+                    violations.extend(found)
+                    valid_count += ok
+    return violations, valid_count
+
+
+def test_api_date_checker_finds_a_plain_date_in_a_list() -> None:
+    from datetime import date, datetime
+
+    from ninja import NinjaAPI, Schema
+    from pydantic import create_model
+
+    from shared.api_date import ApiDate, ApiDateTime
+
+    nested_in: Any = create_model(
+        "NestedIn",
+        __base__=Schema,
+        plain_days=(list[date], ...),
+        plain_moment=(datetime | None, None),
+        ok_day=(ApiDate | None, None),
+        ok_moments=(list[ApiDateTime], []),
+    )
+    wrapper_in: Any = create_model("WrapperIn", __base__=Schema, nested=(nested_in, ...))
+
+    sample_api = NinjaAPI()
+
+    def sample_endpoint(request: Any, payload: Any) -> dict[str, str]:
+        return {"ok": "yes"}
+
+    sample_endpoint.__annotations__ = {
+        "request": Any,
+        "payload": wrapper_in,
+        "return": dict[str, str],
+    }
+    sample_api.post("/sample")(sample_endpoint)
+
+    violations, valid_count = plain_api_date_fields(sample_api)
+    assert valid_count == 2
+    assert len(violations) == 2
+    assert any("plain_days" in msg and "use shared.api_date" in msg for msg in violations)
+    assert any("plain_moment" in msg and "use shared.api_date" in msg for msg in violations)
+
+
+def test_every_api_input_date_uses_shared_api_date() -> None:
+    from config.api import api
+
+    violations, valid_count = plain_api_date_fields(api)
+    assert violations == []
+    assert valid_count >= 20
