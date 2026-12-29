@@ -315,10 +315,10 @@ searched, an exact title first.
      module's lines:
      - story: `Định dạng`, then the Work lines;
      - film: `Định dạng`, `Hình thức`, then the Work lines;
-     - Work lines (`vault.selectors.work_lines(work)`, shared by both; a story's reading runs follow, "Lần đọc 1: …"): `Quốc gia`
+     - Work lines (`vault.selectors.work_lines(work)`, shared by both): `Quốc gia`
        (name_vi), `Ngôn ngữ gốc` (name_vi), `Năm`, `Trạng thái phát hành`, `Trạng thái`
        (choice labels as stored, e.g. "Đang đọc/xem");
-     - place: `Loại` (place type label), `Trạng thái`, `Địa chỉ`
+     - place: `Loại` (place type label), `Trạng thái`, `Ghé gần nhất`, `Địa chỉ`
        (`location.displays.address_text`), `Quốc gia`.
      Rating, favourite, progress, chapter and episode counts and coordinates stay out:
      they are filters, not text (slice 6 filters by metadata).
@@ -446,7 +446,7 @@ Names are made-up; tests use the same made-up records and a fake embedder.
 | Status | "Chỉ mục: {chunks} đoạn từ {pages} trang vault và {entries} truyện, phim, địa điểm." |
 | Button | "Cập nhật chỉ mục"; help under it: "Dùng khi truyện, phim hoặc địa điểm chưa tìm thấy được, ví dụ sau khi khôi phục bản sao lưu cũ." |
 | Done | "Đã cập nhật chỉ mục của truyện, phim và địa điểm. Vector được tính ở nền." |
-| Entry lines | labels `Loại mục`, `Tên khác`, `Tag`, `Định dạng`, `Hình thức`, `Quốc gia`, `Ngôn ngữ gốc`, `Năm`, `Trạng thái phát hành`, `Trạng thái`, `Loại`, `Địa chỉ`; section `Nhận xét` |
+| Entry lines | labels `Loại mục`, `Tên khác`, `Tag`, `Định dạng`, `Hình thức`, `Quốc gia`, `Ngôn ngữ gốc`, `Năm`, `Trạng thái phát hành`, `Trạng thái`, `Loại`, `Ghé gần nhất`, `Địa chỉ`; section `Nhận xét` |
 
 Other texts as slice 3.
 

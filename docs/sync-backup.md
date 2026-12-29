@@ -40,7 +40,7 @@ have their own rev and leave their ends' revs alone):
 
 On app start, on the "Sync" button and every 15 minutes while the app runs:
 collect unsent outbox rows → for each, the **full record after the change** (an entry
-with its child rows: names, tag links, runs; child rows have no `rev` of their own
+with its child rows: names, tag links; child rows have no `rev` of their own
 and a child write stamps its entry) plus its
 `base_rev` → serialise → encrypt with age (the shared key) → write
 `PV-Sync/<machine>-<sequence>.age` (immutable, never rewritten) → mark rows sent.

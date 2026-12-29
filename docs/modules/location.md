@@ -50,7 +50,9 @@ Places and streets are made up; ward and province names come from the official l
 8. **Nước ngoài.** Tên `Ichiran Shibuya`, Quốc gia `Nhật Bản`, Số nhà, đường `1-22-7
    Jinnan, Shibuya, Tokyo`; Phường/xã and Tỉnh/thành empty. Địa chỉ in the list: "1-22-7
    Jinnan, Shibuya, Tokyo".
-9. **Phường đã sáp nhập.** After a later update of the official list (Official list
+9. **Ghé lại.** On "Phở Gió": Ghé gần nhất `20/12/2026`, Lưu. The next time the owner is there, they type the new
+   date over it. The app keeps only the latest one. On "Hồ Tuyền Lâm" (Muốn đến) typing `2026` also sets Đã đến.
+10. **Phường đã sáp nhập.** After a later update of the official list (Official list
    below) merges a ward away, Phở Gió still shows it, as "Phường Bến Thành (đã sáp
    nhập)"; the Phường/xã search no longer offers it; picking a current ward replaces it.
 
@@ -64,6 +66,8 @@ Vietnamese, one message per rule, the same text in the API.
   - **Loại** (empty allowed): help "Quán nước gồm cà phê, trà sữa, quán bar. Chi tiết
     hơn thì thêm tag."
   - **Trạng thái** (Muốn đến / Đã đến, empty allowed).
+  - **Ghé gần nhất** (one text box): help "Ví dụ: 20/12/2026, 12/2026 hoặc 2026. Lần sau ghé lại thì sửa ngày ở đây.
+    Điền ngày thì trạng thái tự thành Đã đến."
   - **Số nhà, đường**: help "Ví dụ: 12 Hoa Sữa. Ở nước ngoài thì ghi cả địa chỉ ở đây."
     Too long → "Số nhà, đường dài quá 200 ký tự."
   - **Phường/xã** (type to search): help "Gõ vài chữ của tên, ví dụ: bến thành. Theo
@@ -80,7 +84,7 @@ Vietnamese, one message per rule, the same text in the API.
     ai… Để trống được." Too long → "Nhận xét dài quá 20 000 ký tự."
   - **Tag** and **Yêu thích** (kit).
   - Edit only: the "Ảnh" section of walk-through 6.
-- Place list: Tên · Loại · Trạng thái · Địa chỉ (the joined address, first 60
+- Place list: Tên · Loại · Trạng thái · Ghé gần nhất ("—" when empty) · Địa chỉ (the joined address, first 60
   characters, "…" when cut; empty → "—") · Điểm ("—" when empty) · ★ · Cập nhật
   (dd/mm/yyyy HH:MM, Vietnam time). Filters: loại, trạng thái, tỉnh/thành and quốc gia
   (each offering only values of places this mode sees), tag (kit), yêu thích. Order:
@@ -94,11 +98,16 @@ Vietnamese, one message per rule, the same text in the API.
 
 ## Rules
 - **Name**: the entry's primary name, required (vault name rules).
+- **Last visit** (ghé gần nhất; owner, 2026-12-29: one date, overwritten, no history and no note of its own): a **partial date**, as exact
+  as the owner remembers: `20/12/2026`, `12/2026` or `2026` (day first; ISO is accepted too), stored as ISO text cut short in one column
+  (`2026-12`; a full date with an "only the year is right" flag would hold a made-up day) and read back as typed. A real date from 1900 to
+  today (Vietnam time); a month or year counts when it has begun. Anything else: "Ngày ghi như 12/05/2019, 05/2019 hoặc 2019, từ năm 1900 đến hôm nay; để trống nếu không nhớ."
+  - A new or changed date sets Đã đến, whatever status is sent with it. Emptying it changes no status; a later "Muốn đến" (to go again) keeps the date; Đã đến needs no date.
 - **Street** (số nhà, đường): NFC, inner runs of blank space become one space, trimmed;
   may be empty; ≤ 200 characters.
 - **Ward and province**: both optional. A ward sets the province: a province left as
   it was (empty, not sent, or the place's current one) becomes the ward's, so picking a
-  ward in another province just moves the place there (walk-through 9; Claude,
+  ward in another province just moves the place there (walk-through 10; Claude,
   2026-12-14, review); only a province chosen in the same edit that differs from the
   ward's → the "không thuộc" message (walk-through 3). Either one with a country
   other than Việt Nam → the "chỉ dùng cho địa điểm ở Việt Nam" message; with no country,
@@ -160,25 +169,25 @@ Vietnamese, one message per rule, the same text in the API.
 |:---|:---|:---|:---|
 | `Province` (tỉnh/thành) | — | `id` (fixed from the file), `code` (2 digits, unique, "mã"), `name` ("tên", ≤ 100), `short_name` (≤ 100, name without "Tỉnh "/"Thành phố "), `position` (int, set by the loader), `closed` ("đã sáp nhập") | Not an entry, no sensitivity; ordered by `position`; `__str__` = name, plus " (đã sáp nhập)" when closed |
 | `Ward` (phường/xã) | — | `id`, `code` (5 digits, unique), `name` ("Phường Bến Thành"), `short_name`, `normalized` (`shared.text.normalize_name` of the name, for search), `province` (FK `Province`, PROTECT), `position`, `closed` | Same; `__str__` = "Phường Bến Thành — Thành phố Hồ Chí Minh", plus " (đã sáp nhập)" when closed |
-| `Place` (địa điểm) | `Entry` | `place_type` ("loại", `PlaceType`, "" = not set), `status` ("trạng thái", `PlaceStatus`, "" = not set), `street` ("số nhà, đường", ≤ 200), `ward` (FK `Ward`, null, PROTECT, "phường/xã"), `province` (FK `Province`, null, PROTECT, "tỉnh/thành"), `country` (FK `vault.Country`, null, PROTECT, "quốc gia"), `latitude`, `longitude` (decimal 9,6, null, "vĩ độ", "kinh độ"), `review` ("nhận xét") | Checks: both coordinates or neither, each in range; a ward needs a province. `entry_ptr` with `related_name="+"` (as `Note`) |
+| `Place` (địa điểm) | `Entry` | `place_type` ("loại", `PlaceType`, "" = not set), `status` ("trạng thái", `PlaceStatus`, "" = not set), `last_visited_on` ("ghé gần nhất", partial date, ""), `street` ("số nhà, đường", ≤ 200), `ward` (FK `Ward`, null, PROTECT, "phường/xã"), `province` (FK `Province`, null, PROTECT, "tỉnh/thành"), `country` (FK `vault.Country`, null, PROTECT, "quốc gia"), `latitude`, `longitude` (decimal 9,6, null, "vĩ độ", "kinh độ"), `review` ("nhận xét") | Checks: both coordinates or neither, each in range; a ward needs a province. `entry_ptr` with `related_name="+"` (as `Note`) |
 
 - `PlaceType` (owner, 2026-12-14): `food` "Quán ăn", `drink` "Quán nước", `stay` "Chỗ
   ở", `sight` "Tham quan", `nature` "Thiên nhiên", `shopping` "Mua sắm", `fun` "Vui
   chơi", `other` "Khác". Stored codes never change; a label may. A new type: the owner
   asks, Claude adds it.
-- `PlaceStatus` (owner, 2026-12-14): `want` "Muốn đến", `visited` "Đã đến". No visit date.
+- `PlaceStatus` (owner, 2026-12-14): `want` "Muốn đến", `visited` "Đã đến".
 - `position`: the rank in Vietnamese order (`shared.text.vietnamese_sort_key`) of the
   short name, then the name, then the code, recomputed by every load, so the database
   can sort as a Vietnamese reader expects (SQLite cannot).
 - `Place.ward` has `limit_choices_to={"closed": False}`, so the admin's type-to-search
   offers open wards only; the place form adds the place's current ward to its choices,
-  so a place on a merged ward still saves (walk-through 9).
+  so a place on a merged ward still saves (walk-through 10).
 - Coordinates are decimals, not floats, so `10.772300` comes back exactly; sync bundles
   carry decimals as text (verified: `sync/bundle.py`).
 
 ## Use cases (services)
 - `create_place(*, mode, now, names, fields)`: `fields`
-  holds the place's own fields, named as in the API (`place_type`, `status`, `street`,
+  holds the place's own fields, named as in the API (`place_type`, `status`, `last_visited_on`, `street`,
   `ward`, `province`, `country` as ids, `coordinates` as text, `review`); the Rules
   through one `clean_place_fields(fields, *, mode, current)`, which the admin form also
   calls (each error names its form field); country by `vault.selectors
@@ -214,16 +223,16 @@ Vietnamese, one message per rule, the same text in the API.
 | Method | Path | Purpose |
 |:---|:---|:---|
 | GET | `/api/places` | List (query `type`, `status`, `province`, `country`, `tags`, `favorite`), paged |
-| POST | `/api/places` | Create `{names, place_type, status, street, ward, province, country, coordinates, review}`; refused under `/api/nsfw/` |
+| POST | `/api/places` | Create `{names, place_type, status, last_visited_on, street, ward, province, country, coordinates, review}`; refused under `/api/nsfw/` |
 | GET | `/api/places/{id}` | Detail: entry fields, own fields, `ward` and `province` `{id, name, closed}` or null, `address`, `latitude`, `longitude` (decimal text or null) |
-| PATCH | `/api/places/{id}` | Change own fields (`coordinates`: text, or "" to clear) |
+| PATCH | `/api/places/{id}` | Change own fields (`coordinates`, `last_visited_on`: text, or "" to clear); the date comes out as stored (`2026-12`) |
 | GET | `/api/provinces` | The open provinces `{id, code, name}` (whole) |
 | GET | `/api/provinces/{id}/wards` | Its open wards `{id, code, name}` (whole, ≤ 200) |
 
 Photos stay on `/api/media?entry={id}`.
 
 ## Export
-`places.md`, title "Địa điểm": Tên · Tên khác · Loại · Trạng thái · Địa chỉ · Quốc gia ·
+`places.md`, title "Địa điểm": Tên · Tên khác · Loại · Trạng thái · Ghé gần nhất (as typed) · Địa chỉ · Quốc gia ·
 Tọa độ · Điểm · Yêu thích · Tag · Cập nhật (dd/mm/yyyy) · Nhận xét (one line). Sorted
 by name in Vietnamese order.
 

@@ -59,7 +59,7 @@ Xuất lúc 2026-11-26 14:05 (giờ Việt Nam) · 3 mục
 
 Columns:
 - **Truyện** (`fiction.md`): Tên · Tên khác · Định dạng · Quốc gia · Ngôn ngữ gốc · Năm
-  · Phát hành · Trạng thái (Muốn đọc…) · Tiến độ · Các lần đọc ([vault.md](vault.md) → Reading runs) · Số chương · Tác giả (the visible
+  · Phát hành · Trạng thái (Muốn đọc…) · Tiến độ · Số chương · Tác giả (the visible
   credits; other roles as "Tên (Họa sĩ)") · Tag · Điểm (1–10)
   · Yêu thích (★) · Nhận xét.
 - **Phim** (`film.md`): Tên · Tên khác · Định dạng · Hình thức · Quốc gia · Ngôn ngữ gốc
@@ -167,7 +167,7 @@ adds `.md` files and Ghi chú.
 
 ### Columns
 The export's columns, so an exported table can come back, plus "NSFW";
-The number of episodes is not imported, and finished runs come in through a simpler column of their own. Only "Tên" is required. Empty means unset.
+The number of episodes is not imported. Only "Tên" is required. Empty means unset.
 
 | Column | Value | Example |
 |:---|:---|:---|
@@ -180,7 +180,6 @@ The number of episodes is not imported, and finished runs come in through a simp
 | Phát hành | Sắp ra, Đang ra, Hoàn thành, Tạm ngưng, Ngừng hẳn | Hoàn thành |
 | Trạng thái | Truyện: Muốn đọc, Đang đọc, Đã đọc, Tạm dừng, Bỏ dở · Phim: Muốn xem, Đang xem, Đã xem, Tạm dừng, Bỏ dở | Đã đọc |
 | Tiến độ (Truyện) | a place in the story ([work-parts.md](work-parts.md) → Progress) | Quyển 3 chương 2 |
-| Lần đọc (Truyện) | finished runs separated by `;`: the end, or "bắt đầu → kết thúc" (`->` too), one side may be empty; dates as `2019`, `05/2019`, `12/05/2019` | 2019; 03/2024 → 05/2024 |
 | Số chương (Truyện) | whole number 0–20 000 | 1200 |
 | Tác giả (Truyện) | people separated by `;`; another role as "Tên (Họa sĩ)" or "Tên (Khác)" | Lâm Vân; Mộc Lan (Họa sĩ) |
 | Đạo diễn (Phim) | people separated by `;` | Trần Minh |

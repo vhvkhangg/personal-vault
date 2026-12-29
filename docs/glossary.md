@@ -20,7 +20,6 @@ Code, comments and docs use the English term. Add a row when a new domain term a
 | Quyển | Volume | Only for stories whose chapters count from 1 again in each |
 | Đánh dấu “Có đoạn hay” | Mark | Something good happens in this chapter or episode |
 | Giai đoạn | Stage (`vault.WorkArc`) | A named event or stretch of a story or film |
-| Lần đọc | Run (`vault.WorkRun`) | One reading of a story, with its own dates, result and note |
 | Trạng thái phát hành | Release status | Ongoing, completed… |
 | Người | Person | A real person, creator or the owner ("me") |
 | Tài khoản | Account | A social-media account on a platform |

@@ -5,47 +5,26 @@ Step 4 of [before-ui.md](../plans/before-ui.md). Adds to [location.md](location.
 
 ## How the owner uses it
 Places, notes and sites are made up.
-1. **A second visit.** On "Phở Gió": "Thêm lần ghé" → Ngày `20/12/2026`, Cảm nhận `Đông, chờ 15 phút. Nước dùng vẫn ngon.` Back on the place: "2 lần, gần nhất 20/12/2026", and one line per visit, newest first.
-2. **Been there at last.** "Hồ Tuyền Lâm" is Muốn đến. Adding a visit (`2026`) sets it to Đã đến by itself.
-3. **Is it open?** Giờ mở cửa `T2-T6 7:00-14:00, 17:00-22:00; T7, CN 8:00-23:00`, Giá `50.000 - 80.000`. The place shows the seven days as the app understood them, and on a Monday at 15:00 "Đang đóng, mở lại 17:00".
-4. **What is near?** On "Phở Gió": "Có gì gần đây" → the owner's own places within 3 km, nearest first: "Cà phê Mộc · Quán nước · 350 m · Đang mở, đến 22:30 · 8 điểm".
+1. **What does it cost?** On "Phở Gió": Giá `50.000 - 80.000` → "50.000 – 80.000 VND" on its page.
+2. **What is near?** On "Phở Gió": "Có gì gần đây" → the owner's own places within 3 km, nearest first: "Cà phê Mộc · Quán nước · 350 m · 8 điểm".
    In a town where nothing is saved to start from: Địa điểm → "Gần một chỗ", paste the coordinates of the hotel.
-5. **Twenty places at once.** Admin home → "Xuất / nhập dữ liệu" → Địa điểm → "Nhập từ file", as for stories.
-6. **Notes that lead to each other.** In "Pha cà phê phin" the owner writes `Xem thêm [[Chọn hạt cà phê]]`. "Xem trình bày" shows the note laid out, the link can be pressed, and "Chọn hạt cà phê" says "Được nhắc tới trong: Pha cà phê phin".
-7. **A picture in the text.** On the note: "Thêm ảnh", then at that picture "Chép mã chèn", and paste between two paragraphs: `![Phin nhôm](anh:5d7c1f09ab3e)`. "Xem trình bày" shows it there.
-8. **A list that fills itself.** Bộ sưu tập → Thêm: Tên `Truyện HE hay`, Cách xếp mục "Tự đầy theo điều kiện", Loại Truyện, Có đủ các tag `HE`, Điểm từ `8`. Tomorrow's new story with HE and 9 points is in it without a press.
-9. **Where is this story?** On the story: "Nằm trong bộ sưu tập: Top truyện cổ trang · Truyện HE hay (tự đầy)".
-10. **What the picture shows.** Chú thích `Bàn cạnh cửa sổ` stands under the picture.
-11. **Are the pictures all right?** Ảnh → "Kiểm tra ảnh": "120 ảnh. 1 ảnh thiếu trên Google Drive, máy này còn giữ." → "Sửa những ảnh sửa được" → "Đã sửa 1 ảnh."
-12. **News already read.** Bài mới shows what is not read yet. Pressing a headline opens the article and takes it off the list. "Đánh dấu tất cả đã đọc" empties the list of the chosen source.
-13. **A picture with the news.** Every article whose site gives one has a small picture. "Lưu bài" keeps the picture with the article for good.
+3. **Twenty places at once.** Admin home → "Xuất / nhập dữ liệu" → Địa điểm → "Nhập từ file", as for stories.
+4. **Notes that lead to each other.** In "Pha cà phê phin" the owner writes `Xem thêm [[Chọn hạt cà phê]]`. "Xem trình bày" shows the note laid out, the link can be pressed, and "Chọn hạt cà phê" says "Được nhắc tới trong: Pha cà phê phin".
+5. **A picture in the text.** On the note: "Thêm ảnh", then at that picture "Chép mã chèn", and paste between two paragraphs: `![Phin nhôm](anh:5d7c1f09ab3e)`. "Xem trình bày" shows it there.
+6. **A list that fills itself.** Bộ sưu tập → Thêm: Tên `Truyện HE hay`, Cách xếp mục "Tự đầy theo điều kiện", Loại Truyện, Có đủ các tag `HE`, Điểm từ `8`. Tomorrow's new story with HE and 9 points is in it without a press.
+7. **Where is this story?** On the story: "Nằm trong bộ sưu tập: Top truyện cổ trang · Truyện HE hay (tự đầy)".
+8. **What the picture shows.** Chú thích `Bàn cạnh cửa sổ` stands under the picture.
+9. **Are the pictures all right?** Ảnh → "Kiểm tra ảnh": "120 ảnh. 1 ảnh thiếu trên Google Drive, máy này còn giữ." → "Sửa những ảnh sửa được" → "Đã sửa 1 ảnh."
+10. **News already read.** Bài mới shows what is not read yet. Pressing a headline opens the article and takes it off the list. "Đánh dấu tất cả đã đọc" empties the list of the chosen source.
+11. **A picture with the news.** Every article whose site gives one has a small picture. "Lưu bài" keeps the picture with the article for good.
 
 ## Looked at (2026-12-29)
-- Opening hours: [OpenStreetMap's format](https://wiki.openstreetmap.org/wiki/Key:opening_hours/specification). Taken: ranges past midnight (`18:00-02:00`), a later part replaces an earlier one for its days. Not taken: holidays, seasons, weeks (nobody types them by hand).
 - Lists by filter: [Karakeep](https://docs.karakeep.app/using-karakeep/lists) keeps hand-made and smart lists apart, stores only the query and works out the members when asked. Taken, all three. Not taken: a typed query; the field syntax comes with step 5 for the whole app.
 - Read marks: [Miniflux](https://miniflux.app/docs/api.html) has unread and read, and can mark on opening. Taken.
-- Visits: AdventureLog keeps a history of visits with dates and notes for a place (its exact tables not checked).
 - Links between notes: Obsidian's `[[…]]`, which the owner knows and the Reader's parser already reads.
 - No code copied, no new dependency.
 
 ## 1. Places
-### Visits
-**`location.Visit`** ("lần ghé"), its own sync record as a chapter is ([work-parts.md](work-parts.md) → Data): `place` FK CASCADE, `visited_on` (partial date, as reading runs), `note` ("cảm nhận", ≤ 2 000 characters, NFC, LF, trimmed), `rev`.
-- A date or a note is required, not both. Dates as `20/12/2026`, `12/2026` or `2026`, from 1900 to today. Two visits on one day are fine.
-- Adding a visit to a place that is Muốn đến or has no status sets Đã đến. Nothing else changes the status: not editing or removing a visit; and Đã đến needs no visit.
-- Order: newest first (by the earliest day the date can mean), undated last, then newest added.
-- No trash: deleting is for good after the usual confirmation page; "Bản cũ" still finds it (named "Phở Gió – lần ghé 20/12/2026").
-
-### Opening hours
-`Place.hours`, one text, read by a pure parser (`opening_hours.py`); ≤ 500 characters, checked before anything else.
-- Parts separated by `;` or a new line. A part: days (left out = every day), then `nghỉ`, `cả ngày` or 1 to 3 ranges separated by commas.
-- Days: `T2` … `T7`, `CN`, also `thứ 2`, `thứ hai`, `chủ nhật`; ranges `T2-T6`, also over the week's end `T7-T2`; lists `T7, CN`. Times: `7:00`, `7h`, `7h30`, `07.30`, up to `24:00`; `-`, `–` and `đến` between them. Any case.
-- A later part replaces an earlier one for its days: `8:00-22:00; T3 nghỉ`. **A day that no part names is closed**; the seven shown days let the owner see that.
-- An end at or before the start runs into the next day. The same start and end, or ranges of one day that overlap, are refused.
-- Stored in one form: `T2-T6 07:00-14:00, 17:00-22:00; T7-CN 08:00-23:00`.
-- Shown now, in Vietnam time, only for a place in Việt Nam or without a country: "Đang mở, đến 22:00", "Đang mở cả ngày", "Đang đóng, mở lại 17:00", "Đang đóng, mở lại thứ hai 07:00"; always closed: "Đang nghỉ". Abroad only the seven days.
-- Known limit: Tết and holidays are not known.
-
 ### Price
 `price_low`, `price_high` (whole minor units, as in finance; the second one null for a single price), `currency` (FK, PROTECT). No price: all three empty. A price: the first and the currency are set.
 - One box "Giá" and "Tiền tệ" (VND chosen). Reads `45.000`, `50.000 - 80.000`, `50k-80k`, `0`. In a currency without small units `.`, `,` and a space group thousands; in others `.` is the decimal mark and `,` groups. Low ≤ high; the same twice is one price.
@@ -54,7 +33,7 @@ Places, notes and sites are made up.
 
 ### Nearby
 Only the owner's own places; nothing is sent anywhere.
-- From a place ("Có gì gần đây" on its page), or from typed coordinates (Địa điểm → "Gần một chỗ"). Boxes: Trong vòng 1, **3**, 5, 10, 30 km; Loại; Trạng thái; "Chỉ chỗ đang mở" (a place without hours, or abroad, is then left out).
+- From a place ("Có gì gần đây" on its page), or from typed coordinates (Địa điểm → "Gần một chỗ"). Boxes: Trong vòng 1, **3**, 5, 10, 30 km; Loại; Trạng thái.
 - Distance in a straight line (haversine), nearest first, ties by name, at most 100. "350 m" below 1 km (to 10 m), else "2,4 km". The page says "Khoảng cách tính theo đường chim bay."
 - From a place with a ward, below: "Cùng phường/xã, chưa có tọa độ", its places without coordinates, by name. Left out when none.
 - Typed coordinates are a POST body, never in the address, never stored.
@@ -75,12 +54,12 @@ Module `places`, the shared import ([portability.md](portability.md)); dedup by 
 | Tỉnh/thành | name with or without "Tỉnh", "Thành phố" | Hồ Chí Minh |
 | Quốc gia | as for stories; empty with a ward or province is Việt Nam | Việt Nam |
 | Tọa độ | two numbers or a long Google Maps link | 10.772300, 106.698000 |
-| Giờ mở cửa, Giá, Tiền tệ | as above; Tiền tệ empty is VND | T2-CN 7:00-22:00 |
-| Lần ghé | dates separated by `;`, without notes | 2025; 20/12/2026 |
+| Giá, Tiền tệ | as above; Tiền tệ empty is VND | 50.000 - 80.000 |
+| Ghé gần nhất | one date, as on the place | 20/12/2026 |
 | Nhận xét | text | Gọi tái nạm. |
 
-- Visits set the status as above when Trạng thái is empty; "Muốn đến" with a visit stays as the file says.
-- The export gets these same columns: "Địa chỉ" becomes its three parts, and "Lần ghé" also holds the notes there ("20/12/2026: Đông."), so it is read back without them; reading back everything is step 8.
+- A date sets Đã đến when Trạng thái is empty; "Muốn đến" with a date stays as the file says.
+- The export gets these same columns: "Địa chỉ" becomes its three parts.
 
 ## 2. Notes
 **Links.** `[[Tiêu đề]]`, `[[Tiêu đề|chữ hiện ra]]`, `[[Tiêu đề#Mục nhỏ]]`, as in Obsidian. Only to notes. Not inside code.
@@ -131,7 +110,7 @@ Adding pictures from an entry's page leads back to that page. Captions join the 
 | Chưa có / Hỏng trên máy này, Google Drive còn | "Sửa" tải lại về máy này |
 | Không có bản nào tốt ở máy này và Google Drive | Mở app ở máy kia, bấm Kiểm tra ảnh ở đó. Không còn ở đâu nữa thì xóa ảnh này rồi thêm lại. |
 
-- "Sửa những ảnh sửa được" writes a file only from a copy that opens (an original also has the right `sha256`): the same sealed bytes, whole, then renamed. This is the one case where the app replaces a file in `PV-Media`; it still deletes none. Not enough room, no folder, sync not on: the messages of [media.md](media.md).
+- "Sửa những ảnh sửa được" writes a file only from a copy that opens (an original also has the right `sha256`): the same sealed bytes, whole, then renamed. This is the one case where the app replaces a file in `PV-Media`; it deletes none (that is [media.md](media.md) → Deleted for good). Not enough room, no folder, sync not on: the messages of [media.md](media.md).
 - Nothing wrong: "120 ảnh, không thấy ảnh nào thiếu hay hỏng." Without the PIN only the pictures that mode shows are counted, listed and repaired.
 
 ## 5. Feeds
@@ -150,28 +129,23 @@ Adding pictures from an entry's page leads back to that page. Captions join the 
 ## 6. Dates in the API
 One shared type (`shared/api_date.py`) for every date the API takes: text `YYYY-MM-DD`, nothing else. Today `0` and `"0"` are read as 01/01/1970 (tested with the installed Pydantic 2.14.4, 2026-12-29). Refused: "Ngày ghi như 2026-12-29."
 - For the inputs of `finance` and `people`; `published_at` of an article, which has a time, takes `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM[:SS]` with an optional zone, never a number.
-- An architecture test refuses a plain `date` or `datetime` in an input schema. Partial dates (runs, visits) are text with their own rule and stay.
+- An architecture test refuses a plain `date` or `datetime` in an input schema. The partial date of a place's last visit is text with its own rule ([location.md](location.md) → Rules) and stays.
 
 ## API
 | Method | Path | Purpose |
 |:---|:---|:---|
-| GET, POST | `/api/places/{id}/visits` | The visits in order; add `{visited_on, note}` |
-| PATCH, DELETE | `/api/visits/{visit_id}` | Change, remove |
-| POST | `/api/places/nearby` | `{place}` or `{coordinates}`, `radius_km`, `place_type`, `status`, `open_now` → `{places: [{place, distance_m, open_text}], same_ward: [place]}` |
+| POST | `/api/places/nearby` | `{place}` or `{coordinates}`, `radius_km`, `place_type`, `status` → `{places: [{place, distance_m}], same_ward: [place]}` |
 | GET | `/api/notes/{id}/page` | `{html, links, backlinks}` |
 | GET | `/api/entries/{id}/collections` | `{id, name, filled}` of those holding it |
 | GET | `/api/media/check` | The quick look, and the state of the thorough one |
 | POST | `/api/media/check` · `/api/media/repair` | Start the thorough one · repair |
 | POST | `/api/feed/items/read` | `{item_ids, read}` |
 
-Places take and answer `hours`, `price` (text), `currency`; they also answer `week` (seven texts) and `open_text`. Collections take `rule` when made, later only a rule for one that has one. Media take and answer `caption`. Items answer `read` and `image_url`; their list takes `read`.
+Places take and answer `price` (text) and `currency`. Collections take `rule` when made, later only a rule for one that has one. Media take and answer `caption`. Items answer `read` and `image_url`; their list takes `read`.
 
 ## Texts
 | Where | Help |
 |:---|:---|
-| Ngày (visit) | Ví dụ: 20/12/2026, 12/2026 hoặc 2026. Để trống nếu không nhớ. |
-| Cảm nhận | Ví dụ: Đông, chờ 15 phút. Nước dùng vẫn ngon. |
-| Giờ mở cửa | Ví dụ: 7:00-22:00 (mọi ngày), hoặc T2-T6 7:00-14:00, 17:00-22:00; T7, CN 8:00-23:00. Ngày không ghi là ngày nghỉ. |
 | Giá | Cho một người, một vé hoặc một đêm. Ví dụ: 45.000 hoặc 50.000 - 80.000. |
 | Tọa độ | (as now, then) Dán cả link dài của Google Maps cũng được. |
 | Nội dung (note) | (as now, then) Liên kết sang ghi chú khác: [[Tiêu đề]]. Chèn ảnh: thêm ảnh trước, rồi bấm “Chép mã chèn”. |
@@ -180,11 +154,6 @@ Places take and answer `hours`, `price` (text), `currency`; they also answer `we
 
 | When | Message |
 |:---|:---|
-| Visit without both | Ghi ngày hoặc cảm nhận. |
-| Visit date | Ngày ghi như 20/12/2026, 12/2026 hoặc 2026, từ năm 1900 đến hôm nay. |
-| Visit note too long | Cảm nhận dài quá 2 000 ký tự. |
-| Hours | Chưa đọc được giờ mở cửa ở chỗ “{part}”. Ghi như 7:00-22:00 hoặc T2-T6 7:00-14:00, 17:00-22:00; T7, CN nghỉ. |
-| Hours too long | Giờ mở cửa dài quá 500 ký tự. |
 | Price | Giá ghi như 45.000 hoặc 50.000 - 80.000, số nhỏ đứng trước. |
 | Short map link | Link này không chứa tọa độ. Mở nó trên máy tính, nhấp chuột phải vào đúng điểm rồi chép dòng số đầu tiên. |
 | Nearby, the place has no coordinates | Địa điểm này chưa có tọa độ nên chưa đo được khoảng cách. Điền ô Tọa độ rồi thử lại. |
@@ -199,28 +168,28 @@ Places take and answer `hours`, `price` (text), `currency`; they also answer `we
 | Thorough check running | Đang kiểm tra rồi. Chờ xong rồi bấm lại. |
 
 ## Where it goes
-- **Search**: notes of visits join the place's search document, rebuilt also when a visit arrives by sync. **Assistant**: a place's text gains hours, price and visits.
-- **Sync**: one new kind of record, `location.visit` ("Lần ghé"); new fields on places, collections and pictures. The bundle format version stays; the other machine updates the app first (existing check). `price_low`, `price_high` and `currency` are one choice in a conflict.
+- **Assistant**: a place's text gains the price.
+- **Sync**: no new kind of record; new fields on places, collections and pictures. The bundle format version stays; the other machine updates the app first (existing check). `price_low`, `price_high` and `currency` are one choice in a conflict.
 - **Migrations** only add: tables, and columns that start empty. No existing row changes.
 
 ## Privacy
-- Places, notes, sources and articles are never NSFW. A visit is hidden with its place (`visible_children`), in the trash too.
+- Places, notes, sources and articles are never NSFW.
 - "Nằm trong bộ sưu tập" and a self-filling list are links and counts: both ends visible, live and of the same mark, else no name, number or gap. Without the PIN an NSFW collection never shows on a page, and no NSFW entry is counted.
 - A caption is hidden with its picture. "Kiểm tra ảnh" without the PIN tells nothing of other pictures.
 - Coordinates, captions and titles never stand in an address or a log. Downloads of news pictures are logged by the article's id and the error type.
 - Leaves the machine: only the requests for news pictures, to the addresses the owner's own sources give.
-- Canary: a visit, a captioned picture of an NSFW entry, an NSFW self-filling collection and a normal one whose conditions an NSFW entry would meet; probes for every new address, writes included.
+- Canary: a captioned picture of an NSFW entry, an NSFW self-filling collection and a normal one whose conditions an NSFW entry would meet; probes for every new address, writes included.
 
 ## Plans, one after the other
-1. Dates in the API. 2. Captions, and back to the entry's page. 3. Visits. 4. Hours and price. 5. Nearby, coordinates from a link. 6. Import of places. 7. Notes: links and the laid-out page, then pictures in it.
-8. "Nằm trong bộ sưu tập". 9. Collections by conditions. 10. Read marks. 11. Pictures of articles. 12. "Kiểm tra ảnh".
+1. Dates in the API. 2. Captions, and back to the entry's page. 3. Price. 4. Nearby, coordinates from a link. 5. Import of places. 6. Notes: links and the laid-out page, then pictures in it.
+7. "Nằm trong bộ sưu tập". 8. Collections by conditions. 9. Read marks. 10. Pictures of articles. 11. "Kiểm tra ảnh".
 
 ## Not included
-New places from Google or another service; the machine's own location; pictures of one visit; routes and travel times; public holidays; links from notes to stories or people; a list with both conditions and hand-picked items; conditions on country, year or words (with the field syntax, step 5);
+New places from Google or another service; the machine's own location; opening hours and a history of visits (owner, 2026-12-29: only the latest visit is kept, [location.md](location.md) → Rules); routes and travel times; links from notes to stories or people; a list with both conditions and hand-picked items; conditions on country, year or words (with the field syntax, step 5);
 read marks shared by both machines; the full article in the app; clearing files no picture uses; pictures from `.md` files.
 
 ## Questions
-Sent to the owner on 2026-12-29; "ok" accepts the text above as it stands.
+Sent to the owner on 2026-12-29, who took out visits and opening hours the same day and has not answered these yet; "ok" accepts the text above as it stands.
 1. Nearby: only their own saved places, or also new ones from Google (a key, possibly money, the position sent out)? Proposed: their own.
 2. News pictures come from the newspaper's site at every look, and are kept when an article is saved. Allowed? Proposed: yes.
 3. Bài mới opens with unread ones only, a pressed headline counts as read, each machine for itself. Proposed: yes.

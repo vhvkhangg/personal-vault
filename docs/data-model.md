@@ -11,7 +11,7 @@ through Django multi-table inheritance: the child table's primary key is also a 
 key to `vault_entry`. Everything cross-cutting attaches to `Entry`, so it is written
 once: the NSFW mark, tags, names and dedup, rating, favourite, trash, search, collections,
 sync and Reader links. Records that only exist inside one entry (a follow-decision
-history row, a reading run, a person's relationship with the owner) are plain models with a `ForeignKey` to their owner.
+history row, a person's relationship with the owner) are plain models with a `ForeignKey` to their owner.
 A chapter, an episode and a stage are too, but sync as records of their own ([work-parts.md](modules/work-parts.md)).
 No `GenericForeignKey`.
 

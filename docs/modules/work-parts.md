@@ -60,7 +60,7 @@ the service; changing the count alone is refused. Emptying it keeps the count. A
 - Read as `15`, `15.5`, `Chương 15`, `Ngoại truyện 2`, `Extra 2`, each also after a volume: `Quyển 3 chương 2`, `Quyển 3, 2` (any case). Shown as "Chương 15.5", "Ngoại truyện 2", "Quyển 3, chương 2", "Quyển 3, ngoại truyện 1".
 - "Sang chương tiếp theo": the next place of the list after the current one, the first when nothing is chosen. Where the number of chapters is not known (no count, a volume of 0), the list goes on by whole numbers without an end, with the rows between
   them: 15 → 15.5 when it has a row → 16; `Chương 1` at the start. Side stories always come from rows only; after the last one typed without a row, the next whole number of the same kind. At the end of a known list: refused.
-- Never changes the status, a run or the rating, nor they it.
+- Never changes the status or the rating, nor they it.
 
 **Mark and note**
 - A note always has the mark: writing one sets "Có đoạn hay" by itself; taking the mark off while a note stands is refused. A mark without a note is fine.

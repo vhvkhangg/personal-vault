@@ -112,9 +112,8 @@ with the UI (Phase 9).
   no second kind of key to keep, back up or lose. Adding a picture follows the same check of the keys as sending a bundle (sync.md → What a bundle holds).
   With more than one key, a new machine opens a picture once the key file it was sealed with has come from Drive too; until then it answers "Không mở được ảnh…".
 - Files are written whole under a temporary name, then renamed (the sync folder rule).
-  The app never rewrites or deletes a media file: deleting an image removes its row only.
-  So a restored backup always finds its files, and an upload that fails after writing
-  its files leaves sealed files no row uses (cleaning those up is Deferred).
+  The app never rewrites a media file, and deletes one only for an image deleted for good (→ Deleted for good).
+  An upload that fails after writing its files leaves sealed files no row uses (cleaning those up is Deferred).
 - Media files are not in the daily backups (size, brief: < 20 GB); the app never
   changes them, and Drive keeps files deleted from the folder in its trash (inference:
   Drive for desktop behaviour, 30 days).
@@ -259,8 +258,7 @@ them. That cannot be built on Google Drive:
   every click for the 5 minutes.)
 - **Counted**: every image row of this machine, those of trashed entries included. An image is here when
   both its files are.
-- Copies are never deleted, as on Drive: a restored backup finds its pictures. Deleting an image removes
-  its row only.
+- A copy goes only when its image is deleted for good (→ Deleted for good).
 - The owner guide loses its "Available offline" advice: it would only store everything twice.
 
 ### Code
@@ -292,6 +290,32 @@ its lines.
 - Deferred: writing a picture deleted from Drive back from a machine that keeps it (Drive's trash holds it
   for 30 days, inference; for S8, with a sync folder lost for good); a copy on a second disk (owner:
   later); clearing files no row uses.
+
+## Deleted for good (owner, 2026-12-29)
+Deleting for good also deletes the picture files on Google Drive and on both machines. Until then the app deleted only the row.
+
+### What the owner gets
+1. **A story emptied from the trash.** "Truyện A" with two pictures: Thùng rác → "Xóa hẳn". The four files of the two pictures leave `PV-Media` and this machine
+   within about 15 minutes, by themselves; the laptop's copies go after its next sync.
+2. **One picture.** Ảnh → delete: the same, for that picture (pictures have no trash of their own).
+3. **Moved to the trash only**: every file stays, so restoring brings the pictures back.
+4. **Google Drive closed at that moment**: the files go once it runs again.
+
+The pages that ask before deleting for good say it: "Ảnh cũng bị xóa khỏi Google Drive và cả hai máy, không lấy lại được."
+
+### Rules
+- **Only a file whose image was deleted on purpose**: its id stands in a delete this machine made or received (the record itself, or what a delete took with it), and no row has that id now.
+  A file that merely has no row is never touched: it may be a picture just added on the other machine whose record has not come yet, or one missing from a restored backup.
+- Done in the background after each automatic sync, before pictures are fetched, on whichever machine knows of the delete; both may do it, and a file already gone is fine.
+  Drive's two files first, this machine's copies last: a run that stops in between is taken up by the next one.
+- Only `<YYYY-MM>/<id>.age` and `<id>.small.age` in `PV-Media` and `<data dir>/media`. Nothing else in the folders, no folder, ever.
+- While a restore or a change of folder is under way nothing is deleted. A failure is logged by id and error type and tried again.
+- **Kept on the other machine**: when the laptop had edited the story and the owner chooses to keep it there, its own copies are still there, as it never took the delete. Drive lacks
+  them until "Kiểm tra ảnh" → "Sửa những ảnh sửa được" on that machine ([small-gaps.md](small-gaps.md) → Pictures).
+
+### Limits
+- Google Drive keeps deleted files in its own trash for about 30 days (inference, not tested); emptying that trash is the owner's to do.
+- Old backups (14 days and 12 months) still hold the text of a deleted entry, sealed, never its pictures.
 
 ## Deferred
 Images on each entry's own page and poster cards (UI, Phase 9); a collection cover chosen

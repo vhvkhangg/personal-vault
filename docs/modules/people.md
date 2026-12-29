@@ -18,7 +18,7 @@ People (every role) and accounts can be marked NSFW; nothing else hides them. Ru
 
 ### What the owner gets
 Add and edit people in admin (and the API) with their names in several languages, a
-role, their relationships with the owner, country, gender, birthday, height, weight and a note; find them
+role, their relationships with the owner, country, gender, birthday and a note; find them
 in search and dedup; export them to markdown.
 
 ### How the owner uses it
@@ -33,7 +33,7 @@ in search and dedup; export them to markdown.
 ### Models
 | Model | Inherits | Fields | Notes |
 |:---|:---|:---|:---|
-| `Person` | `Entry` | `role` (`PersonRole`), `relationship_note` (text ≤ 200), `lost_contact` (bool, default false), `country` (FK `vault.Country`, PROTECT, null), `gender` (`Gender`, "" = unset), `birth_year` (small int, null, 1000–2100), `birth_month` + `birth_day` (small int, null; a real day of that month, 29/2 allowed), `height_cm` (small int, null, 50–250), `weight_kg` (small int, null, 20–300), `note` (text) | Names, tags, rating, favourite, trash from the vault |
+| `Person` | `Entry` | `role` (`PersonRole`), `relationship_note` (text ≤ 200), `lost_contact` (bool, default false), `country` (FK `vault.Country`, PROTECT, null), `gender` (`Gender`, "" = unset), `birth_year` (small int, null, 1000–2100), `birth_month` + `birth_day` (small int, null; a real day of that month, 29/2 allowed), `note` (text) | Names, tags, rating, favourite, trash from the vault |
 | `PersonRelationship` | — (child of `Person`) | `person` FK CASCADE, `kind` (`RelationshipKind`) | One relationship with the owner; unique (person, kind) |
 
 - `PersonRole` (Loại): Người sáng tác (creator: author, director, actor), Người của công
@@ -41,8 +41,8 @@ in search and dedup; export them to markdown.
   Chính tôi (me). At most one "Chính tôi" (a database constraint; one in the trash
   counts until it is purged).
 - `Gender` (Giới tính): Nam, Nữ, Khác. The birthday is a month and a day, with or
-  without the year (fans often know an idol's birthday but not the year). Gender,
-  birthday, height and weight are mainly for public figures, but every role may have
+  without the year (fans often know an idol's birthday but not the year). Gender
+  and birthday are mainly for public figures, but every role may have
   them: no rule depends on the role.
 - **Relationships with the owner** ("quan hệ với tôi"), one or several of `RelationshipKind`: Người lạ, Gia đình, Người yêu / vợ chồng,
   Bạn bè, Đồng nghiệp, Khác; shown in this order, joined by ", ", on the person's page, in the list and in the export; the sync pages show them
@@ -57,10 +57,10 @@ in search and dedup; export them to markdown.
 
 ### Use cases (services)
 - `create_person(*, mode, now, names, role, details, nsfw)`
-  (`details`: relationships, relationship_note, lost_contact, country, gender, birthday, height, weight, note): at least one name, the
+  (`details`: relationships, relationship_note, lost_contact, country, gender, birthday, note): at least one name, the
   first primary; country by mode; every number in its range; a birthday needs both month
   and day and must exist (31/4 is refused); both notes NFC and trimmed. An NSFW person needs the PIN.
-  A refusal: "Người cần có tên và loại người; năm sinh từ 1000 đến 2100, chiều cao từ 50 đến 250 cm, cân nặng từ 20 đến 300 kg; sinh nhật
+  A refusal: "Người cần có tên và loại người; năm sinh từ 1000 đến 2100; sinh nhật
   cần ngày và tháng có thật; quan hệ phải có trong danh sách và mô tả quan hệ tối đa 200 ký tự."
 - `update_person(entry_id, *, mode, now, changes)`: only the keys given; `relationships` replaces the whole list, and the person is
   stamped once; a change that changes nothing writes nothing.
@@ -117,7 +117,7 @@ every endpoint; search and dedup; export; admin through services; canary.
   birthday and reminders (not planned yet).
 
 Decisions (owner, 2026-11-27): app label `people`; roles Người sáng tác / Người của công
-chúng / Người quen / Chính tôi (they hide nothing since 2026-12-22); gender, birthday, height and weight added;
+chúng / Người quen / Chính tôi (they hide nothing since 2026-12-22); gender and birthday added (height and weight went on 2026-12-29);
 shared admin code extracted in this slice; "Chuyển thể từ" in slice 5. (Owner, 2026-12-27): only the
 relationships of a person with the owner, one or several, "Người lạ" by default; none between two other people.
 

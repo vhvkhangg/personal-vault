@@ -1,8 +1,8 @@
 # Fiction (`fiction`)
 
 Status of each slice: [PROGRESS.md](../PROGRESS.md). Built on the `Work` base
-([vault.md](vault.md) → Phase 3 — `Work`) and the vault core. Each reading with its dates and note:
-[vault.md](vault.md) → Reading runs.
+([vault.md](vault.md) → Phase 3 — `Work`) and the vault core. **Only the latest reading is kept**: "Tiến độ" says
+the chapter the owner is at, and the next change overwrites it. No list of readings, no dates (owner, 2026-12-29).
 
 ## Purpose
 The owner's list of stories (novels, web novels, light novels, comics, manhua, manhwa,

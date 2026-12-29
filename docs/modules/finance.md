@@ -256,8 +256,7 @@ English.
   50 ký tự."), Trạng thái phát hành, Năm ("Năm ra mắt, ví dụ: 2019."), Quốc gia, Ngôn ngữ
   gốc, Nhận xét, NSFW. Typing năm `3000` shows "Hãy sửa lỗi bên
   dưới." at the top and "Năm phải từ 1000 đến 2100, hoặc để trống." under the field.
-- **Thêm người**: chiều cao `10` → "Chiều cao phải từ 50 đến 250 cm, hoặc để trống.";
-  ngày 31 tháng 2 → "Sinh nhật cần có ngày và tháng có thật."
+- **Thêm người**: ngày 31 tháng 2 → "Sinh nhật cần có ngày và tháng có thật."
 - **Nhóm tag**: deleting a group that still has tags → "Nhóm còn tag nên chưa xóa được:
   xóa các tag của nhóm trước."; ticking "Chỉ chọn một" while an entry has two of its
   tags → "Chưa đặt được “Chỉ chọn một”: có mục đang mang nhiều tag của nhóm này. Bỏ bớt
@@ -295,8 +294,7 @@ English.
   đặc biệt; tối đa 200 ký tự."), the rest as in [work-parts.md](work-parts.md).
 - `people` Person: role loại người, country quốc gia, gender giới tính, birth_year năm
   sinh ("Ví dụ: 1995."), birth_month tháng sinh, birth_day ngày sinh ("Sinh nhật cần cả
-  ngày và tháng."), height_cm chiều cao (cm) ("Ví dụ: 170."), weight_kg cân nặng (kg)
-  ("Ví dụ: 60."), note ghi chú, relationship_note mô tả quan hệ, lost_contact không còn liên lạc (both help texts:
+  ngày và tháng."), note ghi chú, relationship_note mô tả quan hệ, lost_contact không còn liên lạc (both help texts:
   [people.md](people.md) → Slice 1). Platform: name tên, seeded có sẵn.
   Account: platform nền tảng, handle handle ("Ví dụ: @tenkenh."), external_id ID ("Mã số
   của tài khoản trên nền tảng, nếu biết."), url link ("Ví dụ:
@@ -343,11 +341,10 @@ English.
   `film_episode_unique_number` "Phim đã có tập này trong mùa này.";
   `film_episode_numbers_from_one` "Mùa và số tập bắt đầu từ 1."
 - `people`: InvalidPersonValue "Người cần có tên và loại người; năm sinh từ 1000 đến
-  2100, chiều cao từ 50 đến 250 cm, cân nặng từ 20 đến 300 kg; sinh nhật cần ngày và
+  2100; sinh nhật cần ngày và
   tháng có thật; quan hệ phải có trong danh sách và mô tả quan hệ tối đa 200 ký tự."; `people_person_birth_year_range` "Năm sinh phải từ 1000 đến 2100,
   hoặc để trống."; `people_person_birthday_month_and_day` "Sinh nhật cần có ngày và
-  tháng có thật."; `people_person_height_range`, `people_person_weight_range` as in the
-  walk-through ("Cân nặng phải từ 20 đến 300 kg, hoặc để trống."); OnlyOneMe and
+  tháng có thật."; OnlyOneMe and
   `people_person_one_me` "Đã có một “Chính tôi” (xem cả trong thùng rác)."
   MeHasNoRelationship in [people.md](people.md) → Slice 1;
   InvalidAccountValue "Tài khoản cần có tên và ít nhất một trong handle, ID, link (bắt

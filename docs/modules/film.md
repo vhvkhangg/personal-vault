@@ -76,7 +76,7 @@ progress, a trashed one) with the canary in names, review and every text of an e
 
 ## Tests (written first)
 Create and update (formats, styles); the shared Work rules still hold for films
-(a film cannot drop one); a film has no progress and takes no run ([vault.md](vault.md) → Reading runs);
+(a film cannot drop one); a film has no progress;
 episodes (add a range, skip existing, the 500 cap, rename, remove, counts); filters and
 tags; hidden and trashed → 404 on every
 endpoint; search by review; admin through services and trash on
