@@ -9,7 +9,7 @@
 - `GET ledgerentry/mail/` on `localhost` redirects to the same page on `127.0.0.1`, before a file is chosen.
 - **The way back** `ledgerentry/mail/back/` (GET, **outside `admin_view`**, whose redirect to the login page would carry `code` and `state` in `next`): looks at login and permission itself, and without them exchanges nothing; `Referrer-Policy: no-referrer`, `no-store`; any exception too ends with a redirect to the clean address, and only its type is logged.
 - A logging filter cuts the query of the way back from the lines of the development server, in the message and its `args`.
-- `POST /api/bank-mail/read` (its path before the one with `{id}`): 200 `{entered, waiting, more}`; 409 while another run is going; 400 with the text of the spec for the rest, "Chưa kết nối với Gmail." included. `GET /api/bank-mail` gains `connection: {connected, reading_from, last_ok_at, problem}`, without the address.
+- `POST /api/bank-mail/read` (its path before the one with `{id}`): 200 `{entered, waiting, more}`; 409 while another run is going (`MailReadBusy` needs its own mapping: `config/api.py` answers 400 for every `VaultError`); 400 with the text of the spec for the rest, "Chưa kết nối với Gmail." included. `GET /api/bank-mail` gains `connection: {connected, reading_from, last_ok_at, problem}`, without the address.
 - Home box: the first texts of "When something is wrong", as the spec says.
 - The new pages and endpoints in the canary's lists (`test_admin_canary.py`, the endpoint probes) and in `test_api.py`.
 
