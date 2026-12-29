@@ -238,7 +238,7 @@ Known limits (three or more unusual events each, seen by the owner, nothing lost
 |:---|:---|
 | Google no longer accepts the key (password changed, six months unused, permission taken back) | Gmail cần kết nối lại nên chưa đọc được thư mới. (button "Kết nối lại": no new file needed) |
 | The key file no longer counts (client deleted, or its secret changed) | File chìa khóa này không còn dùng được: làm lại từ bước 1. |
-| Connected, no day chosen (after a restore) | Gmail đã kết nối nhưng chưa chọn ngày bắt đầu đọc thư. |
+| Connected, no day chosen (after a restore) | Gmail đã kết nối nhưng chưa chọn ngày bắt đầu đọc thư. (on the page a plain line, not a red box: it is the next step, not an error) |
 | Every run has failed for 3 days (counted from the first failed one; a machine that was off after a good run shows nothing) | App chưa đọc được thư từ 22/12/2026. (the last good run, or the day of connecting; then the last reason) |
 | No network, or Google answers with an error | Không kết nối được với Gmail. App tự thử lại sau 15 phút. |
 | No network, no answer or an unforeseen error while signing in; no network or no answer in "Xem thử" or while no day is chosen (the app does not try again by itself) | Không kết nối được với Gmail. Thử lại sau vài phút. |
