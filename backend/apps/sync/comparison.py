@@ -312,6 +312,8 @@ _PLACE_DIFFERS = "(khác nhau)"
 
 # Backup comparison and taking an old version back (docs/modules/sync.md → S9a, S9b).
 IN_TRASH_FIELD = f"{vault.ENTRY_ENTITY}.deleted_at"
+MEDIA_IN_TRASH_FIELD = "media.media.deleted_at"
+IN_TRASH_FIELDS = frozenset({IN_TRASH_FIELD, MEDIA_IN_TRASH_FIELD})
 NSFW_FIELD = f"{vault.ENTRY_ENTITY}.nsfw"
 NOT_COUNTED = STORED_PLACES | {f"{vault.ENTRY_ENTITY}.updated_at"}
 TAKE_BACK_NEVER_ASKED = frozenset(
@@ -319,7 +321,7 @@ TAKE_BACK_NEVER_ASKED = frozenset(
         NSFW_FIELD,
         f"{vault.ENTRY_ENTITY}.created_at",
         f"{vault.ENTRY_ENTITY}.updated_at",
-        IN_TRASH_FIELD,
+        *IN_TRASH_FIELDS,
         *STORED_PLACES,
         "vault.currency.code",
         "vault.currency.minor_units",
@@ -371,7 +373,11 @@ def plain_record(record: Record) -> Record:
 
 @sensitive_variables()
 def in_trash(record: Record | None) -> bool:
-    return record is not None and "entry" in record and record["entry"]["deleted_at"] is not None
+    if record is None:
+        return False
+    if "entry" in record:
+        return record["entry"]["deleted_at"] is not None
+    return record["row"].get("deleted_at") is not None
 
 
 class _IdsOnly:
@@ -401,7 +407,7 @@ def backup_rows(now: Shown, then: Shown) -> list[ComparisonRow]:
         if key in now and key in then:  # of a record gone or new, every row differs
             if key[1] in NOT_COUNTED:
                 differs = False
-            elif key[1] == IN_TRASH_FIELD:
+            elif key[1] in IN_TRASH_FIELDS:
                 differs = (here.text == EMPTY) != (there.text == EMPTY)
         choice = (
             _together(key[1])[0]

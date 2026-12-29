@@ -123,7 +123,7 @@ with the UI (Phase 9).
 ## Models
 | Model | Inherits | Fields | Notes |
 |:---|:---|:---|:---|
-| `Media` (ảnh) | — (one end: an entry) | `entry` (FK `vault.Entry`, CASCADE, "mục"), `is_primary` ("ảnh chính"), `content_type` ("định dạng", choices JPG `image/jpeg`, PNG `image/png`, WebP `image/webp`, GIF `image/gif`), `size` (bytes, "dung lượng"), `width` ("chiều rộng", px), `height` ("chiều cao", px), `sha256` (hex, 64), `created_at` ("ngày thêm"), `rev` | Unique (entry, sha256) "Ảnh này đã có trong mục."; one `is_primary` per entry (partial unique, "Mục này đã có ảnh chính."); ordered main first, then `created_at`, then id |
+| `Media` (ảnh) | — (one end: an entry) | `entry` (FK `vault.Entry`, CASCADE, "mục"), `is_primary` ("ảnh chính"), `content_type` ("định dạng", choices JPG `image/jpeg`, PNG `image/png`, WebP `image/webp`, GIF `image/gif`), `size` (bytes, "dung lượng"), `width` ("chiều rộng", px), `height` ("chiều cao", px), `sha256` (hex, 64), `created_at` ("ngày thêm"), `deleted_at` ("lúc bỏ vào thùng rác", null = live), `rev` | Unique (entry, sha256) "Ảnh này đã có trong mục."; one `is_primary` per entry (partial unique, "Mục này đã có ảnh chính."); one in the trash is never the main one ("Ảnh trong Thùng rác không thể là ảnh chính."); ordered main first, then `created_at`, then id |
 
 - A record with its own `rev`; it leaves its entry unstamped; read through
   `vault.visible_links(ends=("entry",))`. Purging the entry
@@ -174,7 +174,7 @@ hidden); not set up → 400 with the sync message.
 - Images carry no names, captions or text: nothing for search, dedup, export or RAG; no
   image counts anywhere in this slice.
 - The box "Mục" of the add page says "NSFW" at such an entry, as every box that offers entries does with the PIN: two entries can have the same name and kind.
-- Every picture byte goes through `get_media`; never a static file or a file URL. It is asked again once the bytes were read, or failed
+- Every picture byte goes through `get_media` (the small one through `get_small_media`, which also finds one in the trash); never a static file or a file URL. It is asked again once the bytes were read, or failed
   to be: an NSFW mark that a sync brings while Google Drive is slow gives the 404 of a hidden picture.
 - An uploaded file's name is never stored or logged; only a file error echoes it, to
   the same request.

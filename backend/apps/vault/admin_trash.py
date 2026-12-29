@@ -299,7 +299,7 @@ def empty_view(request: HttpRequest) -> HttpResponse:
         if summary.count == 0 or not posted_token or posted_token != summary.token:
             messages.warning(request, TRASH_STALE_MESSAGE)
             return HttpResponseRedirect(back_url)
-        refused_count = sum(source.empty(mode=mode) for source in trash_kinds.all_kinds())
+        refused_count = trash_kinds.empty_trash(mode=mode)
 
     if refused_count > 0:
         messages.warning(request, emptied_partial_message(refused_count))

@@ -336,6 +336,7 @@ TOGETHER = {
     ("finance.recurringturn.state", "finance.recurringturn.entry_id"),
     ("people.credit.role", "people.credit.character"),
     ("feed.article.url", "feed.article.site"),
+    ("media.media.is_primary", "media.media.deleted_at"),
 }  # fmt: skip
 
 
@@ -579,3 +580,65 @@ def test_bank_mail_name_never_shows_account_and_whole_mail_is_one_choice() -> No
     detail_rows = detail_of(hold("finance.bankmail", card_mail.pk, peer)).rows
     assert comparison.choices_of(detail_rows) == {"finance.bankmail.kind"}
     assert wallet.pk is not None
+
+
+def test_media_deleted_at_shows_label_and_readable_time_in_conflict_and_old_versions(
+    settings: Any, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime
+
+    from apps.media import services as media
+    from apps.media.tests.factories import configure_drive, upload
+    from apps.sync import old_versions, records
+    from apps.sync.services import Side
+    from apps.sync.services.open_backup import OpenBackup
+    from apps.sync.services.take_back import SeenNow, take_back
+
+    configure_drive(settings, tmp_path / "drive", monkeypatch)
+    at_trash = datetime(2026, 12, 29, 9, 40, tzinfo=UTC)  # 16:40 in Vietnam (+07)
+    story = make_fiction("Truyện có ảnh so sánh")
+    [photo] = media.add_media(story.pk, mode=PRIVATE, files=[upload()], now=NOW)
+    backup_records = {
+        (entity, pk): comparison.plain_record(rec) for entity, pk, rec in records.every_record()
+    }
+    opened = OpenBackup(name="2026-12-29-0900", local_time=NOW, records=backup_records)
+
+    media.trash_media(photo.pk, mode=PRIVATE, now=at_trash)
+
+    # Conflict page: label "Lúc bỏ vào thùng rác", readable time, grouped with "Ảnh chính".
+    peer = record_of("media.media", photo.pk)
+    peer["row"] |= {"is_primary": True, "deleted_at": None}
+    detail = detail_of(hold("media.media", photo.pk, peer))
+    by_field = {row.field: row for row in detail.rows}
+    assert by_field["Lúc bỏ vào thùng rác"].here == "29/12/2026 16:40"
+    assert by_field["Lúc bỏ vào thùng rác"].there == "—"
+    assert by_field["Lúc bỏ vào thùng rác"].differs is True
+    assert by_field["Ảnh chính"].here == "Không"
+    assert by_field["Ảnh chính"].there == "Có"
+    assert comparison.choices_of(detail.rows) == {"media.media.is_primary"}
+
+    # "Bản cũ": shows the field with readable time, state TRASHED, and taking back restores it.
+    Conflict.objects.filter(entity="media.media", entity_id=photo.pk).delete()
+    version = old_versions.old_version(opened, "media.media", photo.pk, mode=PRIVATE)
+    assert version is not None
+    assert (version.state, version.is_open_here, version.is_in_trash) == (
+        old_versions.State.TRASHED,
+        False,
+        True,
+    )
+    old_by_field = {row.field: row for row in version.rows}
+    assert old_by_field["Lúc bỏ vào thùng rác"].here == "29/12/2026 16:40"
+    assert old_by_field["Lúc bỏ vào thùng rác"].there == "—"
+    assert version.rev is not None
+    take_back(
+        opened,
+        "media.media",
+        photo.pk,
+        picks={"media.media.is_primary": Side.THERE},
+        seen=SeenNow(version.rev, version.is_nsfw, version.lost_links),
+        mode=PRIVATE,
+        still_private=lambda: True,
+        now=at_trash,
+    )
+    photo.refresh_from_db()
+    assert (photo.deleted_at, photo.is_primary) == (None, True)

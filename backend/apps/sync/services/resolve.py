@@ -113,7 +113,8 @@ class TakeLinkDeleted(CannotTake):
 class TakeClash(CannotTake):
     public_message = (
         "Chưa lấy được bản máy kia: nó trùng hoặc vướng một bản ghi ở máy này. "
-        "Sửa hoặc xóa bản ghi đó trước, hoặc chọn “Giữ bản máy này”."
+        "Sửa hoặc xóa bản ghi đó trước (đang ở trong Thùng rác thì xóa hẳn ở đó), "
+        "hoặc chọn “Giữ bản máy này”."
     )
 
 

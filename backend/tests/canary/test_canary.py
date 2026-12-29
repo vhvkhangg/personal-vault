@@ -125,7 +125,11 @@ PICTURE_PROBES = [
     probe for probe in REAL_PROBES if probe.endpoint[1].startswith("/api/media/{media_id}/")
 ]
 # Writes that really delete PRIVATE rows in PRIVATE mode (then rolled back).
-PURGES = {("DELETE", "/api/trash/{entry_id}"), ("POST", "/api/trash/empty")}
+PURGES = {
+    ("DELETE", "/api/trash/{entry_id}"),
+    ("POST", "/api/trash/empty"),
+    ("DELETE", "/api/media/trash/{media_id}"),
+}
 
 
 def probe_name(probe: Probe) -> str:
@@ -628,16 +632,20 @@ LIST_PROBES = [
     )
 ]
 # These list every kind; the list of a kind that cannot be NSFW is the same in the section.
-LISTS_OF_ALL_KINDS = LIST_ENDPOINTS | {("GET", "/api/entries"), ("GET", "/api/trash")}
+LISTS_OF_ALL_KINDS = LIST_ENDPOINTS | {
+    ("GET", "/api/entries"),
+    ("GET", "/api/trash"),
+    ("GET", "/api/media/trash"),
+}
 
 
-def _listed_ids(data: Any) -> set[str]:
+def _listed_ids(data: Any, *, key: str = "id") -> set[str]:
     """The ids of a list answer: its `items`, the `items` of its `groups`, or its rows."""
     if isinstance(data, list):
-        return {str(row["id"]) for row in data if "id" in row}
-    found = _listed_ids(data.get("items", []))
+        return {str(row[key]) for row in data if key in row}
+    found = _listed_ids(data.get("items", []), key=key)
     for group in data.get("groups", []):
-        found |= _listed_ids(group)
+        found |= _listed_ids(group, key=key)
     return found
 
 
@@ -648,10 +656,11 @@ def test_no_list_of_the_section_holds_a_normal_entry(
 ) -> None:
     unlock(owner)
     shown: set[str] = set()
+    key = "entry_id" if probe.endpoint == ("GET", "/api/media/trash") else "id"
     for request in all_requests(probe, fixtures):
         response = send(owner, probe, in_section(request))
         assert response.status_code == 200
-        shown |= _listed_ids(response.json())
+        shown |= _listed_ids(response.json(), key=key)
     normal = Entry.objects.filter(pk__in=shown, nsfw=False)
     kinds = set(normal.values_list("kind", flat=True))
     if probe.endpoint not in LISTS_OF_ALL_KINDS:
@@ -935,8 +944,11 @@ def test_the_purges_are_write_probes() -> None:
 def test_write_probes_leave_the_fixtures_as_they_were(
     probe: Probe, owner: Client, fixtures: Fixtures
 ) -> None:
-    def state() -> list[tuple[object, ...]]:
-        return list(Entry.objects.order_by("pk").values_list("pk", "deleted_at", "rev"))
+    def state() -> tuple[list[tuple[object, ...]], list[tuple[object, ...]]]:
+        return (
+            list(Entry.objects.order_by("pk").values_list("pk", "deleted_at", "rev")),
+            list(Media.objects.order_by("pk").values_list("pk", "deleted_at", "is_primary", "rev")),
+        )
 
     before = state()
     scan_public([probe], fixtures, owner, states=("public",))  # the main scan does all states

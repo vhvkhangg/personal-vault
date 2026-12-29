@@ -344,6 +344,24 @@ def test_a_place_page_is_not_sent_once_the_pin_ended(
     assert_pin_page(owner.get(edit), back_to=edit)
 
 
+def test_trashed_picture_does_not_show_on_place_page_until_restored(
+    owner: Client, settings: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    place = make_place("Quán có ảnh vào thùng rác")
+    configure_drive(settings, tmp_path, monkeypatch)
+    [photo] = media.add_media(place.pk, mode=PRIVATE, files=[upload()])
+    edit = f"{LIST}{place.pk}/change/"
+    assert f"/api/media/{photo.pk}/small" in owner.get(edit).content.decode()
+
+    media.trash_media(photo.pk, mode=PRIVATE, now=T0)
+    after_trash = owner.get(edit).content.decode()
+    assert f"/api/media/{photo.pk}/small" not in after_trash
+    assert "Chưa có ảnh." in after_trash
+
+    media.restore_media(photo.pk, mode=PRIVATE)
+    assert f"/api/media/{photo.pk}/small" in owner.get(edit).content.decode()
+
+
 def test_place_address_truncates_and_deletion_moves_to_trash(owner: Client) -> None:
     place = make_place(street="A" * 70)
     assert f">{'A' * 60}…</td>" in owner.get(LIST).content.decode()

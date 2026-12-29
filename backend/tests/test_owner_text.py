@@ -373,6 +373,7 @@ vault.Currency|name_en|tên tiếng Anh|Ví dụ: Vietnamese dong.
 vault.Country vault.Language vault.Currency|common|thường dùng|Bật: đứng đầu danh sách chọn.
 location.Place|last_visited_on|ghé gần nhất|Ví dụ: 20/12/2026, 12/2026 hoặc 2026. \
 Lần sau ghé lại thì sửa ngày ở đây. Điền ngày thì trạng thái tự thành Đã đến.
+media.Media|deleted_at|lúc bỏ vào thùng rác
 """
 
 
@@ -818,3 +819,18 @@ def test_trash_page_owner_texts_match_the_spec() -> None:
         "Xóa hẳn cả 12 mục đang hiện trong Thùng rác (mọi trang)? Không lấy lại được."
     )
     assert admin_trash.emptied_partial_message(1) == "Đã dọn thùng rác, trừ 1 mục chưa xóa được."
+
+
+def test_media_trash_owner_texts_match_the_spec() -> None:
+    from apps.media import admin as media_admin
+    from apps.media import errors as media_errors
+    from apps.media.models import TRASHED_PRIMARY_MESSAGE
+
+    assert media_admin.TRASH_ONE_QUESTION == "Bỏ ảnh này vào Thùng rác?"
+    assert media_admin.TRASH_MANY_QUESTION == "Bỏ những ảnh này vào Thùng rác?"
+    assert media_admin.TRASHED_MESSAGE == "Đã bỏ ảnh vào Thùng rác."
+    assert (
+        media_errors.PictureInTrash.public_message
+        == "Ảnh này đang ở trong Thùng rác. Khôi phục nó thay vì thêm lại."
+    )
+    assert TRASHED_PRIMARY_MESSAGE == "Ảnh trong Thùng rác không thể là ảnh chính."

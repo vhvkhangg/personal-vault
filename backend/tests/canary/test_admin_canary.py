@@ -59,7 +59,7 @@ from apps.sync.tests.conftest import SerializeCopy
 from apps.sync.tests.laptop import NOW, item, record_now, with_rev
 from apps.vault import admin_trash as trash_urls
 from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, Tag, TagGroup, WorkArc
-from apps.vault.selectors import NSFW_EXACT_MESSAGE, record_token
+from apps.vault.selectors import NSFW_EXACT_MESSAGE, record_token, state_token
 from shared.clock import SystemClock
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
@@ -381,6 +381,7 @@ def _trash_list_asks(_: Fixtures) -> list[Ask]:
         ("/admin/trash/", None),
         ("/admin/trash/?kind=fiction.fiction", None),
         ("/admin/trash/?kind=collection.collection", None),
+        ("/admin/trash/?kind=media.media", None),
         ("/admin/trash/?kind=unknown.kind", None),
         ("/admin/trash/?page=2", None),
     ]
@@ -1733,13 +1734,29 @@ def test_trash_page_questions_and_actions_hide_nsfw_and_show_canary_with_pin(
             "pk", flat=True
         )
     )
+    hidden_media_ids = set(
+        Media.objects.filter(
+            pk__in=fixtures.private_ids, entry__deleted_at__isnull=True, deleted_at__isnull=False
+        ).values_list("pk", flat=True)
+    )
     assert hidden_ids
-    public_count = Entry.objects.filter(nsfw=False, deleted_at__isnull=False).count()
-    total_count = Entry.objects.filter(deleted_at__isnull=False).count()
+    assert hidden_media_ids
+    public_count = (
+        Entry.objects.filter(nsfw=False, deleted_at__isnull=False).count()
+        + Media.objects.filter(
+            entry__nsfw=False, entry__deleted_at__isnull=True, deleted_at__isnull=False
+        ).count()
+    )
+    total_count = (
+        Entry.objects.filter(deleted_at__isnull=False).count()
+        + Media.objects.filter(entry__deleted_at__isnull=True, deleted_at__isnull=False).count()
+    )
     assert total_count > public_count > 0
 
     # PUBLIC: hidden id in every row action answers identically to an unknown id.
     hidden_token = record_token((hidden,))
+    hidden_media = Media.objects.get(pk=next(iter(hidden_media_ids)))
+    hidden_media_token = state_token((("media.media", hidden_media.pk, hidden_media.rev, True),))
     for path in ("/admin/trash/restore/", "/admin/trash/delete/confirm/", "/admin/trash/delete/"):
         h_status, h_text = _send(owner, (path, _trash_item_post(hidden.pk, hidden_token)))
         h_follow = _send(owner, ("/admin/trash/", None))
@@ -1748,6 +1765,20 @@ def test_trash_page_questions_and_actions_hide_nsfw_and_show_canary_with_pin(
         assert (h_status, h_text) == (u_status, u_text), path
         assert h_follow == u_follow, path
         assert _leaks(h_follow[1], ("/admin/trash/", None), secrets) == []
+        hm_post = {
+            "pv_mode": "PUBLIC",
+            "trash_kind": "media.media",
+            "id": str(hidden_media.pk),
+            "pv_state": hidden_media_token,
+        }
+        um_post = {**hm_post, "id": str(fixtures.missing_id)}
+        hm_status, hm_text = _send(owner, (path, hm_post))
+        hm_follow = _send(owner, ("/admin/trash/", None))
+        um_status, um_text = _send(owner, (path, um_post))
+        um_follow = _send(owner, ("/admin/trash/", None))
+        assert (hm_status, hm_text) == (um_status, um_text), path
+        assert hm_follow == um_follow, path
+        assert _leaks(hm_follow[1], ("/admin/trash/", None), secrets) == []
 
     # PUBLIC: live write actions on public rows and emptying keep all NSFW trashed rows.
     with transaction.atomic():
@@ -1812,13 +1843,20 @@ def test_trash_page_questions_and_actions_hide_nsfw_and_show_canary_with_pin(
                 "pk", flat=True
             )
         )
+        remaining_media = set(
+            Media.objects.filter(pk__in=hidden_media_ids, deleted_at__isnull=False).values_list(
+                "pk", flat=True
+            )
+        )
         assert remaining_hidden == hidden_ids
+        assert remaining_media == hidden_media_ids
         transaction.set_rollback(True)
 
-    # Positive control with the PIN: list, delete question, and empty question see NSFW entries.
+    # Positive control with the PIN: list, delete question, and empty question see NSFW items.
     unlock(owner)
     _, list_html = _send(owner, ("/admin/trash/", None))
     assert CANARY in list_html
+    assert str(hidden_media.pk) in list_html
     q_status, q_html = _send(
         owner,
         (
@@ -1833,6 +1871,20 @@ def test_trash_page_questions_and_actions_hide_nsfw_and_show_canary_with_pin(
     )
     assert q_status == 200
     assert CANARY in q_html
+    qm_status, qm_html = _send(
+        owner,
+        (
+            "/admin/trash/delete/confirm/",
+            {
+                "pv_mode": "PRIVATE",
+                "trash_kind": "media.media",
+                "id": str(hidden_media.pk),
+                "pv_state": hidden_media_token,
+            },
+        ),
+    )
+    assert qm_status == 200
+    assert CANARY in qm_html
     eq_status, eq_html = _send(owner, ("/admin/trash/empty/confirm/", {"pv_mode": "PRIVATE"}))
     assert eq_status == 200
     assert f"Xóa hẳn cả {total_count} mục đang hiện trong Thùng rác" in eq_html

@@ -14,7 +14,15 @@ from shared.privacy import PrivacyMode
 
 def media_rows(*, mode: PrivacyMode) -> QuerySet[Media]:
     rows = vault.visible_links(Media.objects.all(), mode=mode, ends=("entry",))
-    return rows.order_by("-created_at", "-id")
+    return rows.filter(deleted_at__isnull=True).order_by("-created_at", "-id")
+
+
+def trashed_media_rows(*, mode: PrivacyMode, only_nsfw: bool = False) -> QuerySet[Media]:
+    """Trashed pictures of live entries this mode sees, newest deletion first."""
+    rows = vault.visible_links(Media.objects.all(), mode=mode, ends=("entry",))
+    if only_nsfw:
+        rows = rows.filter(entry__nsfw=True)
+    return rows.filter(deleted_at__isnull=False).order_by("-deleted_at", "-id")
 
 
 def list_media(entry_id: UUID, *, mode: PrivacyMode) -> list[Media]:
@@ -26,6 +34,25 @@ def list_media(entry_id: UUID, *, mode: PrivacyMode) -> list[Media]:
 
 def get_media(media_id: UUID, *, mode: PrivacyMode) -> Media:
     row = media_rows(mode=mode).filter(pk=media_id).first()
+    if row is None:
+        raise MediaNotFound
+    return row
+
+
+def get_trashed_media(media_id: UUID, *, mode: PrivacyMode) -> Media:
+    row = trashed_media_rows(mode=mode).filter(pk=media_id).first()
+    if row is None:
+        raise MediaNotFound
+    return row
+
+
+def get_small_media(media_id: UUID, *, mode: PrivacyMode) -> Media:
+    """A live or trashed picture of a live entry this mode sees (for its small picture)."""
+    row = (
+        vault.visible_links(Media.objects.all(), mode=mode, ends=("entry",))
+        .filter(pk=media_id)
+        .first()
+    )
     if row is None:
         raise MediaNotFound
     return row
@@ -73,14 +100,38 @@ def page_notes(*, mode: PrivacyMode) -> list[str]:
 
 
 def has_picture(entry_id: UUID, digest: str, *, mode: PrivacyMode) -> bool:
-    """Whether this entry already has a picture with these bytes."""
+    """Whether this entry already has a live picture with these bytes."""
     return media_rows(mode=mode).filter(entry_id=entry_id, sha256=digest).exists()
 
 
-def admin_rows(*, mode: PrivacyMode) -> QuerySet[Media]:
+def has_trashed_picture(entry_id: UUID, digest: str, *, mode: PrivacyMode) -> bool:
+    """Whether this entry already has a picture with these bytes in the trash."""
+    return trashed_media_rows(mode=mode).filter(entry_id=entry_id, sha256=digest).exists()
+
+
+def _with_entry_name(rows: QuerySet[Media], *, mode: PrivacyMode) -> QuerySet[Media]:
     entries = vault.entry_rows(Entry.objects.filter(pk=OuterRef("entry_id")), mode=mode)
-    return (
-        media_rows(mode=mode)
-        .select_related("entry")
-        .annotate(**{vault.PRIMARY_NAME: Subquery(entries.values(vault.PRIMARY_NAME)[:1])})
+    return rows.select_related("entry").annotate(
+        **{vault.PRIMARY_NAME: Subquery(entries.values(vault.PRIMARY_NAME)[:1])}
     )
+
+
+def admin_rows(*, mode: PrivacyMode) -> QuerySet[Media]:
+    return _with_entry_name(media_rows(mode=mode), mode=mode)
+
+
+def trashed_admin_rows(*, mode: PrivacyMode) -> QuerySet[Media]:
+    return _with_entry_name(trashed_media_rows(mode=mode), mode=mode)
+
+
+def get_trashed_admin_media(media_id: UUID, *, mode: PrivacyMode) -> Media | None:
+    return trashed_admin_rows(mode=mode).filter(pk=media_id).first()
+
+
+def trashed_summary(*, mode: PrivacyMode) -> tuple[int, str]:
+    """Count and state token of trashed pictures of live entries visible in `mode`."""
+    rows = list(
+        trashed_media_rows(mode=mode).order_by("id").values_list("id", "rev", "entry__nsfw")
+    )
+    parts = [("media.media", pk, rev, nsfw) for pk, rev, nsfw in rows]
+    return len(rows), vault.state_token(parts)

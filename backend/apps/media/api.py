@@ -1,14 +1,16 @@
 from uuid import UUID
 
+from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.urls import reverse
 from ninja import File, Form, Router, Status, UploadedFile
+from ninja.pagination import LimitOffsetPagination, paginate
 
 from apps.media import selectors, services
 from apps.media.models import ContentType, Media
-from apps.media.schemas import MediaErrorOut, MediaOut, MediaPatch
+from apps.media.schemas import MediaErrorOut, MediaOut, MediaPatch, MediaTrashOut
 from apps.vault.schemas import ErrorOut
-from shared.privacy import PrivacyMode, request_mode
+from shared.privacy import PrivacyMode, nsfw_only, request_mode
 
 router = Router(tags=["media"])
 EXTENSIONS = {
@@ -36,14 +38,43 @@ def add_media(
     return Status(201, services.add_media(entry, mode=request_mode(request), files=files or []))
 
 
+@router.get(
+    "/trash",
+    response=list[MediaTrashOut],
+    summary="Trashed pictures of visible entries",
+)
+@paginate(LimitOffsetPagination)
+def list_media_trash(request: HttpRequest) -> QuerySet[Media]:
+    return selectors.trashed_media_rows(mode=request_mode(request), only_nsfw=nsfw_only(request))
+
+
+@router.post(
+    "/trash/{media_id}/restore",
+    response={200: MediaOut, 404: ErrorOut},
+    summary="Restore a trashed picture",
+)
+def restore_media(request: HttpRequest, media_id: UUID) -> Media:
+    return services.restore_media(media_id, mode=request_mode(request))
+
+
+@router.delete(
+    "/trash/{media_id}",
+    response={204: None, 404: ErrorOut},
+    summary="Delete a trashed picture for good",
+)
+def purge_media(request: HttpRequest, media_id: UUID) -> Status[None]:
+    services.purge_media(media_id, mode=request_mode(request))
+    return Status(204, None)
+
+
 @router.patch("/{media_id}", response={200: MediaOut, 400: ErrorOut, 404: ErrorOut})
 def set_primary(request: HttpRequest, media_id: UUID, payload: MediaPatch) -> Media:
     return services.set_primary(media_id, mode=request_mode(request), primary=payload.is_primary)
 
 
 @router.delete("/{media_id}", response={204: None, 404: ErrorOut})
-def delete_media(request: HttpRequest, media_id: UUID) -> Status[None]:
-    services.delete_media(media_id, mode=request_mode(request))
+def trash_media(request: HttpRequest, media_id: UUID) -> Status[None]:
+    services.trash_media(media_id, mode=request_mode(request))
     return Status(204, None)
 
 
@@ -53,8 +84,17 @@ def _picture_response(request: HttpRequest, media_id: UUID, *, small: bool) -> H
         mode is PrivacyMode.PRIVATE
         and (request.headers.get("Sec-Fetch-Dest") or "").strip().lower() == "document"
     ):
-        selectors.get_media(media_id, mode=mode)
-        return HttpResponseRedirect(reverse("admin:media_media_change", args=[media_id]))
+        row = (
+            selectors.get_small_media(media_id, mode=mode)
+            if small
+            else selectors.get_media(media_id, mode=mode)
+        )
+        target = (
+            reverse("trash:list")
+            if row.deleted_at is not None
+            else reverse("admin:media_media_change", args=[media_id])
+        )
+        return HttpResponseRedirect(target)
     picture = services.read_picture(media_id, mode=mode, small=small)
     response = HttpResponse(picture.data, content_type=picture.content_type)
     filename = f"{media_id}.{EXTENSIONS[ContentType(picture.content_type)]}"

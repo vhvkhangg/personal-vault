@@ -247,7 +247,8 @@ def test_peer_story_delete_with_new_or_edited_image_is_held_and_resolves(
             assert closed.closed_how == ConflictClosed.RESOLVED_THERE
 
     else:  # delete_by_hand
-        media_services.delete_media(photo.pk, mode=PRIVATE)
+        media_services.trash_media(photo.pk, mode=PRIVATE, now=NOW)
+        media_services.purge_media(photo.pk, mode=PRIVATE)
         services.sync_now(now=NOW)
         assert not Entry.objects.filter(pk=story.pk).exists()
         assert not Media.objects.filter(pk=photo.pk).exists()
@@ -630,7 +631,8 @@ def test_two_deletes_with_different_lists_resend_and_send_back_carry_current_lis
     assert services.sync_now(now=NOW).applied == 1
     conflict = _open_conflict(story.pk)
     services.keep_here(conflict.pk, mode=PRIVATE, seen=_seen(conflict), now=NOW)
-    media_services.delete_media(photo_a.pk, mode=PRIVATE)
+    media_services.trash_media(photo_a.pk, mode=PRIVATE, now=NOW)
+    media_services.purge_media(photo_a.pk, mode=PRIVATE)
     [photo_b] = media_services.add_media(
         story.pk, mode=PRIVATE, files=[upload(data=picture_bytes(color="blue"))]
     )
@@ -894,7 +896,8 @@ def test_restore_goes_through_when_laptop_deleted_image_and_we_deleted_story(
     # Laptop deletes the image.
     _switch(desktop_db, laptop_db)
     assert services.sync_now(now=NOW).applied == 1
-    media_services.delete_media(photo.pk, mode=PRIVATE)
+    media_services.trash_media(photo.pk, mode=PRIVATE, now=NOW)
+    media_services.purge_media(photo.pk, mode=PRIVATE)
     assert services.sync_now(now=NOW).sent == 1
 
     # Desktop pulls laptop's image delete, then deletes the story (its took list is empty).
@@ -1082,7 +1085,8 @@ def test_confirmation_page_shows_counts_and_is_stale_when_new_here_changes(
     elif mutation == "edited":
         media_services.set_primary(photo.pk, mode=PRIVATE, primary=False)
     else:  # swapped: same count (1 image), different image
-        media_services.delete_media(photo.pk, mode=PRIVATE)
+        media_services.trash_media(photo.pk, mode=PRIVATE, now=NOW)
+        media_services.purge_media(photo.pk, mode=PRIVATE)
         media_services.add_media(
             person.pk,
             mode=PRIVATE,
@@ -1112,7 +1116,8 @@ def test_legacy_conflict_without_took_key_is_retried_and_resolved(desktop: Path)
     legacy.pop("took")
     Conflict.objects.filter(pk=conflict.pk).update(incoming=json.dumps(legacy))
 
-    media_services.delete_media(photo.pk, mode=PRIVATE)
+    media_services.trash_media(photo.pk, mode=PRIVATE, now=NOW)
+    media_services.purge_media(photo.pk, mode=PRIVATE)
     services.apply_received(now=NOW)
     assert not Entry.objects.filter(pk=story.pk).exists()
     assert Conflict.objects.get(pk=conflict.pk).closed_at is not None

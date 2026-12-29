@@ -65,6 +65,8 @@ def _prepare(
             raise errors.DuplicatePicture(name)
         if selectors.has_picture(entry_id, digest, mode=mode):
             raise errors.DuplicatePicture(name)
+        if selectors.has_trashed_picture(entry_id, digest, mode=mode):
+            raise errors.PictureInTrash(name)
         try:
             small = adapters.small_picture(data)
         except errors.DamagedPicture:
@@ -126,6 +128,8 @@ def add_media(
                 except IntegrityError:
                     if selectors.has_picture(entry_id, row.sha256, mode=mode):
                         raise errors.DuplicatePicture(picture.file.name or "") from None
+                    if selectors.has_trashed_picture(entry_id, row.sha256, mode=mode):
+                        raise errors.PictureInTrash(picture.file.name or "") from None
                     raise
     return rows
 
@@ -146,8 +150,39 @@ def set_primary(media_id: UUID, *, mode: PrivacyMode, primary: bool) -> Media:
 
 
 @transaction.atomic
-def delete_media(media_id: UUID, *, mode: PrivacyMode) -> None:
-    vault.delete_record(selectors.get_media(media_id, mode=mode))
+def trash_media(media_id: UUID, *, mode: PrivacyMode, now: datetime | None = None) -> Media:
+    row = selectors.get_media(media_id, mode=mode)
+    row.deleted_at = now or vault.clock.now()
+    fields: list[str] = ["deleted_at"]
+    if row.is_primary:
+        row.is_primary = False
+        fields.append("is_primary")
+    vault.save_record(row, fields=fields)
+    return row
+
+
+@transaction.atomic
+def restore_media(media_id: UUID, *, mode: PrivacyMode) -> Media:
+    row = selectors.get_trashed_media(media_id, mode=mode)
+    row.deleted_at = None
+    fields: list[str] = ["deleted_at"]
+    if selectors.main_image(row.entry_id, mode=mode) is None:
+        row.is_primary = True
+        fields.append("is_primary")
+    vault.save_record(row, fields=fields)
+    return row
+
+
+@transaction.atomic
+def purge_media(media_id: UUID, *, mode: PrivacyMode) -> None:
+    vault.delete_record(selectors.get_trashed_media(media_id, mode=mode))
+
+
+@transaction.atomic
+def empty_media_trash(*, mode: PrivacyMode, only_nsfw: bool = False) -> None:
+    """Purge every trashed picture of a live entry this mode sees (or only NSFW ones)."""
+    for row in selectors.trashed_media_rows(mode=mode, only_nsfw=only_nsfw):
+        vault.delete_record(row)
 
 
 @dataclass(frozen=True)
@@ -189,11 +224,12 @@ def _read_picture(row: Media, *, small: bool) -> Picture:
 
 
 def read_picture(media_id: UUID, *, mode: PrivacyMode, small: bool) -> Picture:
-    row = selectors.get_media(media_id, mode=mode)
+    lookup = selectors.get_small_media if small else selectors.get_media
+    row = lookup(media_id, mode=mode)
     try:
         return _read_picture(row, small=small)
     finally:  # reading may take long: a picture hidden meanwhile is not found, nor its error told
-        selectors.get_media(media_id, mode=mode)
+        lookup(media_id, mode=mode)
 
 
 def picture_problem(media: Media) -> str | None:

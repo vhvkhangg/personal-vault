@@ -606,7 +606,7 @@ An amount reads as money with its currency ("1500.00 USD"), as its module regist
 | Link not here yet | Chưa lấy được bản máy kia: thiếu một bản ghi mà nó liên kết tới. Chờ bản ghi đó đồng bộ về rồi chọn lại. |
 | Delete here not sent | Chưa lấy được bản máy kia: máy này vừa xóa bản ghi và chưa gửi đi. Đồng bộ trước rồi chọn lại. |
 | Links a record deleted here | Chưa lấy được bản máy kia: nó liên kết tới một bản ghi đã xóa ở máy này. Chọn “Giữ bản máy này” để xóa nó ở máy kia. |
-| Clash or protected link | Chưa lấy được bản máy kia: nó trùng hoặc vướng một bản ghi ở máy này. Sửa hoặc xóa bản ghi đó trước, hoặc chọn “Giữ bản máy này”. |
+| Clash or protected link | Chưa lấy được bản máy kia: nó trùng hoặc vướng một bản ghi ở máy này. Sửa hoặc xóa bản ghi đó trước (đang ở trong Thùng rác thì xóa hẳn ở đó), hoặc chọn “Giữ bản máy này”. |
 | Stored version not readable | Bản máy kia có dữ liệu mà app này không nhận, nên chỉ giữ được bản máy này. |
 
 ### Code

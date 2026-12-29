@@ -356,6 +356,21 @@ PROBES = [
         mutates=True,
         differential=True,
     ),
+    Probe(endpoint=("GET", "/api/media/trash"), path="/api/media/trash", returns_data=True),
+    Probe(
+        endpoint=("POST", "/api/media/trash/{media_id}/restore"),
+        path=f"/api/media/trash/{ID}/restore",
+        returns_data=True,
+        mutates=True,
+        differential=True,
+    ),
+    Probe(
+        endpoint=("DELETE", "/api/media/trash/{media_id}"),
+        path=f"/api/media/trash/{ID}",
+        returns_data=False,
+        mutates=True,
+        differential=True,
+    ),
     *(
         Probe(
             endpoint=("GET", f"/api/media/{{media_id}}/{kind}"),
@@ -1946,6 +1961,8 @@ ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {
     "/api/media/{media_id}": (Media,),
     "/api/media/{media_id}/file": (Media,),
     "/api/media/{media_id}/small": (Media,),
+    "/api/media/trash/{media_id}": (Media,),
+    "/api/media/trash/{media_id}/restore": (Media,),
 }
 MODULE_LISTS = (
     "/api/entries",

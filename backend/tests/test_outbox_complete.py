@@ -616,7 +616,16 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
         ("add_media", lambda: put("photo", media.add_media(ctx["story"].pk, mode=PRIVATE,
             files=[upload(), upload(data=private_picture())], now=T0)[1])),
         ("set_primary", lambda: media.set_primary(ctx["photo"].pk, mode=PRIVATE, primary=True)),
-        ("delete_media", lambda: media.delete_media(ctx["photo"].pk, mode=PRIVATE)),
+        ("trash_media", lambda: media.trash_media(ctx["photo"].pk, mode=PRIVATE, now=T0)),
+        ("restore_media", lambda: media.restore_media(ctx["photo"].pk, mode=PRIVATE)),
+        ("purge_media", lambda: [
+            media.trash_media(ctx["photo"].pk, mode=PRIVATE, now=T0),
+            media.purge_media(ctx["photo"].pk, mode=PRIVATE)]),
+        ("empty_media_trash", lambda: [
+            put("extra_photo", media.add_media(ctx["story"].pk, mode=PRIVATE,
+                files=[upload(data=private_picture(color="blue"))], now=T0)[0]),
+            media.trash_media(ctx["extra_photo"].pk, mode=PRIVATE, now=T0),
+            media.empty_media_trash(mode=PRIVATE)]),
         ("set_rating", lambda: vault.set_rating(ctx["story"].pk, mode=PRIVATE, rating=8, now=T0)),
         ("set_favorite", lambda: vault.set_favorite(
             ctx["story"].pk, mode=PRIVATE, favorite=True, now=T0)),

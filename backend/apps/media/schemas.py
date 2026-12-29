@@ -14,6 +14,11 @@ class MediaOut(Schema):
     created_at: datetime
 
 
+class MediaTrashOut(MediaOut):
+    entry_id: UUID
+    deleted_at: datetime
+
+
 class MediaPatch(Schema):
     is_primary: bool
 

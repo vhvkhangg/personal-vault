@@ -1563,7 +1563,8 @@ def test_deleted_resent_image_conflict_closes_after_restore(
         seen=services.Seen(here=local_story_rev, there=gone_rev, new_here=detail.new_here_digest),
         now=NOW,
     )
-    media_services.delete_media(photo.pk, mode=PRIVATE)
+    media_services.trash_media(photo.pk, mode=PRIVATE, now=NOW)
+    media_services.purge_media(photo.pk, mode=PRIVATE)
     assert services.sync_now(now=NOW).sent == 2
     _save_test_db(restore_files)
 

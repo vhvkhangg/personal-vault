@@ -13,10 +13,13 @@ from apps.media.services.pictures import (
     Picture,
     add_media,
     check_upload_size,
-    delete_media,
+    empty_media_trash,
     picture_problem,
+    purge_media,
     read_picture,
+    restore_media,
     set_primary,
+    trash_media,
 )
 
 __all__ = [
@@ -26,11 +29,14 @@ __all__ = [
     "Picture",
     "add_media",
     "check_upload_size",
-    "delete_media",
+    "empty_media_trash",
     "keep_pictures",
     "original_path",
     "picture_problem",
+    "purge_media",
     "read_picture",
+    "restore_media",
     "set_primary",
     "small_path",
+    "trash_media",
 ]

@@ -14,7 +14,7 @@ from django.http import HttpRequest
 from ninja import Query, Router, Status
 from ninja.pagination import LimitOffsetPagination, paginate
 
-from apps.vault import selectors, services
+from apps.vault import selectors, services, trash_kinds
 from apps.vault.models import Entry, EntryName, ReferenceItem, Tag, WorkArc
 from apps.vault.schemas import (
     MAX_TAG_FILTER,
@@ -135,8 +135,8 @@ def list_trash(request: HttpRequest) -> QuerySet[Entry]:
 def empty_trash(request: HttpRequest) -> Status[None]:
     # Registered before "/{entry_id}": the other way round, "/trash/empty" matched that
     # route and answered 405 (seen in test_trash_api).
-    # No count in the answer: PUBLIC mode must not learn how many NSFW entries remain.
-    services.empty_trash(mode=request_mode(request), only_nsfw=nsfw_only(request))
+    # No count in the answer: PUBLIC mode must not learn how many NSFW items remain.
+    trash_kinds.empty_trash(mode=request_mode(request), only_nsfw=nsfw_only(request))
     return Status(204, None)
 
 

@@ -80,8 +80,11 @@ def test_admin_adds_poster_then_adds_batch_and_can_change_or_delete(
     two.refresh_from_db()
     assert not one.is_primary
     assert two.is_primary
-    assert owner.post(f"{LIST}{one.pk}/delete/", {"post": "yes"}).status_code == 302
-    assert not Media.objects.filter(pk=one.pk).exists()
+    trashed = owner.post(f"{LIST}{one.pk}/delete/", {"post": "yes"}, follow=True)
+    assert "Đã bỏ ảnh vào Thùng rác." in trashed.content.decode()
+    one.refresh_from_db()
+    assert one.deleted_at is not None
+    assert not one.is_primary
     assert (drive / services.original_path(one)).is_file()
 
 

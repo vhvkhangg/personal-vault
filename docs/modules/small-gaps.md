@@ -145,7 +145,7 @@ Adding pictures from an entry's page leads back to that page. Captions join the 
 
 ## 6. Dates in the API
 One shared type (`shared/api_date.py`) for every date the API takes: text `YYYY-MM-DD`, nothing else. Today `0` and `"0"` are read as 01/01/1970 (tested with the installed Pydantic 2.14.4, 2026-12-29). Refused: "Ngày ghi như 2026-12-29."
-- For the inputs of `finance` and `people`; `published_at` of an article, which has a time, takes `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM[:SS]` with an optional zone, never a number.
+- For the inputs of `finance` and `people`; `published_at` of an article, which has a time, takes `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM[:SS]` with an optional zone, never a number ("Ngày ghi như 2026-12-29 hoặc 2026-12-29T08:30.").
 - An architecture test refuses a plain `date` or `datetime` in an input schema. The partial date of a place's last visit is text with its own rule ([location.md](location.md) → Rules) and stays.
 
 ## API

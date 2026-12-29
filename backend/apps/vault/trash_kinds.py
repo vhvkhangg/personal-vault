@@ -13,6 +13,8 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
+from django.db import transaction
+
 from apps.vault import selectors, services
 from apps.vault.models import Entry
 from apps.vault.selectors import PRIMARY_NAME, EntryNotFound
@@ -33,6 +35,7 @@ class TrashLine:
     kind_label: str
     deleted_at: datetime
     token: str
+    small_url: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,7 +79,7 @@ class TrashKind(Protocol):
 
     def purge(self, item_id: UUID, *, mode: PrivacyMode) -> None: ...
 
-    def empty(self, *, mode: PrivacyMode) -> int: ...
+    def empty(self, *, mode: PrivacyMode, only_nsfw: bool = False) -> int: ...
 
 
 _REGISTRY: dict[str, TrashKind] = {}
@@ -151,6 +154,15 @@ def combined_summary(*, mode: PrivacyMode) -> TrashSummary:
     return TrashSummary(count=total, token=selectors.state_token(parts))
 
 
+@transaction.atomic
+def empty_trash(*, mode: PrivacyMode, only_nsfw: bool = False) -> int:
+    """Purge every trashed item across all registered kinds visible in `mode` (or only NSFW).
+
+    Returns how many visible items delete guards refused.
+    """
+    return sum(source.empty(mode=mode, only_nsfw=only_nsfw) for source in all_kinds())
+
+
 class EntryTrashKind:
     """Entries in the trash, backed by `vault.selectors` and `vault.services`."""
 
@@ -207,8 +219,8 @@ class EntryTrashKind:
     def purge(self, item_id: UUID, *, mode: PrivacyMode) -> None:
         services.purge_entry(item_id, mode=mode)
 
-    def empty(self, *, mode: PrivacyMode) -> int:
-        return services.empty_trash(mode=mode)
+    def empty(self, *, mode: PrivacyMode, only_nsfw: bool = False) -> int:
+        return services.empty_trash(mode=mode, only_nsfw=only_nsfw)
 
 
 def register_entries_trash() -> None:

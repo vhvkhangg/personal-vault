@@ -40,6 +40,10 @@ class DuplicatePicture(FileError):
     public_message = DUPLICATE_PICTURE_MESSAGE
 
 
+class PictureInTrash(FileError):
+    public_message = "Ảnh này đang ở trong Thùng rác. Khôi phục nó thay vì thêm lại."
+
+
 class MediaFileMissing(VaultError):
     public_message = "Ảnh chưa tải về máy này. Hãy chờ Google Drive tải xong."
 

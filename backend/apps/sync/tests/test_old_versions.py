@@ -29,7 +29,7 @@ from apps.finance import services as finance
 from apps.finance.tests.factories import NOW as FINANCE_NOW
 from apps.finance.tests.factories import book, currency_id, make_category, make_wallet, transfer
 from apps.media.models import Media
-from apps.media.services import add_media, delete_media
+from apps.media.services import add_media, purge_media, trash_media
 from apps.media.tests.factories import configure_drive, picture_bytes, upload
 from apps.people import services as people
 from apps.people.models import Credit, CreditRole, FollowStatus, RelationshipKind
@@ -533,7 +533,8 @@ def test_a_record_without_a_name_reads_as_its_entries_then_its_date() -> None:
     )
     sent = transfer(make_wallet("Ví một"), make_wallet("Ví hai"), "1000", occurred_on=DAY)
     then = _backup()
-    delete_media(picture.pk, mode=PRIVATE)
+    trash_media(picture.pk, mode=PRIVATE, now=LATER)
+    purge_media(picture.pk, mode=PRIVATE)
     finance.delete_ledger_entry(sent.pk, mode=PRIVATE)
     assert _lines(then) == [
         (GONE, "Ảnh", "Mèo – 02/06/2026"),

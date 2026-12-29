@@ -1,6 +1,6 @@
 # Plan: pictures deleted for good leave Google Drive too
 
-**Goal**: some minutes after a picture, or an entry with pictures, is deleted for good (in the trash), its files are gone from `PV-Media` and from this machine; the other machine does the same once it knows of the delete. Starts after `first-5-picture-trash.md` is on `main`.
+**Goal**: some minutes after a picture, or an entry with pictures, is deleted for good (in the trash), its files are gone from `PV-Media` and from this machine; the other machine does the same once it knows of the delete.
 Spec, read first: `docs/modules/media.md` → Deleted for good (all of it), Storage and encryption, How they are kept; `docs/modules/sync.md` → A delete says what it took. Every text word for word from there.
 Approved by the owner (2026-12-29): the app deletes these files. No table, no migration, no change to the bundles, no new dependency.
 
@@ -11,7 +11,7 @@ Approved by the owner (2026-12-29): the app deletes these files. No table, no mi
 - `services/copies.py`: `delete_files_of_deleted()`: the names here and in the sync folder → their ids → without those that have a row (any row, trashed and NSFW too) → only those of `deleted_ids`. When nothing is left it ends without a further query.
   For each id: first the files in the sync folder, then the copies here; the copies stay when the folder's part failed. Just before an id's files go, the row is looked up once more. The folder not readable: nothing at all is deleted.
 - It runs first in what `media` registers after an automatic sync (`apps.py`), before `keep_pictures`; one failing does not stop the other. `keep_pictures` itself stays as it is.
-- The three questions of the trash page (an entry, a picture, everything) get the texts of this spec part. `vault` knows no Google Drive: the texts come through the registry of the trash page (the module that has files to lose adds its words).
+- The three questions of the trash page (an entry, a picture, everything) get the texts of this spec part. `vault` knows no Google Drive: the words come through `vault.trash_kinds` (the module that has files to lose adds them when it registers); an entry's question has them whether or not it has pictures. Without `media` registered the texts are those of today.
 
 ## Tests first
 - `media/tests/test_deleted_files.py`: walk-throughs 1 to 4 with real files in the test folder. Precisely which files are left, in both homes, every time.

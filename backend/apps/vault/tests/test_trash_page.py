@@ -1115,11 +1115,13 @@ class _FakeTrashKind:
         self.items.pop(item_id)
         self.purged.append(item_id)
 
-    def empty(self, *, mode: PrivacyMode) -> int:
+    def empty(self, *, mode: PrivacyMode, only_nsfw: bool = False) -> int:
         if self.fail_on_empty:
             raise RuntimeError("boom during empty")
         refused = 0
         for item in list(self._visible(mode=mode)):
+            if only_nsfw and not item.nsfw:
+                continue
             if item.refuse_purge:
                 refused += 1
                 continue

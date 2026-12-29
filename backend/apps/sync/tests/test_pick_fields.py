@@ -851,3 +851,56 @@ def test_mixing_me_role_with_any_relationship_field_is_refused(
     )
     reverse = hold(ENTRY_ENTITY, person.pk, there_me)
     _refused(reverse, "people.person.role", says=people.MeHasNoRelationship.public_message)
+
+
+@pytest.mark.parametrize("choice", ["keep_trashed", "take_main"])
+def test_one_machine_trashes_picture_while_other_makes_it_main_settles_either_way(
+    desktop: Path, choice: str
+) -> None:
+    from apps.media import services as media_services
+    from apps.media.tests.factories import picture_bytes
+
+    story = make_fiction("Truyện xung đột ảnh")
+    [first, photo] = media_services.add_media(
+        story.pk,
+        mode=PRIVATE,
+        files=[upload(), upload(data=picture_bytes(color="blue"))],
+        now=T0,
+    )
+    assert first.is_primary
+    assert not photo.is_primary
+    # Laptop makes `photo` main while desktop trashes `photo`.
+    media_services.set_primary(first.pk, mode=PRIVATE, primary=False)
+    there = record_of("media.media", photo.pk)
+    there["row"] |= {"is_primary": True, "deleted_at": None}
+    media_services.trash_media(photo.pk, mode=PRIVATE, now=T0)
+    conflict = hold("media.media", photo.pk, there)
+
+    # One grouped choice prevents mixing trashed + main on the page.
+    assert set(picks(conflict)) == {"media.media.is_primary"}
+    with pytest.raises(services.ConflictStale) as mixed_pick:
+        services.resolve_by_field(
+            conflict.pk,
+            mode=PRIVATE,
+            seen=seen(conflict),
+            picks={"media.media.is_primary": Side.THERE, "media.media.deleted_at": Side.HERE},
+            now=CHOSEN_AT,
+        )
+    assert mixed_pick.value.public_message == services.ConflictStale.public_message
+
+    if choice == "keep_trashed":
+        settle(conflict)
+        photo.refresh_from_db()
+        assert (photo.is_primary, photo.deleted_at) == (False, T0)
+    else:
+        settle(conflict, "media.media.is_primary")
+        photo.refresh_from_db()
+        assert (photo.is_primary, photo.deleted_at) == (True, None)
+
+    # A mixed record carrying both is_primary=True and deleted_at is refused with a text.
+    bad = record_of("media.media", photo.pk)
+    bad["row"] |= {"is_primary": True, "deleted_at": T0}
+    bad_conflict = hold("media.media", photo.pk, bad)
+    with pytest.raises(services.IncomingRefused) as refused:
+        services.take_there(bad_conflict.pk, mode=PRIVATE, seen=seen(bad_conflict), now=CHOSEN_AT)
+    assert refused.value.public_message == services.IncomingRefused.public_message

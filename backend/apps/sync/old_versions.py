@@ -22,7 +22,7 @@ from django.views.decorators.debug import sensitive_variables
 from apps.sync import comparison, records, services
 from apps.sync.comparison import (
     EMPTY,
-    IN_TRASH_FIELD,
+    IN_TRASH_FIELDS,
     NOT_COUNTED,
     ComparisonRow,
     Record,
@@ -228,7 +228,7 @@ def _content(record: Record) -> dict[str, list[tuple[object, ...]]]:
         columns = _content_columns(label, child=label in children)
         values = [
             tuple(
-                row[column] is not None if name == IN_TRASH_FIELD else row[column]
+                row[column] is not None if name in IN_TRASH_FIELDS else row[column]
                 for column, name in columns
             )
             for row in in_own_order(label, rows)

@@ -51,7 +51,7 @@ from apps.knowledge.services import create_note
 from apps.location.models import Province, Ward
 from apps.location.services import create_place
 from apps.media.models import Media
-from apps.media.services import add_media
+from apps.media.services import add_media, trash_media
 from apps.media.tests.factories import picture_bytes, private_picture, upload
 from apps.people.models import (
     Credit,
@@ -331,14 +331,18 @@ def _media(fixtures: Fixtures, *, hidden_entry: UUID, trashed_entry: UUID) -> No
     """A picture is hidden when its entry is: NSFW, or in the trash."""
     now = SystemClock().now()
     public_entry = fixtures.public_ids[0]
-    for entry, data in (
-        (public_entry, picture_bytes()),
-        (public_entry, picture_bytes(color="yellow")),
-        (hidden_entry, private_picture()),
-        (trashed_entry, private_picture()),
-        (trashed_entry, private_picture(color="blue")),
+    for entry, data, in_trash in (
+        (public_entry, picture_bytes(), False),
+        (public_entry, picture_bytes(color="yellow"), False),
+        (public_entry, picture_bytes(color="purple"), True),
+        (hidden_entry, private_picture(), False),
+        (hidden_entry, private_picture(color="purple"), True),
+        (trashed_entry, private_picture(), False),
+        (trashed_entry, private_picture(color="blue"), False),
     ):
         [row] = add_media(entry, mode=PrivacyMode.PRIVATE, files=[upload(data=data)], now=now)
+        if in_trash:
+            trash_media(row.pk, mode=PrivacyMode.PRIVATE, now=now)
         ids = fixtures.public_ids if entry == public_entry else fixtures.private_ids
         ids.append(row.pk)
 

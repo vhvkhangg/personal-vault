@@ -79,7 +79,8 @@ PRIVATE, PUBLIC = PrivacyMode.PRIVATE, PrivacyMode.PUBLIC
         (
             services.TakeClash,
             "Chưa lấy được bản máy kia: nó trùng hoặc vướng một bản ghi ở máy này. "
-            "Sửa hoặc xóa bản ghi đó trước, hoặc chọn “Giữ bản máy này”.",
+            "Sửa hoặc xóa bản ghi đó trước (đang ở trong Thùng rác thì xóa hẳn ở đó), "
+            "hoặc chọn “Giữ bản máy này”.",
         ),
         (
             services.IncomingRefused,
@@ -733,7 +734,8 @@ def test_resolving_gives_an_image_exactly_the_chosen_mark(
         incoming = _laptop_media_edit(photo.pk, is_primary=False)
 
     if here == "deleted":
-        media_services.delete_media(photo.pk, mode=PRIVATE)
+        media_services.trash_media(photo.pk, mode=PRIVATE, now=NOW)
+        media_services.purge_media(photo.pk, mode=PRIVATE)
         services.push(now=NOW)
     elif here == "main":
         media_services.set_primary(photo.pk, mode=PRIVATE, primary=True)
@@ -769,7 +771,8 @@ def test_taking_a_main_image_is_refused_while_another_image_is_main(
     incoming = _laptop_media_edit(photo.pk, is_primary=True)
 
     if here_state == "deleted":
-        media_services.delete_media(photo.pk, mode=PRIVATE)
+        media_services.trash_media(photo.pk, mode=PRIVATE, now=NOW)
+        media_services.purge_media(photo.pk, mode=PRIVATE)
         [other] = media_services.add_media(
             story.pk, mode=PRIVATE, files=[upload(data=picture_bytes(color="green"))]
         )

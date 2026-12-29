@@ -48,7 +48,7 @@
       <tbody>
         {% for line in lines %}
         <tr>
-          <td>{{ line.name }}</td>
+          <td>{% if line.small_url %}<img src="{{ line.small_url }}" width="80" alt="" style="vertical-align: middle; margin-right: 0.5rem;">{% endif %}{{ line.name }}</td>
           <td>{{ line.kind_label }}</td>
           <td style="white-space: nowrap;">{{ line.deleted_at|date:"d/m/Y H:i" }}</td>
           <td style="white-space: nowrap;">

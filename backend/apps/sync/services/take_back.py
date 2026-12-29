@@ -179,14 +179,18 @@ def take_back(
         if "entry" in mixed:
             mixed["entry"]["deleted_at"] = None
             mixed["entry"]["updated_at"] = now
-        # No edit moves a non-entry record's link to an entry today; guards a kind that later can.
-        elif entity not in (
-            vault_selectors.TAG_ENTITY,
-            vault_selectors.TAG_GROUP_ENTITY,
-        ) and comparison.linked_entry_hidden_then(
-            then, comparison.plain_record(mixed), opened.records
-        ):
-            raise TakeBackNotAllowed(WhyNot.NSFW_LINK_THEN)
+        else:
+            if "deleted_at" in mixed["row"]:
+                mixed["row"]["deleted_at"] = None
+            # No edit moves a non-entry record's link to an entry today; guards a kind
+            # that later can.
+            if entity not in (
+                vault_selectors.TAG_ENTITY,
+                vault_selectors.TAG_GROUP_ENTITY,
+            ) and comparison.linked_entry_hidden_then(
+                then, comparison.plain_record(mixed), opened.records
+            ):
+                raise TakeBackNotAllowed(WhyNot.NSFW_LINK_THEN)
         prepared = prepare_with_links(entity, entity_id, now_rev, mixed, errors=_ERRORS)
         new_rev = new_id()
         write_with_checks(prepared, rev=new_rev, mode=mode, now=now, errors=_ERRORS)

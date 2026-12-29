@@ -1,0 +1,18 @@
+{% extends "admin/delete_confirmation.html" %}
+{% load i18n %}
+
+{% block delete_confirm %}
+  <p>{{ trash_question }}</p>
+  <ul id="deleted-objects">
+  {% for item in deleted_objects %}
+    <li>{{ item }}</li>
+  {% endfor %}
+  </ul>
+  <form method="post">{% csrf_token %}
+  <div>
+  <input type="hidden" name="post" value="yes">
+  <input type="submit" value="{% translate 'Yes, I’m sure' %}">
+  <a role="button" href="#" class="button cancel-link">{% translate "No, take me back" %}</a>
+  </div>
+  </form>
+{% endblock %}

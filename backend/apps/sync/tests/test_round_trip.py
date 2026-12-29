@@ -122,7 +122,8 @@ def test_concurrent_images_converge_after_fixing_the_clash_on_one_machine(
 
         laptop.backup(db)
         if same_picture:
-            media.delete_media(laptop_image.pk, mode=mode)
+            media.trash_media(laptop_image.pk, mode=mode, now=NOW)
+            media.purge_media(laptop_image.pk, mode=mode)
         else:
             media.set_primary(laptop_image.pk, mode=mode, primary=False)
         services.sync_now(now=NOW)
@@ -1338,3 +1339,82 @@ def test_person_relationships_travel_with_the_person(
     back = people_reads.get_person(person.pk, mode=PrivacyMode.PRIVATE)
     assert people_reads.relationship_kinds(back) == [RelationshipKind.FAMILY]
     assert (back.relationship_note, back.lost_contact) == ("anh họ", False)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_picture_trash_restore_and_purge_travel_between_machines(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
+) -> None:
+    from apps.fiction.tests.factories import make_fiction
+    from apps.media import selectors as media_reads
+    from apps.media.models import Media
+    from apps.sync.tests.laptop import TwoMachines
+
+    settings.DATA_DIR = tmp_path / "data"
+    settings.DATA_DIR.mkdir()
+    keys.set(SECRET)
+    machines = TwoMachines(settings.DATA_DIR)
+    story = make_fiction("Truyện đồng bộ ảnh thùng rác")
+    [photo] = media.add_media(story.pk, mode=PrivacyMode.PRIVATE, files=[upload()], now=NOW)
+    machines.sync_both()
+    assert [row.pk for row in list_media(story.pk, mode=PrivacyMode.PRIVATE)] == [photo.pk]
+
+    # Trash on laptop → travels to desktop.
+    media.trash_media(photo.pk, mode=PrivacyMode.PRIVATE, now=NOW)
+    machines.sync_both()
+    machines.on("desktop")
+    assert list_media(story.pk, mode=PrivacyMode.PRIVATE) == []
+    trashed = media_reads.get_trashed_media(photo.pk, mode=PrivacyMode.PRIVATE)
+    assert (trashed.deleted_at, trashed.is_primary) == (NOW, False)
+
+    # Restore on desktop → travels to laptop, back as main.
+    media.restore_media(photo.pk, mode=PrivacyMode.PRIVATE)
+    machines.sync_both()
+    restored = media_reads.get_media(photo.pk, mode=PrivacyMode.PRIVATE)
+    assert (restored.deleted_at, restored.is_primary) == (None, True)
+
+    # Trash + purge on laptop → disappears on desktop.
+    media.trash_media(photo.pk, mode=PrivacyMode.PRIVATE, now=NOW)
+    media.purge_media(photo.pk, mode=PrivacyMode.PRIVATE)
+    machines.sync_both()
+    machines.on("desktop")
+    assert not Media.objects.filter(pk=photo.pk).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_other_machines_same_picture_clashes_with_trashed_copy_here_and_applies_after_purge(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
+) -> None:
+    from apps.fiction.tests.factories import make_fiction
+    from apps.sync.tests.laptop import TwoMachines
+
+    settings.DATA_DIR = tmp_path / "data"
+    settings.DATA_DIR.mkdir()
+    keys.set(SECRET)
+    machines = TwoMachines(settings.DATA_DIR)
+    story = make_fiction("Truyện trùng ảnh trong thùng rác")
+    machines.sync_both()
+
+    # Desktop adds the picture and puts it in the trash (row stays with its sha256).
+    machines.on("desktop")
+    [desktop_image] = media.add_media(story.pk, mode=PrivacyMode.PRIVATE, files=[upload()], now=NOW)
+    media.trash_media(desktop_image.pk, mode=PrivacyMode.PRIVATE, now=NOW)
+
+    # Laptop adds the same picture before syncing → clash on desktop!
+    machines.on("laptop")
+    [laptop_image] = media.add_media(story.pk, mode=PrivacyMode.PRIVATE, files=[upload()], now=NOW)
+    services.sync_now(now=NOW)
+
+    machines.on("desktop")
+    services.sync_now(now=NOW)
+    clash = Conflict.objects.get(closed_at__isnull=True)
+    assert (clash.kind, clash.entity_id) == (ConflictKind.CLASH, laptop_image.pk)
+
+    # Purging the trashed copy on desktop frees (entry, sha256) so laptop's image applies.
+    media.purge_media(desktop_image.pk, mode=PrivacyMode.PRIVATE)
+    services.sync_now(now=NOW)
+    assert (
+        Conflict.objects.get(entity_id=laptop_image.pk).closed_how
+        == ConflictClosed.APPLIED_AFTER_CLASH
+    )
+    assert [row.pk for row in list_media(story.pk, mode=PrivacyMode.PRIVATE)] == [laptop_image.pk]

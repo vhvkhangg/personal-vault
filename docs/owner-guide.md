@@ -252,8 +252,9 @@ Muốn thôi hẳn trên cả hai máy thì gỡ quyền của app ở trang tà
   ảnh khác, tick Ảnh chính, lưu. Danh sách Ảnh hiện ảnh nhỏ, mục, kích thước, ngày thêm.
 - Mục là NSFW hay vào thùng rác thì mọi ảnh của nó cũng ẩn theo.
 - Mọi ảnh được khóa trong `PV-Media` trên Drive: mở bằng Explorer hay
-  Drive web chỉ thấy tệp `.age`. Xóa ảnh trong app
-  chỉ bỏ nó khỏi app; tệp trên Drive vẫn còn.
+  Drive web chỉ thấy tệp `.age`. Xóa hẳn ảnh trong app
+  thì tệp trên Drive vẫn còn.
+- Xóa ảnh là bỏ vào **Thùng rác**, khôi phục được. Thêm lại đúng ảnh đang ở Thùng rác thì app nhắc khôi phục nó.
 - "Ảnh chưa tải về máy này…" ở máy kia: chờ Google Drive tải xong, ảnh tự hiện.
 
 ### Địa điểm
@@ -306,7 +307,7 @@ Muốn thôi hẳn trên cả hai máy thì gỡ quyền của app ở trang tà
 
 ### Thùng rác
 
-- Xóa truyện, phim, người, tài khoản, địa điểm, ghi chú, bộ sưu tập, ví, nguồn tin hay bài đã lưu thì mục đó vào **Thùng rác**, chưa mất.
+- Xóa truyện, phim, người, tài khoản, địa điểm, ghi chú, bộ sưu tập, ví, nguồn tin, bài đã lưu hay một ảnh thì mục đó vào **Thùng rác**, chưa mất.
   Trang chủ có link **Thùng rác**; mục vừa xóa nằm trên cùng.
 - **Khôi phục**: mục trở lại với đủ mọi thứ nó có. **Xóa hẳn**: mất luôn, không lấy lại được; app hỏi lại trước khi xóa.
 - **Dọn thùng rác**: xóa hẳn mọi mục trang đang liệt kê; app nói rõ bao nhiêu mục rồi mới hỏi. Đang lọc một loại thì không
@@ -476,7 +477,7 @@ Ví dụ: sáng anh thêm 3 truyện trên laptop, tối mở máy bàn.
 
 Hai máy cùng thêm ảnh đầu tiên cho một mục trước khi đồng bộ thì mỗi máy báo một xung
 đột "trùng với một bản ghi ở máy này": ở một máy, bỏ tick Ảnh chính của ảnh mình (hoặc
-xóa bớt một bản nếu là cùng một ảnh); lần đồng bộ sau cả hai máy tự khớp.
+xóa bớt một bản nếu là cùng một ảnh, rồi xóa hẳn nó trong Thùng rác); lần đồng bộ sau cả hai máy tự khớp.
 
 Quên bước 1 cũng không mất gì: những thay đổi đó nằm chờ trên laptop và sang máy bàn ở
 lần laptop đồng bộ tiếp theo. Chỉ là máy bàn chưa thấy chúng ngay.

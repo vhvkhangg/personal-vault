@@ -660,8 +660,6 @@ def test_dropping_the_picture_mark_keeps_every_picture_both_ways() -> None:
 
 @pytest.mark.django_db(transaction=True)
 def test_dropping_the_picture_key_keeps_every_picture() -> None:
-    from apps.media.models import Media
-
     old = _media_at("0003_only_nsfw_hides")
     entry = make_entry()
     for number in range(2):
@@ -672,11 +670,45 @@ def test_dropping_the_picture_key_keeps_every_picture() -> None:
         )  # fmt: skip
     kept = [f.name for f in old._meta.fields if f.name != "key"]
     before = list(old.objects.order_by("pk").values(*kept))
-    call_command("migrate", verbosity=0)
-    assert {f.name for f in Media._meta.fields} == set(kept)
-    assert "key" not in _columns("media_media")
-    assert "media_mediakey" not in connection.introspection.table_names()
-    assert list(Media.objects.order_by("pk").values(*kept)) == before
+    try:
+        new = _media_at("0004_sync_key_seals_pictures")
+        assert {f.name for f in new._meta.fields} == set(kept)
+        assert "key" not in _columns("media_media")
+        assert "media_mediakey" not in connection.introspection.table_names()
+        assert list(new.objects.order_by("pk").values(*kept)) == before
+    finally:
+        call_command("migrate", verbosity=0)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_adding_media_trash_keeps_existing_pictures_live_and_main() -> None:
+    from apps.media.models import Media
+
+    old = _media_at("0004_sync_key_seals_pictures")
+    entry = make_entry()
+    first = old.objects.create(
+        entry_id=entry.pk, is_primary=True,
+        content_type="image/png", size=100, width=24, height=18, sha256="a" * 64,
+        created_at=datetime(2026, 12, 22, tzinfo=UTC),
+    )  # fmt: skip
+    second = old.objects.create(
+        entry_id=entry.pk, is_primary=False,
+        content_type="image/png", size=100, width=24, height=18, sha256="b" * 64,
+        created_at=datetime(2026, 12, 22, tzinfo=UTC),
+    )  # fmt: skip
+    try:
+        call_command("migrate", "media", "0005_media_trash", verbosity=0)
+        assert "deleted_at" in _columns("media_media")
+        live_first = Media.objects.get(pk=first.pk)
+        live_second = Media.objects.get(pk=second.pk)
+        assert (live_first.deleted_at, live_first.is_primary) == (None, True)
+        assert (live_second.deleted_at, live_second.is_primary) == (None, False)
+        with pytest.raises(IntegrityError):
+            Media.objects.filter(pk=first.pk).update(deleted_at=datetime(2026, 12, 29, tzinfo=UTC))
+        _media_at("0004_sync_key_seals_pictures")
+        assert "deleted_at" not in _columns("media_media")
+    finally:
+        call_command("migrate", verbosity=0)
 
 
 BEFORE_FIRST_CHANGES = [("vault", "0013_sync_changes"), ("people", "0007_sync_revs")]
