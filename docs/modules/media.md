@@ -295,13 +295,13 @@ its lines.
 Deleting for good also deletes the picture files on Google Drive and on both machines. Until then the app deleted only the row.
 
 ### What the owner gets
-1. **A story emptied from the trash.** "Truyện A" with two pictures: Thùng rác → "Xóa hẳn". The four files of the two pictures leave `PV-Media` and this machine
+1. **A story deleted from the trash** (an API call until Phase 9 has the trash page). "Truyện A" with two pictures: the four files of the two pictures leave `PV-Media` and this machine
    within about 15 minutes, by themselves; the laptop's copies go after its next sync.
 2. **One picture.** Ảnh → delete: the same, for that picture (pictures have no trash of their own).
 3. **Moved to the trash only**: every file stays, so restoring brings the pictures back.
 4. **Google Drive closed at that moment**: the files go once it runs again.
 
-The pages that ask before deleting for good say it: "Ảnh cũng bị xóa khỏi Google Drive và cả hai máy, không lấy lại được."
+The page that asks before deleting one or several pictures says it: "Ảnh cũng bị xóa khỏi Google Drive và cả hai máy, không lấy lại được." The trash page of Phase 9 says the same.
 
 ### Rules
 - **Only a file whose image was deleted on purpose**: its id stands in a delete this machine made or received (the record itself, or what a delete took with it), and no row has that id now.
@@ -309,7 +309,8 @@ The pages that ask before deleting for good say it: "Ảnh cũng bị xóa khỏ
 - Done in the background after each automatic sync, before pictures are fetched, on whichever machine knows of the delete; both may do it, and a file already gone is fine.
   Drive's two files first, this machine's copies last: a run that stops in between is taken up by the next one.
 - Only `<YYYY-MM>/<id>.age` and `<id>.small.age` in `PV-Media` and `<data dir>/media`. Nothing else in the folders, no folder, ever.
-- While a restore or a change of folder is under way nothing is deleted. A failure is logged by id and error type and tried again.
+- Like fetching, it never holds the sync folder: it uses the folder chosen at that moment, and the names there are looked at again at every run, so a file copied meanwhile by "Đổi thư mục" goes too. The folder gone, or sync not on: nothing is deleted.
+- A failure is logged by id and error type, stops nothing else and is tried again at the next run.
 - **Kept on the other machine**: when the laptop had edited the story and the owner chooses to keep it there, its own copies are still there, as it never took the delete. Drive lacks
   them until "Kiểm tra ảnh" → "Sửa những ảnh sửa được" on that machine ([small-gaps.md](small-gaps.md) → Pictures).
 
