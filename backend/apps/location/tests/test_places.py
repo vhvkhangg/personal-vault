@@ -58,6 +58,64 @@ def test_bad_coordinates_give_the_fixed_error(value: object) -> None:
     assert caught.value.field == "coordinates"
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://www.google.com/maps/place/x/@10.1,106.1,17z/data=!3d10.7723!4d106.698",
+        "  https://www.google.com/maps/search/?api=1&query=10.7723%2C106.698 ",
+        "https://maps.google.com/?q=10.77229951,106.69799951",
+        "https://www.google.com/maps/place/x/data=%213d10.7723%214d106.698",
+        "https://www.google.com/maps/search/10.7723,+106.698?entry=tts",
+    ],
+)
+def test_parse_coordinates_takes_a_long_map_link_and_keeps_six_decimals(value: str) -> None:
+    pair = services.parse_coordinates(value)
+    assert pair is not None
+    assert tuple(str(number) for number in pair) == ("10.772300", "106.698000")
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://maps.app.goo.gl/AbCdEf123",
+        "https://www.google.com/maps/@10.7723,106.698,17z",
+        "https://www.google.com/maps?q=7+11",
+        "https://www.google.com/maps/x/data=!3d51.4779!4d5e-7",
+    ],
+)
+def test_a_map_link_without_a_point_says_what_to_do(value: str) -> None:
+    with pytest.raises(services.LinkWithoutPoint) as caught:
+        services.parse_coordinates(value)
+    assert caught.value.field == "coordinates"
+    assert caught.value.public_message == (
+        "Link này không chứa tọa độ. Mở nó trên máy tính, nhấp chuột phải vào đúng điểm rồi "
+        "chép dòng số đầu tiên."
+    )
+
+
+def test_a_map_link_out_of_range_gets_the_coordinates_message() -> None:
+    with pytest.raises(services.InvalidCoordinates):
+        services.parse_coordinates("https://maps.google.com/?q=91.0,106.698")
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "10.7723,106.698" + " " * 2_000,
+        "https://maps.google.com/?q=10.7723,106.698&x=" + "a" * 2_000,
+    ],
+)
+def test_coordinates_text_over_2000_characters_is_refused(value: str) -> None:
+    with pytest.raises(services.InvalidCoordinates):
+        services.parse_coordinates(value)
+
+
+@pytest.mark.django_db
+def test_a_saved_place_gets_its_coordinates_from_a_map_link() -> None:
+    place = make_place(coordinates="https://maps.google.com/?q=10.7723,106.698")
+    assert (str(place.latitude), str(place.longitude)) == ("10.772300", "106.698000")
+
+
 @pytest.mark.django_db
 def test_clean_address_text_review_and_country() -> None:
     ward = Ward.objects.get(name="Phường Bến Thành")

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 import unicodedata
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime
@@ -31,6 +30,7 @@ from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from shared import partial_date
 from shared import price as shared_price
+from shared.geo import MAX_COORDINATES_LENGTH, is_link, link_coordinates, number_pair
 from shared.privacy import PrivacyMode
 from shared.text import clean_multiline
 
@@ -47,7 +47,6 @@ PLACE_FIELDS = (
     "currency",
     "review",
 )
-_COORDINATES = re.compile(r"\s*(-?\d+(?:\.\d+)?)(?:\s*,\s*|\s+)(-?\d+(?:\.\d+)?)\s*")
 _PRECISION = Decimal("0.000001")
 
 
@@ -64,6 +63,14 @@ class ReviewTooLong(vault_reads.VaultError):
 class InvalidCoordinates(vault_reads.VaultError):
     field = "coordinates"
     public_message = COORDINATES_MESSAGE
+
+
+class LinkWithoutPoint(vault_reads.VaultError):
+    field = "coordinates"
+    public_message = (
+        "Link này không chứa tọa độ. Mở nó trên máy tính, nhấp chuột phải vào đúng điểm rồi "
+        "chép dòng số đầu tiên."
+    )
 
 
 class InvalidPrice(vault_reads.VaultError):
@@ -116,14 +123,21 @@ class InvalidPlace(vault_reads.VaultError):
 
 
 def parse_coordinates(text: object) -> tuple[Decimal, Decimal] | None:
-    if not isinstance(text, str):
+    """Two typed numbers or a long Google Maps link; None for an empty box."""
+    if not isinstance(text, str) or len(text) > MAX_COORDINATES_LENGTH:
         raise InvalidCoordinates
-    if not text.strip():
+    text = text.strip()
+    if not text:
         return None
-    match = _COORDINATES.fullmatch(text)
-    if match is None:
-        raise InvalidCoordinates
-    latitude, longitude = Decimal(match[1]), Decimal(match[2])
+    if is_link(text):
+        pair = link_coordinates(text)
+        if pair is None:
+            raise LinkWithoutPoint
+    else:
+        pair = number_pair(text)
+        if pair is None:
+            raise InvalidCoordinates
+    latitude, longitude = Decimal(pair[0]), Decimal(pair[1])
     if latitude.copy_abs() > LATITUDE_MAX or longitude.copy_abs() > LONGITUDE_MAX:
         raise InvalidCoordinates
     return (

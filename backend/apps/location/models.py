@@ -13,6 +13,10 @@ COORDINATE_PLACES = 6
 LATITUDE_MAX = 90
 LONGITUDE_MAX = 180
 COORDINATES_MESSAGE = "Tọa độ là vĩ độ, kinh độ dạng số thập phân, ví dụ: 10.772300, 106.698000."
+COORDINATES_HELP = (
+    "Vĩ độ, kinh độ. Ví dụ: 10.772300, 106.698000. Trên Google Maps, nhấp chuột phải "
+    "vào điểm rồi nhấp dòng số đầu tiên để chép. Dán cả link dài của Google Maps cũng được."
+)
 PRICE_HELP = "Cho một người, một vé hoặc một đêm. Ví dụ: 45.000 hoặc 50.000 - 80.000."
 PRICE_MESSAGE = "Giá ghi như 45.000 hoặc 50.000 - 80.000, số nhỏ đứng trước."
 WARD_PROVINCE_HELP = "Để trống ô Tỉnh/thành thì app tự điền."

@@ -123,7 +123,7 @@ Vietnamese, one message per rule, the same text in the API.
   than 6 decimals are rounded half-up to 6 (about 10 cm). Latitude −90…90, longitude
   −180…180. Anything else → "Tọa độ là vĩ độ, kinh độ dạng số thập phân, ví dụ:
   10.772300, 106.698000." Both set or both empty (a database check). Shown back as
-  `10.772300, 106.698000`. An empty box clears them.
+  `10.772300, 106.698000`. An empty box clears them. A long Google Maps link is taken too, and what is near a place: [small-gaps.md](small-gaps.md) → 1.
 - **Map link**: `https://www.google.com/maps/search/?api=1&query=<lat>%2C<lng>`
   (Google Maps URLs, verified 2026-12-14: no key needed, `api=1` required), opened with
   `target="_blank" rel="noopener noreferrer"`. Only the coordinates go to Google, and only

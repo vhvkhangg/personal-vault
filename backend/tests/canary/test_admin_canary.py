@@ -38,6 +38,7 @@ from apps.fiction.models import Chapter, Fiction
 from apps.fiction.services import update_fiction
 from apps.film.models import Episode, Film
 from apps.finance.models import WalletCheck
+from apps.location.models import Place
 from apps.media.models import Media
 from apps.people.models import (
     ACCOUNT_EXISTS_MESSAGE,
@@ -262,6 +263,20 @@ def _on_site(fixtures: Fixtures) -> list[Ask]:
     return [(f"/admin/r/{kind}/{pk}/", None) for pk in _ids_and_an_unknown_one(fixtures)]
 
 
+def _nearby_asks(fixtures: Fixtures) -> list[Ask]:
+    page = "/admin/location/place/nearby/"
+    places = Place.objects.values_list("pk", flat=True)
+    typed = {"coordinates": "11.930501, 108.447901", "radius": "30", "pv_mode": "PUBLIC"}
+    return [
+        (page, None),
+        *(
+            (f"{page}?place={pk}&radius=30", None)
+            for pk in _ids_and_an_unknown_one(fixtures, *places)
+        ),
+        (page, typed),
+    ]
+
+
 OLD = "/admin/sync/machine/old/"
 OPEN_BACKUP = "apps.sync.services.open_backup"  # the package names its function so
 BACKUP, NO_BACKUP = "20261201-160000", "20200101-000000"  # the one of `_back_up` (NOW), and none
@@ -443,6 +458,7 @@ CUSTOM_PAGES: dict[str, Callable[[Fixtures], list[Ask]]] = {
     "jsi18n": lambda _: [("/admin/jsi18n/", None)],
     "autocomplete": lambda _: [(f"{WARD_PICKER}{term}", None) for term in ("Bến", CANARY)],
     "view_on_site": _on_site,
+    "location_place_nearby": _nearby_asks,
     "(?P<url>.*)$": lambda _: [("/admin/nowhere/", None)],
     "finance_ledger_report": lambda f: _ledger_report_asks(f),
     "finance_ledger_budgets": lambda f: _ledger_budgets_asks(f),

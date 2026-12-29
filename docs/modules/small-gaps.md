@@ -41,7 +41,7 @@ Only the owner's own places; nothing is sent anywhere.
 - From a place with a ward, below: "Cùng phường/xã, chưa có tọa độ", its places without coordinates, by name. Left out when none.
 - Typed coordinates are a POST body, never in the address, never stored.
 
-**Coordinates from a link.** The box Tọa độ (here, on the place, in a file) also takes a long Google Maps link: the point after `!3d…!4d…`, or `query=` / `q=` with two numbers. The centre of the map (`@…`) is not used: it is not the place. Nothing is
+**Coordinates from a link.** The box Tọa độ (here, on the place, in a file) also takes a long Google Maps link: the point after `!3d…!4d…`, else `query=` / `q=`, else the path after `/maps/search/` or `/maps/place/`, with two numbers that both have a decimal point ("7 11" is a name). The centre of the map (`@…`) is not used: it is not the place. Nothing is
 opened to read it. (The `!3d` part is not documented by Google: inference from real links; a link without it gets the message below.) ≤ 2 000 characters, checked first.
 
 ### Import and export

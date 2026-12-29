@@ -1820,6 +1820,21 @@ PROBES = [
         differential_ignore=("id",),  # new on every call
     ),
     shown(endpoint=("GET", "/api/places/{entry_id}"), path=f"/api/places/{ID}"),
+    *(
+        # A POST only to keep coordinates out of addresses. Marked as a write all the same,
+        # so the scan also checks that it changes nothing hidden.
+        shown(
+            endpoint=("POST", "/api/places/nearby"),
+            path="/api/places/nearby",
+            body=body,
+            mutates=True,
+        )
+        for body in (
+            # next to the synthetic place in Đà Lạt, then from a place by its id
+            '{"coordinates": "11.930501, 108.447901", "radius_km": 30}',
+            f'{{"place": "{ID}", "radius_km": 30}}',
+        )
+    ),
     shown(
         endpoint=("PATCH", "/api/places/{entry_id}"),
         path=f"/api/places/{ID}",
@@ -1954,6 +1969,7 @@ ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {
     "/api/categories/{category_id}": (Category,),
     "/api/notes/{entry_id}": (Note,),
     "/api/places/{entry_id}": (Place,),
+    "/api/places/nearby": (Place,),
     "/api/feed/sources/{entry_id}": (Source,),
     "/api/feed/articles/{entry_id}": (Article,),
     "/api/collections/{entry_id}": (Collection,),

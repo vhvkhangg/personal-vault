@@ -9,13 +9,22 @@ from ninja.pagination import LimitOffsetPagination, paginate
 
 from apps.location import selectors, services
 from apps.location.models import Place, Province, Ward
-from apps.location.schemas import PlaceFilters, PlaceIn, PlaceOut, PlacePatch, UnitOut
+from apps.location.schemas import (
+    NearbyIn,
+    NearbyOut,
+    PlaceFilters,
+    PlaceIn,
+    PlaceOut,
+    PlacePatch,
+    UnitOut,
+)
 from apps.vault import services as vault
 from apps.vault.schemas import ErrorOut
 from shared.privacy import nsfw_only, request_mode
 
 router = Router(tags=["places"])
 provinces_router = Router(tags=["provinces"])
+ONE_OF_PLACE_OR_COORDINATES = "Gửi đúng một trong hai: địa điểm (place) hoặc tọa độ (coordinates)."
 
 
 @router.get("", response=list[PlaceOut], summary="Places visible in this mode")
@@ -43,6 +52,39 @@ def create_place(request: HttpRequest, payload: PlaceIn) -> Status[Place]:
         fields=payload.model_dump(include=set(services.PLACE_FIELDS), exclude_unset=True),
     )
     return Status(201, place)
+
+
+# Before "/{entry_id}", which would otherwise take "nearby" for an id. It writes nothing; the
+# coordinates come in the body so that they never stand in an address.
+@router.post(
+    "/nearby",
+    response={200: NearbyOut, 400: ErrorOut, 404: ErrorOut, 422: ErrorOut},
+    summary="Places near a place or near coordinates",
+)
+def nearby_places(request: HttpRequest, payload: NearbyIn) -> Status[dict[str, object]]:
+    if (payload.place is not None) == bool(payload.coordinates.strip()):
+        return Status(422, {"detail": ONE_OF_PLACE_OR_COORDINATES})
+    mode = request_mode(request)
+    places: list[selectors.NearbyPlace] = []
+    same_ward: list[Place] = []
+    if payload.place is not None:
+        places, same_ward = selectors.around_place(
+            selectors.get_place(payload.place, mode=mode),
+            mode=mode,
+            radius_km=payload.radius_km,
+            place_type=payload.place_type,
+            status=payload.status,
+        )
+    elif point := services.parse_coordinates(payload.coordinates):  # not blank, see above
+        places = selectors.nearby(
+            point,
+            mode=mode,
+            radius_km=payload.radius_km,
+            place_type=payload.place_type,
+            status=payload.status,
+        )
+    rows = [{"place": row.place, "distance_m": int(row.metres + 0.5)} for row in places]
+    return Status(200, {"places": rows, "same_ward": same_ward})
 
 
 @router.get("/{entry_id}", response={200: PlaceOut, 404: ErrorOut}, summary="One place")

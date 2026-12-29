@@ -272,9 +272,12 @@ Muốn thôi hẳn trên cả hai máy thì gỡ quyền của app ở trang tà
 - Địa điểm ở nước ngoài: chọn **Quốc gia**, ghi cả địa chỉ vào ô Số nhà, đường, để trống
   Phường/xã và Tỉnh/thành.
 - **Tọa độ**: trên Google Maps, nhấn giữ (hoặc chuột phải) vào điểm rồi chép dòng số,
-  dán vào, ví dụ `10.772300, 106.698000`. Có tọa độ thì có link **Mở trên Google Maps**.
+  dán vào, ví dụ `10.772300, 106.698000`. Dán cả link dài của Google Maps cũng được; link rút gọn thì không. Có tọa độ thì có link **Mở trên Google Maps**.
   Lưu ý: bấm link thì tọa độ nằm lại trong lịch sử trình duyệt, và bấm Đóng NSFW
   không che tab Google Maps; với nhà riêng, nhà người thân nên mở ở cửa sổ ẩn danh. Bài báo mở từ Nguồn tin cũng vậy.
+- **Có gì gần đây** (trên trang của địa điểm): những chỗ khác bạn đã lưu trong vòng 1 đến 30 km, gần nhất trước, theo
+  đường chim bay; bên dưới là những chỗ cùng phường/xã chưa có tọa độ. Muốn xem quanh một điểm bất kỳ: ở danh sách
+  Địa điểm bấm **Gần một chỗ** rồi dán tọa độ. App tự tính trên máy, không gửi gì ra ngoài.
 - **Giá**: một giá hoặc hai giá thấp nhất, cao nhất, ví dụ `45.000`, `50.000 - 80.000`, `50k-80k`; `0` là
   Miễn phí. Tiền tệ chọn sẵn VND. Danh sách có cột Giá và bộ lọc theo khoảng giá (chỉ giá VND, theo giá thấp nhất).
 - **Điểm** từ 1 đến 10, **Nhận xét** ghi món nên gọi, giờ mở cửa… Tag và Yêu thích

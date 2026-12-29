@@ -860,6 +860,17 @@ def test_media_trash_owner_texts_match_the_spec() -> None:
     assert TRASHED_PRIMARY_MESSAGE == "Ảnh trong Thùng rác không thể là ảnh chính."
 
 
+def test_nearby_owner_texts_match_the_spec() -> None:
+    from apps.location import services
+    from apps.location.models import COORDINATES_HELP
+
+    assert COORDINATES_HELP.endswith(" Dán cả link dài của Google Maps cũng được.")
+    assert services.LinkWithoutPoint.public_message == (
+        "Link này không chứa tọa độ. Mở nó trên máy tính, nhấp chuột phải vào đúng điểm rồi "
+        "chép dòng số đầu tiên."
+    )
+
+
 def test_api_date_owner_texts_match_the_spec() -> None:
     from shared import api_date
 

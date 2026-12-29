@@ -7,9 +7,11 @@ from uuid import UUID
 
 from django import forms
 from django.contrib import admin
+from django.core.exceptions import PermissionDenied
 from django.db.models import Model, QuerySet
-from django.http import HttpRequest
-from django.urls import reverse
+from django.http import Http404, HttpRequest, HttpResponse, HttpResponseNotAllowed
+from django.template.response import TemplateResponse
+from django.urls import URLPattern, path, reverse
 from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 
@@ -21,12 +23,15 @@ from apps.location.displays import (
     place_price_text,
 )
 from apps.location.models import (
+    COORDINATES_HELP,
     LAST_VISITED_HELP,
     PRICE_HELP,
     STREET_HELP,
     VIETNAM_CODE,
     VND_CODE,
     Place,
+    PlaceStatus,
+    PlaceType,
     Province,
     Ward,
 )
@@ -38,6 +43,7 @@ from apps.vault.admin_kit import EntryAdminMixin, TagFilter, TaggedEntryForm, ap
 from apps.vault.models import RATING_MAX, RATING_MESSAGE, RATING_MIN, Entry, NameLanguage
 from shared import partial_date
 from shared.clock import local_text
+from shared.geo import distance_text
 from shared.privacy import PrivacyMode, request_mode
 
 if TYPE_CHECKING:
@@ -62,14 +68,7 @@ class PlaceForm(TaggedEntryForm):
         widget=forms.TextInput(attrs={"autocomplete": "off"}),
     )
     street = forms.CharField(label="Số nhà, đường", required=False, help_text=STREET_HELP)
-    coordinates = forms.CharField(
-        label="Tọa độ",
-        required=False,
-        help_text=(
-            "Vĩ độ, kinh độ. Ví dụ: 10.772300, 106.698000. Trên Google Maps, nhấp chuột phải "
-            "vào điểm rồi nhấp dòng số đầu tiên để chép."
-        ),
-    )
+    coordinates = forms.CharField(label="Tọa độ", required=False, help_text=COORDINATES_HELP)
     price = forms.CharField(
         label="Giá",
         required=False,
@@ -258,6 +257,14 @@ def _filter_uuid[M: Model](rows: QuerySet[M], field: str, value: str | None) -> 
         return rows.none()
 
 
+def _place_in_address(value: str, *, mode: PrivacyMode) -> Place:
+    """The place an address names by id; unknown, hidden and trashed are all 404."""
+    try:
+        return selectors.get_place(UUID(value), mode=mode)
+    except ValueError, vault_reads.NotFoundError:
+        raise Http404 from None
+
+
 @admin.register(Place)
 class PlaceAdmin(EntryAdminMixin, AdminBase):
     form = PlaceForm
@@ -283,6 +290,89 @@ class PlaceAdmin(EntryAdminMixin, AdminBase):
     )
     autocomplete_fields = ("ward",)
     readonly_fields = ("map_link", "photos")
+    change_list_template = "location/place_change_list.html"  # the button "Gần một chỗ"
+
+    def get_urls(self) -> list[URLPattern]:
+        nearby = path(
+            "nearby/", self.admin_site.admin_view(self.nearby_view), name="location_place_nearby"
+        )
+        return [nearby, *super().get_urls()]
+
+    def nearby_view(self, request: HttpRequest) -> HttpResponse:
+        """ "Gần đây": from a place (GET, its id in the address) or from typed coordinates,
+        which come in a POST body so that they never stand in an address or a log."""
+        if request.method not in ("GET", "POST"):
+            return HttpResponseNotAllowed(["GET", "POST"])
+        if not self.has_view_or_change_permission(request):
+            raise PermissionDenied
+        refused = self.keep_page_mode(request)
+        if refused is not None:
+            return refused
+        mode = request_mode(request)
+        data = request.POST if request.method == "POST" else request.GET
+        radius = next(
+            (value for value in selectors.NearbyRadius if str(value.value) == data.get("radius")),
+            selectors.DEFAULT_RADIUS,
+        )
+        place_type = data.get("type") if data.get("type") in PlaceType.values else None
+        status = data.get("status") if data.get("status") in PlaceStatus.values else None
+
+        source: Place | None = None
+        found: list[selectors.NearbyPlace] | None = None  # None: nothing was measured
+        same_ward: list[Place] = []
+        refusal = ""
+        if request.method == "POST":
+            try:
+                point = services.parse_coordinates(data.get("coordinates", ""))
+            except vault_reads.VaultError as error:
+                refusal = error.public_message
+            else:
+                if point is None:
+                    refusal = services.InvalidCoordinates.public_message
+                else:
+                    found = selectors.nearby(
+                        point, mode=mode, radius_km=radius, place_type=place_type, status=status
+                    )
+        elif "place" in data:
+            source = _place_in_address(data["place"], mode=mode)
+            near, same_ward = selectors.around_place(
+                source, mode=mode, radius_km=radius, place_type=place_type, status=status
+            )
+            if source.latitude is not None:
+                found = near
+
+        context = {
+            **self.admin_site.each_context(request),
+            "title": "Gần đây",
+            "answers_get": True,  # "Mở NSFW" leads back here after a POST too
+            "source": source and self._nearby_row(source),
+            "rows": None
+            if found is None
+            else [self._nearby_row(row.place, metres=row.metres) for row in found],
+            "same_ward": [self._nearby_row(place) for place in same_ward],
+            "refusal": refusal,
+            "typed": data.get("coordinates", "") if request.method == "POST" else "",
+            "coordinates_help": COORDINATES_HELP,
+            "radius": radius.value,
+            "radius_choices": [value.value for value in selectors.NearbyRadius],
+            "place_type": place_type,
+            "type_choices": PlaceType.choices,
+            "status": status,
+            "status_choices": PlaceStatus.choices,
+        }
+        return TemplateResponse(request, "location/nearby.html", context)
+
+    def _nearby_row(self, place: Place, *, metres: float | None = None) -> dict[str, object]:
+        return {
+            "id": place.pk,
+            "url": reverse("admin:location_place_change", args=[place.pk]),
+            "name": self.primary_name(place),
+            "type": self.type_label(place),
+            "distance": "" if metres is None else distance_text(metres),
+            "rating": place.rating,
+            "price": self.price_display(place),
+            "status": self.status_label(place),
+        }
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Place]:
         return selectors.list_places(mode=request_mode(request))
@@ -291,8 +381,7 @@ class PlaceAdmin(EntryAdminMixin, AdminBase):
         if obj is None:
             return FORM_FIELDS
         fields = list(FORM_FIELDS)
-        if obj.latitude is not None:
-            fields.insert(fields.index("coordinates") + 1, "map_link")
+        fields.insert(fields.index("coordinates") + 1, "map_link")
         return (*fields, "photos")
 
     def get_object(
@@ -343,12 +432,19 @@ class PlaceAdmin(EntryAdminMixin, AdminBase):
 
     @admin.display(description="Bản đồ")
     def map_link(self, obj: Place) -> str:
+        nearby = format_html(
+            '<a href="{}?place={}">Có gì gần đây</a>',
+            reverse("admin:location_place_nearby"),
+            obj.pk,
+        )
         if obj.latitude is None or obj.longitude is None:
-            return ""
+            return nearby
         point = f"{format_coordinate(obj.latitude)}%2C{format_coordinate(obj.longitude)}"
         url = f"https://www.google.com/maps/search/?api=1&query={point}"
         return format_html(
-            '<a href="{}" target="_blank" rel="noopener noreferrer">Mở trên Google Maps</a>', url
+            '<a href="{}" target="_blank" rel="noopener noreferrer">Mở trên Google Maps</a> · {}',
+            url,
+            nearby,
         )
 
     @admin.display(description="Ảnh")

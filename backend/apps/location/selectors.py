@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
-from enum import StrEnum
-from typing import Literal, cast
+from enum import IntEnum, StrEnum
+from typing import Literal, NamedTuple, cast
 from uuid import UUID
 
 from django.db.models import Count, Q, QuerySet
@@ -19,8 +20,9 @@ from apps.location.models import (
 )
 from apps.vault import selectors as vault
 from apps.vault.models import Country, Currency
+from shared.geo import EARTH_RADIUS_M, Point, distance_m
 from shared.privacy import PrivacyMode
-from shared.text import normalize_name
+from shared.text import normalize_name, vietnamese_sort_key
 
 
 class PriceRange(StrEnum):
@@ -94,6 +96,116 @@ def get_place(entry_id: UUID, *, mode: PrivacyMode) -> Place:
     if place is None:
         raise vault.EntryNotFound
     return place
+
+
+class NearbyRadius(IntEnum):
+    """The distances, in kilometres, the page and the API offer."""
+
+    KM_1 = 1
+    KM_3 = 3
+    KM_5 = 5
+    KM_10 = 10
+    KM_30 = 30
+
+
+DEFAULT_RADIUS = NearbyRadius.KM_3
+NEARBY_LIMIT = 100
+_BOX_MARGIN = 0.00001  # degrees, about a metre: the rough box only has to be wide enough
+
+
+class NearbyPlace(NamedTuple):
+    place: Place
+    metres: float
+
+
+class Surroundings(NamedTuple):
+    places: list[NearbyPlace]
+    same_ward: list[Place]  # in the same ward, without coordinates to measure from
+
+
+def _name_order(place: Place) -> tuple[object, UUID]:
+    return vietnamese_sort_key(getattr(place, vault.PRIMARY_NAME, None) or ""), place.pk
+
+
+def _rough_box(latitude: float, longitude: float, radius_m: float) -> Q:
+    """A condition every point within the radius meets, so the database leaves the far ones
+    out. The longitude is bounded only where the circle crosses neither a pole nor 180°."""
+    angle = radius_m / EARTH_RADIUS_M
+    up = math.degrees(angle) + _BOX_MARGIN
+    box = Q(latitude__range=(latitude - up, latitude + up))
+    if abs(latitude) + up >= 90:
+        return box
+    across = (
+        math.degrees(math.asin(math.sin(angle) / math.cos(math.radians(latitude)))) + _BOX_MARGIN
+    )
+    if longitude - across <= -180 or longitude + across >= 180:
+        return box
+    return box & Q(longitude__range=(longitude - across, longitude + across))
+
+
+def nearby(
+    point: Point,
+    *,
+    mode: PrivacyMode,
+    radius_km: int,
+    place_type: str | None = None,
+    status: str | None = None,
+    exclude: UUID | None = None,
+) -> list[NearbyPlace]:
+    """The places within the radius of the point, nearest first, ties by name."""
+    radius_m = radius_km * 1000
+    rows = list_places(mode=mode, place_type=place_type, status=status).filter(
+        _rough_box(float(point[0]), float(point[1]), radius_m)
+    )
+    if exclude is not None:
+        rows = rows.exclude(pk=exclude)
+    found = []
+    for place in rows:
+        if place.latitude is None or place.longitude is None:
+            continue
+        metres = distance_m(point, (place.latitude, place.longitude))
+        if metres <= radius_m:
+            found.append(NearbyPlace(place, metres))
+    found.sort(key=lambda row: (row.metres, _name_order(row.place)))
+    return found[:NEARBY_LIMIT]
+
+
+def same_ward_without_coordinates(
+    place: Place, *, mode: PrivacyMode, place_type: str | None, status: str | None
+) -> list[Place]:
+    if place.ward_id is None:
+        return []
+    rows = (
+        list_places(mode=mode, place_type=place_type, status=status)
+        .filter(ward_id=place.ward_id, latitude__isnull=True)
+        .exclude(pk=place.pk)
+    )
+    return sorted(rows, key=_name_order)[:NEARBY_LIMIT]
+
+
+def around_place(
+    place: Place,
+    *,
+    mode: PrivacyMode,
+    radius_km: int,
+    place_type: str | None,
+    status: str | None,
+) -> Surroundings:
+    """What is near a place: without coordinates nothing can be measured, the ward still can."""
+    near: list[NearbyPlace] = []
+    if place.latitude is not None and place.longitude is not None:
+        near = nearby(
+            (place.latitude, place.longitude),
+            mode=mode,
+            radius_km=radius_km,
+            place_type=place_type,
+            status=status,
+            exclude=place.pk,
+        )
+    same_ward = same_ward_without_coordinates(
+        place, mode=mode, place_type=place_type, status=status
+    )
+    return Surroundings(near, same_ward)
 
 
 def _visible_places(*, mode: PrivacyMode) -> QuerySet[Place]:

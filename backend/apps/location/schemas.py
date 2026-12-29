@@ -39,6 +39,16 @@ class PlaceIn(PlacePatch):
     names: list[NameIn] = Field(max_length=20)
 
 
+class NearbyIn(Schema):
+    model_config = ConfigDict(extra="forbid")
+
+    place: UUID | None = None
+    coordinates: str = ""
+    radius_km: selectors.NearbyRadius = selectors.DEFAULT_RADIUS
+    place_type: PlaceType | Literal[""] | None = None
+    status: PlaceStatus | Literal[""] | None = None
+
+
 class UnitRef(Schema):
     id: UUID
     name: str
@@ -89,3 +99,13 @@ class PlaceOut(EntryOut):
     @staticmethod
     def resolve_currency(place: Place) -> UUID | None:
         return place.currency_id
+
+
+class NearbyPlaceOut(Schema):
+    place: PlaceOut
+    distance_m: int
+
+
+class NearbyOut(Schema):
+    places: list[NearbyPlaceOut]
+    same_ward: list[PlaceOut]
