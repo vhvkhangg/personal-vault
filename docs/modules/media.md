@@ -313,7 +313,7 @@ Deleting **in the trash** also deletes the picture files on Google Drive and on 
 3. **Moved to the trash only**, a picture or an entry: every file stays, on Drive too, so restoring brings the pictures back.
 4. **Google Drive closed at that moment**: the files go once it runs again.
 
-The questions of the trash page say it. For an entry: "… Mọi thứ thuộc về nó cũng mất, ảnh thì mất cả trên Google Drive và hai máy, không lấy lại được." For a picture: "Xóa hẳn ảnh này? Ảnh mất cả trên Google Drive và hai máy, không lấy lại được." For all: "Xóa hẳn mọi thứ đang hiện trong Thùng rác? Ảnh mất cả trên Google Drive và hai máy, không lấy lại được."
+The questions of the trash page say it. For an entry: "… Mọi thứ thuộc về nó cũng mất, ảnh thì mất cả trên Google Drive và hai máy, không lấy lại được." For a picture: "Xóa hẳn ảnh này? Ảnh mất cả trên Google Drive và hai máy, không lấy lại được." For all: "Xóa hẳn cả 12 mục đang hiện trong Thùng rác (mọi trang)? Ảnh mất cả trên Google Drive và hai máy, không lấy lại được."
 
 ### Rules
 - **Only a file whose image was deleted on purpose**: its id stands in a delete this machine made or received (the record itself, or what a delete took with it), and no row has that id now.
