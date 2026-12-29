@@ -362,6 +362,53 @@ def test_trashed_picture_does_not_show_on_place_page_until_restored(
     assert f"/api/media/{photo.pk}/small" in owner.get(edit).content.decode()
 
 
+def test_place_photos_show_caption_under_picture_as_alt_and_escape_html(
+    owner: Client, settings: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    place = make_place("Quán có chú thích ảnh")
+    configure_drive(settings, tmp_path, monkeypatch)
+    [plain] = media.add_media(
+        place.pk,
+        mode=PRIVATE,
+        files=[upload("plain.png", data=picture_bytes(color="red"))],
+        caption="Bàn cạnh cửa sổ",
+    )
+    [empty] = media.add_media(
+        place.pk,
+        mode=PRIVATE,
+        files=[upload("empty.png", data=picture_bytes(color="blue"))],
+        caption="",
+    )
+    xss = '<script>alert("x")</script>'
+    [scripted] = media.add_media(
+        place.pk,
+        mode=PRIVATE,
+        files=[upload("xss.png", data=picture_bytes(color="green"))],
+        caption=xss,
+    )
+
+    edit = f"{LIST}{place.pk}/change/"
+    html = owner.get(edit).content.decode()
+    figure_open = (
+        '<figure style="display: inline-block; vertical-align: top; max-width: 10rem; '
+        'margin: 0 .5rem .5rem 0;">'
+    )
+    assert (
+        f'{figure_open}<img src="/api/media/{plain.pk}/small" width="80" alt="Bàn cạnh cửa sổ">'
+        "<figcaption>Bàn cạnh cửa sổ</figcaption></figure>" in html
+    )
+    assert f'{figure_open}<img src="/api/media/{empty.pk}/small" width="80" alt=""></figure>' in (
+        html
+    )
+    escaped = "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;"
+    assert xss not in html
+    assert (
+        f'<img src="/api/media/{scripted.pk}/small" width="80" alt="{escaped}">'
+        f"<figcaption>{escaped}</figcaption>" in html
+    )
+    assert f'href="{MEDIA_ADD}?entry={place.pk}">Thêm ảnh</a>' in html
+
+
 def test_place_address_truncates_and_deletion_moves_to_trash(owner: Client) -> None:
     place = make_place(street="A" * 70)
     assert f">{'A' * 60}…</td>" in owner.get(LIST).content.decode()

@@ -1,5 +1,15 @@
-from apps.media.models import DUPLICATE_PICTURE_MESSAGE
+from apps.media.models import CAPTION_MAX_LENGTH, DUPLICATE_PICTURE_MESSAGE
 from apps.vault.selectors import NotFoundError, VaultError
+
+
+class InvalidMediaValue(VaultError, ValueError):
+    """A media field has the wrong type, length, or an unknown key."""
+
+    public_message = "Thông tin của ảnh không hợp lệ."
+
+
+class CaptionTooLong(InvalidMediaValue):
+    public_message = f"Chú thích dài quá {CAPTION_MAX_LENGTH} ký tự."
 
 
 class FileError(VaultError):

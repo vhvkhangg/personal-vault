@@ -1418,3 +1418,121 @@ def test_other_machines_same_picture_clashes_with_trashed_copy_here_and_applies_
         == ConflictClosed.APPLIED_AFTER_CLASH
     )
     assert [row.pk for row in list_media(story.pk, mode=PrivacyMode.PRIVATE)] == [laptop_image.pk]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_picture_caption_travels_and_concurrent_edits_conflict_by_field(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
+) -> None:
+    from apps.fiction.tests.factories import make_fiction
+    from apps.media import selectors as media_reads
+    from apps.media.tests.factories import picture_bytes
+    from apps.sync import comparison
+    from apps.sync.services import Side
+    from apps.sync.tests.held import detail_of, seen
+    from apps.sync.tests.laptop import TwoMachines
+
+    settings.DATA_DIR = tmp_path / "data"
+    settings.DATA_DIR.mkdir()
+    keys.set(SECRET)
+    machines = TwoMachines(settings.DATA_DIR)
+    story = make_fiction("Truyện đồng bộ chú thích ảnh")
+    [first, second] = media.add_media(
+        story.pk,
+        mode=PrivacyMode.PRIVATE,
+        files=[upload("1.png"), upload("2.png", data=picture_bytes(color="blue"))],
+        caption="Ảnh gốc",
+        now=NOW,
+    )
+    machines.sync_both()
+
+    # Caption changed on desktop reaches laptop.
+    machines.on("desktop")
+    assert media_reads.get_media(first.pk, mode=PrivacyMode.PRIVATE).caption == "Ảnh gốc"
+    media.update_media(first.pk, mode=PrivacyMode.PRIVATE, changes={"caption": "Bàn cạnh cửa sổ"})
+    machines.sync_both()
+    machines.on("laptop")
+    assert media_reads.get_media(first.pk, mode=PrivacyMode.PRIVATE).caption == "Bàn cạnh cửa sổ"
+    assert not Conflict.objects.exists()
+
+    # Both machines edit caption of `first` → conflict showing "Chú thích".
+    media.update_media(first.pk, mode=PrivacyMode.PRIVATE, changes={"caption": "Bản laptop"})
+    machines.on("desktop")
+    media.update_media(first.pk, mode=PrivacyMode.PRIVATE, changes={"caption": "Bản desktop"})
+    machines.sync_both()
+    machines.on("desktop")
+    services.sync_now(now=NOW)
+    caption_conflict = Conflict.objects.get(
+        entity="media.media", entity_id=first.pk, closed_at=None
+    )
+    assert caption_conflict.kind == ConflictKind.BOTH_EDITED
+    detail = detail_of(caption_conflict)
+    by_field = {row.field: row for row in detail.rows}
+    assert (by_field["Chú thích"].here, by_field["Chú thích"].there) == (
+        "Bản desktop",
+        "Bản laptop",
+    )
+    assert comparison.choices_of(detail.rows) == {"media.media.caption"}
+    services.keep_here(
+        caption_conflict.pk, mode=PrivacyMode.PRIVATE, seen=seen(caption_conflict), now=NOW
+    )
+    machines.sync_both()
+
+    # One machine changes caption of `second`, the other makes `second` main → BOTH_EDITED with
+    # two separate choices (`caption` and `is_primary`), resolved by field so both edits stay.
+    machines.on("desktop")
+    media.update_media(second.pk, mode=PrivacyMode.PRIVATE, changes={"caption": "Cảnh chiều"})
+    machines.on("laptop")
+    media.set_primary(second.pk, mode=PrivacyMode.PRIVATE, primary=True)
+    services.sync_now(now=NOW)
+    machines.on("desktop")
+    services.sync_now(now=NOW)
+
+    mixed_conflict = Conflict.objects.get(entity="media.media", entity_id=second.pk, closed_at=None)
+    assert mixed_conflict.kind == ConflictKind.BOTH_EDITED
+    mixed_detail = detail_of(mixed_conflict)
+    assert comparison.choices_of(mixed_detail.rows) == {
+        "media.media.caption",
+        "media.media.is_primary",
+    }
+    services.resolve_by_field(
+        mixed_conflict.pk,
+        mode=PrivacyMode.PRIVATE,
+        seen=seen(mixed_conflict),
+        picks={"media.media.caption": Side.HERE, "media.media.is_primary": Side.THERE},
+        now=NOW,
+    )
+    machines.sync_both()
+    for machine in ("desktop", "laptop"):
+        machines.on(machine)
+        row = media_reads.get_media(second.pk, mode=PrivacyMode.PRIVATE)
+        assert (row.caption, row.is_primary) == ("Cảnh chiều", True)
+        assert not Conflict.objects.filter(closed_at=None).exists()
+
+
+@pytest.mark.django_db
+def test_a_bundle_with_overlong_picture_caption_is_refused(keys: FakeKeys, drive: Path) -> None:
+    from apps.fiction.tests.factories import make_fiction
+    from apps.media import selectors as media_reads
+    from apps.sync.models import ProblemKind, SyncProblem
+    from apps.sync.tests.laptop import item, record_now, with_rev
+    from shared.ids import new_id
+
+    keys.set(SECRET)
+    services.set_machine_name("desktop")
+    story = make_fiction("Truyện chú thích quá dài")
+    [photo] = media.add_media(
+        story.pk, mode=PrivacyMode.PRIVATE, files=[upload()], caption="Hợp lệ", now=NOW
+    )
+    peer = record_now("media.media", photo.pk)
+    assert peer is not None
+    peer["row"]["caption"] = "a" * 301
+    rev = new_id()
+    deliver(
+        drive,
+        [item("media.media", photo.pk, base=photo.rev, rev=rev, record=with_rev(peer, rev))],
+    )
+
+    assert services.apply_received(now=NOW) == 0
+    assert SyncProblem.objects.get(machine="laptop").kind == ProblemKind.CANNOT_APPLY
+    assert media_reads.get_media(photo.pk, mode=PrivacyMode.PRIVATE).caption == "Hợp lệ"

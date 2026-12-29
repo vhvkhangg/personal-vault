@@ -331,16 +331,18 @@ def _media(fixtures: Fixtures, *, hidden_entry: UUID, trashed_entry: UUID) -> No
     """A picture is hidden when its entry is: NSFW, or in the trash."""
     now = SystemClock().now()
     public_entry = fixtures.public_ids[0]
-    for entry, data, in_trash in (
-        (public_entry, picture_bytes(), False),
-        (public_entry, picture_bytes(color="yellow"), False),
-        (public_entry, picture_bytes(color="purple"), True),
-        (hidden_entry, private_picture(), False),
-        (hidden_entry, private_picture(color="purple"), True),
-        (trashed_entry, private_picture(), False),
-        (trashed_entry, private_picture(color="blue"), False),
+    for entry, data, in_trash, caption in (
+        (public_entry, picture_bytes(), False, "Bàn cạnh cửa sổ"),
+        (public_entry, picture_bytes(color="yellow"), False, "Góc ban công"),
+        (public_entry, picture_bytes(color="purple"), True, "Ảnh đã bỏ"),
+        (hidden_entry, private_picture(), False, f"Chú thích {CANARY}"),
+        (hidden_entry, private_picture(color="purple"), True, f"Thùng rác {CANARY}"),
+        (trashed_entry, private_picture(), False, f"Mục xóa {CANARY}"),
+        (trashed_entry, private_picture(color="blue"), False, f"Mục xóa phụ {CANARY}"),
     ):
-        [row] = add_media(entry, mode=PrivacyMode.PRIVATE, files=[upload(data=data)], now=now)
+        [row] = add_media(
+            entry, mode=PrivacyMode.PRIVATE, files=[upload(data=data)], caption=caption, now=now
+        )
         if in_trash:
             trash_media(row.pk, mode=PrivacyMode.PRIVATE, now=now)
         ids = fixtures.public_ids if entry == public_entry else fixtures.private_ids

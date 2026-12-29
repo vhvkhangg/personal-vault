@@ -3,6 +3,8 @@ from django.db import models
 from apps.vault.models import Entry
 from shared.ids import new_id
 
+CAPTION_MAX_LENGTH = 300
+CAPTION_HELP = f"Ví dụ: Bàn cạnh cửa sổ. Tối đa {CAPTION_MAX_LENGTH} ký tự."
 DUPLICATE_PICTURE_MESSAGE = "Ảnh này đã có trong mục."
 ONE_PRIMARY_MESSAGE = "Mục này đã có ảnh chính."
 TRASHED_PRIMARY_MESSAGE = "Ảnh trong Thùng rác không thể là ảnh chính."
@@ -20,6 +22,9 @@ class Media(models.Model):
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
     entry = models.ForeignKey(Entry, on_delete=models.CASCADE, related_name="+", verbose_name="mục")
     is_primary = models.BooleanField("ảnh chính", default=False, help_text=PRIMARY_HELP)
+    caption = models.CharField(
+        "chú thích", max_length=CAPTION_MAX_LENGTH, default="", blank=True, help_text=CAPTION_HELP
+    )
     content_type = models.CharField("định dạng", max_length=10, choices=ContentType, editable=False)
     size = models.PositiveIntegerField("dung lượng", editable=False)
     width = models.PositiveIntegerField("chiều rộng", editable=False)

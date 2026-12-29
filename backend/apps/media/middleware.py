@@ -2,12 +2,24 @@
 
 from collections.abc import Callable
 from typing import Any
+from uuid import UUID
 
 from django.contrib import messages
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.urls import reverse
 
 from apps.media import errors, services
+
+
+def _kept_entry_query(request: HttpRequest) -> str:
+    raw = request.GET.get("entry")
+    if raw is None:
+        return ""
+    try:
+        entry_id = UUID(raw)
+    except ValueError:
+        return ""
+    return f"?entry={entry_id}"
 
 
 class MediaUploadLimitMiddleware:
@@ -37,5 +49,5 @@ class MediaUploadLimitMiddleware:
                 "media.add_media"
             ):
                 messages.error(request, error.public_message)
-                return HttpResponseRedirect(request.path)
+                return HttpResponseRedirect(f"{request.path}{_kept_entry_query(request)}")
         return None

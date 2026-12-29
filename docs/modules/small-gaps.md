@@ -53,7 +53,7 @@ Module `places`, the shared import ([portability.md](portability.md)); dedup by 
 | Trạng thái | Muốn đến, Đã đến | Đã đến |
 | Số nhà, đường | text ≤ 200; an old address with quận/huyện goes here whole | 12 Hoa Sữa |
 | Phường/xã | name with or without "Phường", "Xã", "Đặc khu", from the official list | Bến Thành |
-| Tỉnh/thành | name with or without "Tỉnh", "Thành phố" | Hồ Chí Minh |
+| Tỉnh/thành | name with or without "Tỉnh", "Thành phố" ("TP", "TP." too) | Hồ Chí Minh |
 | Quốc gia | as for stories; empty with a ward or province is Việt Nam | Việt Nam |
 | Tọa độ | two numbers or a long Google Maps link | 10.772300, 106.698000 |
 | Giá, Tiền tệ | as above; Tiền tệ empty is VND | 50.000 - 80.000 |
@@ -61,6 +61,7 @@ Module `places`, the shared import ([portability.md](portability.md)); dedup by 
 | Nhận xét | text | Gọi tái nạm. |
 
 - A date sets Đã đến when Trạng thái is empty; "Muốn đến" with a date stays as the file says.
+- A prefix that is typed must be right: "Xã Ba Đình" is not "Phường Ba Đình". Inside one province no two wards share a name (checked in the shipped list, 2026-12-29).
 - The export gets these same columns: "Địa chỉ" becomes its three parts.
 
 ## 2. Notes
@@ -79,7 +80,7 @@ Module `places`, the shared import ([portability.md](portability.md)); dedup by 
 | `$…$`, a `mermaid` block | the source as code, until Phase 9 draws them |
 | `#tag` in the text | plain text; tags are chosen in the box Tag |
 
-Highlights, tasks and footnotes are new in the shared renderer, so the Reader shows them too (footnotes and tasks: `mdit-py-plugins`, already installed; allow-list: `mark` is there, `section` and `sup` with their fixed classes added). Links inside them count as links. The page's help on Nội dung lists these in one line with examples.
+Highlights, tasks and footnotes are new in the shared renderer, so the Reader shows them too (footnotes: `mdit-py-plugins`, already installed; a footnote nobody refers to is not shown; allow-list: `mark` is there, `section` and `sup` with their fixed classes added). Links inside them count as links. The page's help on Nội dung lists these in one line with examples.
 
 **Links.** `[[Tiêu đề]]`, `[[Tiêu đề|chữ hiện ra]]`, `[[Tiêu đề#Mục nhỏ]]`, as in Obsidian. Only to notes. Not inside code.
 - Matched as names are compared (case and punctuation do not count, accents do): first the titles, then the other names of notes. A trashed note is not found.

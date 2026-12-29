@@ -642,3 +642,25 @@ def test_media_deleted_at_shows_label_and_readable_time_in_conflict_and_old_vers
     )
     photo.refresh_from_db()
     assert (photo.deleted_at, photo.is_primary) == (None, True)
+
+
+def test_media_caption_shows_as_its_own_choice_in_conflict(
+    settings: Any, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from apps.media import services as media
+    from apps.media.tests.factories import configure_drive, upload
+
+    configure_drive(settings, tmp_path / "drive", monkeypatch)
+    story = make_fiction("Truyện so sánh chú thích")
+    [photo] = media.add_media(
+        story.pk, mode=PRIVATE, files=[upload()], caption="Chú thích máy này", now=NOW
+    )
+    peer = record_of("media.media", photo.pk)
+    peer["row"]["caption"] = "Chú thích máy kia"
+    detail = detail_of(hold("media.media", photo.pk, peer))
+    by_field = {row.field: row for row in detail.rows}
+    assert by_field["Chú thích"].here == "Chú thích máy này"
+    assert by_field["Chú thích"].there == "Chú thích máy kia"
+    assert by_field["Chú thích"].differs is True
+    assert by_field["Chú thích"].choice == "media.media.caption"
+    assert comparison.choices_of(detail.rows) == {"media.media.caption"}

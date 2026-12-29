@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+import unicodedata
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
@@ -14,7 +15,7 @@ from django.db import IntegrityError, transaction
 from django.views.decorators.debug import sensitive_variables
 
 from apps.media import adapters, errors, selectors
-from apps.media.models import ContentType, Media
+from apps.media.models import CAPTION_MAX_LENGTH, ContentType, Media
 from apps.media.services import copies
 from apps.sync import services as sync
 from apps.vault import selectors as vault_reads
@@ -25,6 +26,16 @@ logger = logging.getLogger("media.pictures")
 MAX_FILE_SIZE = 30 * 1024**2
 MAX_UPLOAD_SIZE = 200 * 1024**2
 MAX_UPLOAD_FILES = 10
+MEDIA_FIELDS = frozenset({"is_primary", "caption"})
+
+
+def clean_caption(value: object) -> str:
+    if not isinstance(value, str):
+        raise errors.InvalidMediaValue
+    cleaned = " ".join(unicodedata.normalize("NFC", value).split())
+    if len(cleaned) > CAPTION_MAX_LENGTH:
+        raise errors.CaptionTooLong
+    return cleaned
 
 
 def check_upload_size(content_length: int | None) -> None:
@@ -77,13 +88,15 @@ def _prepare(
 
 
 @sensitive_variables()
-def _seal_pictures(entry_id: UUID, prepared: Sequence[_Prepared], *, now: datetime) -> list[Media]:
+def _seal_pictures(
+    entry_id: UUID, prepared: Sequence[_Prepared], *, caption: str, now: datetime
+) -> list[Media]:
     folder = adapters.media_folder()
     rows = []
     try:
         for picture in prepared:
             row = Media(
-                entry_id=entry_id, sha256=picture.digest,
+                entry_id=entry_id, caption=caption, sha256=picture.digest,
                 content_type=picture.facts.content_type, size=picture.size,
                 width=picture.facts.width, height=picture.facts.height, created_at=now,
             )  # fmt: skip
@@ -104,9 +117,11 @@ def add_media(
     *,
     mode: PrivacyMode,
     files: Sequence[UploadedFile[bytes]],
+    caption: str = "",
     now: datetime | None = None,
 ) -> list[Media]:
     vault_reads.get_entry(entry_id, mode=mode)
+    cleaned_caption = clean_caption(caption)
     if not files:
         raise errors.NoPicture
     if len(files) > MAX_UPLOAD_FILES:
@@ -117,7 +132,9 @@ def add_media(
     # From choosing the folder until the rows are committed: were the folder changed between, the
     # only copy of a picture would stay behind in the old one. Callers open no transaction.
     with sync.using_folder():
-        rows = _seal_pictures(entry_id, prepared, now=now or vault.clock.now())
+        rows = _seal_pictures(
+            entry_id, prepared, caption=cleaned_caption, now=now or vault.clock.now()
+        )
         with transaction.atomic():
             vault_reads.get_entry(entry_id, mode=mode)
             rows[0].is_primary = selectors.main_image(entry_id, mode=mode) is None
@@ -135,18 +152,38 @@ def add_media(
 
 
 @transaction.atomic
-def set_primary(media_id: UUID, *, mode: PrivacyMode, primary: bool) -> Media:
+def update_media(media_id: UUID, *, mode: PrivacyMode, changes: Mapping[str, object]) -> Media:
     row = selectors.get_media(media_id, mode=mode)
-    if row.is_primary == primary:
+    if set(changes) - MEDIA_FIELDS:
+        raise errors.InvalidMediaValue
+    fields: list[str] = []
+    turning_primary = False
+    if "is_primary" in changes:
+        primary = changes["is_primary"]
+        if type(primary) is not bool:
+            raise errors.InvalidMediaValue
+        if primary != row.is_primary:
+            turning_primary = primary
+            row.is_primary = primary
+            fields.append("is_primary")
+    if "caption" in changes:
+        caption = clean_caption(changes["caption"])
+        if caption != row.caption:
+            row.caption = caption
+            fields.append("caption")
+    if not fields:
         return row
-    if primary:
+    if turning_primary:
         previous = selectors.main_image(row.entry_id, mode=mode)
         if previous is not None:
             previous.is_primary = False
             vault.save_record(previous, fields=("is_primary",))
-    row.is_primary = primary
-    vault.save_record(row, fields=("is_primary",))
+    vault.save_record(row, fields=fields)
     return row
+
+
+def set_primary(media_id: UUID, *, mode: PrivacyMode, primary: bool) -> Media:
+    return update_media(media_id, mode=mode, changes={"is_primary": primary})
 
 
 @transaction.atomic

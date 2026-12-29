@@ -155,3 +155,130 @@ def test_database_constraints_protect_every_image_invariant(drive: Path, rule: s
     }
     with pytest.raises(IntegrityError), transaction.atomic():
         Media.objects.filter(pk=second.pk).update(**updates[rule])
+
+
+def test_caption_is_nfc_single_line_and_checked_after_cleanup(drive: Path) -> None:
+    entry = make_fiction("Synthetic captioned entry")
+    nfd = "  Ba\u0300n\r\nca\u0323nh   cu\u031b\u0309a\tso\u0302\u0309 \n "
+    [row] = services.add_media(entry.pk, mode=PRIVATE, files=[upload()], caption=nfd, now=T0)
+    assert row.caption == "Bàn cạnh cửa sổ"
+
+    # 300 composed characters after NFC and whitespace collapse pass; 301 fail.
+    at_limit = "  " + "a\u0300" * 150 + "\n\n  " + "b" * 149 + "  "
+    assert len(services.clean_caption(at_limit)) == 300
+    [exact] = services.add_media(
+        entry.pk,
+        mode=PRIVATE,
+        files=[upload("second.png", data=picture_bytes(color="blue"))],
+        caption=at_limit,
+        now=T0,
+    )
+    assert len(exact.caption) == 300
+
+    with pytest.raises(errors.CaptionTooLong) as caught:
+        services.clean_caption("a" * 301)
+    assert caught.value.public_message == "Chú thích dài quá 300 ký tự."
+
+    for wrong in (None, 123, True, ["x"]):
+        with pytest.raises(errors.InvalidMediaValue) as bad:
+            services.clean_caption(wrong)
+        assert isinstance(bad.value, vault_reads.VaultError)
+        assert bad.value.public_message.endswith(".")
+
+
+def test_add_media_applies_caption_to_whole_batch_and_writes_nothing_when_too_long(
+    drive: Path,
+) -> None:
+    entry = make_fiction("Synthetic three-picture captioned entry")
+    initial_changes = SyncChange.objects.count()
+
+    with pytest.raises(errors.CaptionTooLong):
+        services.add_media(
+            entry.pk,
+            mode=PRIVATE,
+            files=[upload("bad.jpg", data=b"not-a-picture")],
+            caption="a" * 301,
+            now=T0,
+        )
+    assert not Media.objects.exists()
+    assert not drive.exists()
+    assert SyncChange.objects.count() == initial_changes
+
+    files = [
+        upload("1.png", data=picture_bytes(color="red")),
+        upload("2.png", data=picture_bytes(color="blue")),
+        upload("3.png", data=picture_bytes(color="green")),
+    ]
+    rows = services.add_media(
+        entry.pk, mode=PRIVATE, files=files, caption="  Bàn\ncạnh  cửa sổ ", now=T0
+    )
+    assert [row.caption for row in rows] == ["Bàn cạnh cửa sổ"] * 3
+
+
+def test_update_media_updates_given_keys_with_one_stamp_and_skips_noops(drive: Path) -> None:
+    entry = make_fiction("Synthetic update_media entry")
+    [first, second] = add(entry, upload(), upload("two.png", data=picture_bytes(color="blue")))
+
+    # Only caption given: leaves is_primary alone.
+    updated = services.update_media(
+        second.pk, mode=PRIVATE, changes={"caption": "Bàn  cạnh\ncửa sổ"}
+    )
+    assert (updated.caption, updated.is_primary) == ("Bàn cạnh cửa sổ", False)
+
+    # Only is_primary given: leaves caption alone.
+    demoted = services.update_media(first.pk, mode=PRIVATE, changes={"is_primary": False})
+    assert (demoted.caption, demoted.is_primary) == ("", False)
+
+    # Same values (including whitespace/NFD equivalent and empty dict): no write, no outbox row.
+    before_rev = updated.rev
+    before_count = SyncChange.objects.count()
+    for noop in (
+        {},
+        {"caption": "  Ba\u0300n cạnh cửa sổ  "},
+        {"is_primary": False},
+        {"is_primary": False, "caption": "Bàn cạnh cửa sổ"},
+    ):
+        same = services.update_media(second.pk, mode=PRIVATE, changes=noop)
+        assert same.rev == before_rev
+        assert SyncChange.objects.count() == before_count
+
+    # Both keys change together: one transaction, one outbox row and one new rev for `second`.
+    services.set_primary(first.pk, mode=PRIVATE, primary=True)
+    second.refresh_from_db()
+    old_rev = second.rev
+    before_for_second = SyncChange.objects.filter(entity_id=second.pk).count()
+    both = services.update_media(
+        second.pk, mode=PRIVATE, changes={"is_primary": True, "caption": "Góc nắng chiều"}
+    )
+    first.refresh_from_db()
+    assert (both.is_primary, both.caption, first.is_primary) == (True, "Góc nắng chiều", False)
+    assert both.rev != old_rev
+    assert SyncChange.objects.filter(entity_id=second.pk).count() == before_for_second + 1
+
+    # Invalid values write nothing.
+    count_now = SyncChange.objects.count()
+    for bad_changes in (
+        {"unknown": 1},
+        {"is_primary": 1},
+        {"is_primary": None},
+        {"caption": None},
+        {"caption": 123},
+        {"caption": "x" * 301},
+    ):
+        with pytest.raises(errors.InvalidMediaValue):
+            services.update_media(second.pk, mode=PRIVATE, changes=bad_changes)
+    assert SyncChange.objects.count() == count_now
+
+
+def test_update_media_hides_nsfw_trashed_and_unknown_ids(drive: Path) -> None:
+    hidden_entry = make_fiction("Synthetic CANARY-PRIVATE media update", nsfw=True)
+    normal_entry = make_fiction("Synthetic trashed media update")
+    [hidden] = add(hidden_entry, upload())
+    [trashed] = add(normal_entry, upload("t.png", data=picture_bytes(color="blue")))
+    services.trash_media(trashed.pk, mode=PRIVATE, now=T0)
+
+    for target in (hidden.pk, trashed.pk, uuid4()):
+        with pytest.raises(errors.MediaNotFound):
+            services.update_media(target, mode=PUBLIC, changes={"caption": "Thử"})
+    hidden.refresh_from_db()
+    assert hidden.caption == ""

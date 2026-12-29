@@ -936,6 +936,14 @@ def test_with_the_pin_the_lists_show_the_canary(fixtures: Fixtures, owner: Clien
     assert CollectionItem.objects.filter(collection=shelf).count() == 2
     normal = owner.get(f"{_list_url(Collection)}{fixtures.public_collection}/change/")
     assert f"synthetic item note {CANARY}" not in normal.content.decode()
+    assert f"Chú thích {CANARY}" in _send(owner, (_list_url(Media), None))[1]
+    [hidden_pic] = Media.objects.filter(
+        entry__nsfw=True, deleted_at__isnull=True, entry__deleted_at__isnull=True
+    )
+    assert (
+        f"Chú thích {CANARY}"
+        in _send(owner, (f"{_list_url(Media)}{hidden_pic.pk}/change/", None))[1]
+    )
 
 
 @pytest.mark.django_db

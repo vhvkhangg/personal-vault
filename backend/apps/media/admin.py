@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
 from django import forms
+from django.apps import apps as django_apps
 from django.contrib import admin, messages
 from django.contrib.admin import helpers as admin_helpers
 from django.contrib.admin.templatetags.admin_urls import add_preserved_filters
@@ -20,7 +21,7 @@ from django.utils.translation import gettext, gettext_lazy
 
 from apps.media import errors, selectors, services
 from apps.media.admin_trash import entry_label, picture_label
-from apps.media.models import Media
+from apps.media.models import CAPTION_HELP, Media
 from apps.sync.services import SyncError
 from apps.vault import selectors as vault
 from apps.vault.admin_kit import EntryKindChoiceField, StaleFormMixin, api_address
@@ -36,6 +37,7 @@ else:
     EditFormBase = forms.ModelForm
 
 PAGE_MODE_ATTR = "pv_page_mode"
+ADD_CAPTION_HELP = "Dùng cho mọi ảnh lần này; sửa từng ảnh sau."
 TRASH_ONE_QUESTION = "Bỏ ảnh này vào Thùng rác?"
 TRASH_MANY_QUESTION = "Bỏ những ảnh này vào Thùng rác?"
 TRASHED_MESSAGE = "Đã bỏ ảnh vào Thùng rác."
@@ -69,6 +71,12 @@ class AddMediaForm(forms.Form):
         ),
         allow_empty_file=True,
     )
+    caption = forms.CharField(
+        label="Chú thích",
+        required=False,
+        help_text=ADD_CAPTION_HELP,
+        widget=forms.TextInput(attrs={"autocomplete": "off"}),
+    )
 
     def __init__(self, *args: Any, mode: PrivacyMode, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -79,11 +87,30 @@ class AddMediaForm(forms.Form):
             *((row.pk, field.label_from_instance(row)) for row in vault.picker_entries(mode=mode)),
         ]
 
+    def clean_caption(self) -> str:
+        try:
+            return services.clean_caption(self.cleaned_data["caption"])
+        except errors.InvalidMediaValue as error:
+            raise forms.ValidationError(error.public_message) from error
+
 
 class EditMediaForm(EditFormBase):
+    caption = forms.CharField(
+        label="Chú thích",
+        required=False,
+        help_text=CAPTION_HELP,
+        widget=forms.TextInput(attrs={"autocomplete": "off"}),
+    )
+
     class Meta:
         model = Media
-        fields = ("is_primary",)
+        fields = ("is_primary", "caption")
+
+    def clean_caption(self) -> str:
+        try:
+            return services.clean_caption(self.cleaned_data["caption"])
+        except errors.InvalidMediaValue as error:
+            raise forms.ValidationError(error.public_message) from error
 
 
 class EntryKindFilter(admin.SimpleListFilter):
@@ -107,11 +134,18 @@ class EntryKindFilter(admin.SimpleListFilter):
 @admin.register(Media)
 class MediaAdmin(StaleFormMixin, AdminBase):
     form = EditMediaForm
-    list_display = ("thumbnail", "entry_display", "is_primary", "dimensions", "added")
+    list_display = (
+        "thumbnail",
+        "entry_display",
+        "caption_display",
+        "is_primary",
+        "dimensions",
+        "added",
+    )
     list_display_links = ("entry_display",)
     list_filter = (EntryKindFilter, "is_primary")
     readonly_fields = ("thumbnail", "entry_display", "dimensions", "added")
-    fields = (*readonly_fields, "is_primary")
+    fields = (*readonly_fields, "is_primary", "caption")
     ordering = ("-created_at", "-id")
     actions = ("delete_selected",)
     delete_confirmation_template = "media/delete_confirmation.html"
@@ -129,12 +163,18 @@ class MediaAdmin(StaleFormMixin, AdminBase):
             return problem
         mode = PrivacyMode(getattr(obj, PAGE_MODE_ATTR, PrivacyMode.PUBLIC))
         return format_html(
-            '<img src="{}" width="80" alt="">', api_address("media_small", obj.pk, mode=mode)
+            '<img src="{}" width="80" alt="{}">',
+            api_address("media_small", obj.pk, mode=mode),
+            obj.caption,
         )
 
     @admin.display(description="Mục")
     def entry_display(self, obj: Media) -> str:
         return entry_label(obj)
+
+    @admin.display(description="Chú thích", empty_value="—")
+    def caption_display(self, obj: Media) -> str | None:
+        return f"{obj.caption[:60]}…" if len(obj.caption) > 60 else obj.caption or None
 
     @admin.display(description="Kích thước")
     def dimensions(self, obj: Media) -> str:
@@ -161,16 +201,23 @@ class MediaAdmin(StaleFormMixin, AdminBase):
         if form.is_valid():
             data = form.cleaned_data
             try:
-                rows = services.add_media(data["entry"].pk, mode=mode, files=data["pictures"])
+                rows = services.add_media(
+                    data["entry"].pk, mode=mode, files=data["pictures"], caption=data["caption"]
+                )
             except errors.FileError as error:
                 form.add_error("pictures", f"{error.file_name}: {error.public_message}")
+            except errors.InvalidMediaValue as error:
+                form.add_error("caption", error.public_message)
             except (vault.VaultError, SyncError) as error:
                 form.add_error(None, error.public_message)
             else:
                 for row in rows:
                     self.log_addition(request, row, "")
                 self.message_user(request, f"Đã thêm {len(rows)} ảnh.", messages.SUCCESS)
-                return HttpResponseRedirect(reverse("admin:media_media_changelist"))
+                target = _entry_change_url(
+                    self.admin_site, request, _preset_entry(request), mode=mode
+                ) or reverse("admin:media_media_changelist")
+                return HttpResponseRedirect(target)
         context = {
             **self.admin_site.each_context(request),
             "title": "Thêm ảnh",
@@ -187,8 +234,13 @@ class MediaAdmin(StaleFormMixin, AdminBase):
     def save_model(
         self, request: HttpRequest, obj: Media, form: forms.ModelForm[Media], change: bool
     ) -> None:
-        if "is_primary" in form.changed_data:
-            services.set_primary(obj.pk, mode=request_mode(request), primary=obj.is_primary)
+        changes: dict[str, object] = {
+            field: form.cleaned_data[field]
+            for field in ("is_primary", "caption")
+            if field in form.changed_data
+        }
+        if changes:
+            services.update_media(obj.pk, mode=request_mode(request), changes=changes)
 
     def get_deleted_objects(
         self, objs: Any, request: HttpRequest
@@ -260,3 +312,29 @@ def _preset_entry(request: HttpRequest) -> UUID | None:
         return UUID(value)
     except ValueError:
         return None
+
+
+def _entry_change_url(
+    admin_site: admin.AdminSite,
+    request: HttpRequest,
+    entry_id: UUID | None,
+    *,
+    mode: PrivacyMode,
+) -> str | None:
+    """The admin edit URL of `?entry=<id>` when live, visible in `mode`, and registered."""
+    if entry_id is None:
+        return None
+    try:
+        entry = vault.get_entry(entry_id, mode=mode)
+        model = django_apps.get_model(entry.kind)
+    except vault.EntryNotFound, LookupError, ValueError:
+        return None
+    if not admin_site.is_registered(model):
+        return None
+    if not admin_site.get_model_admin(model).has_change_permission(request):
+        return None
+    return reverse(
+        f"admin:{model._meta.app_label}_{model._meta.model_name}_change",
+        args=[entry.pk],
+        current_app=admin_site.name,
+    )

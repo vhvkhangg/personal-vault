@@ -293,14 +293,23 @@ class PlaceAdmin(EntryAdminMixin, AdminBase):
 
     @admin.display(description="Ảnh")
     def photos(self, obj: Place) -> str:
-        images = (
-            (
-                media.picture_problem(picture)
-                or format_html('<img src="{}" width="80" alt="">', address),
+        items = []
+        for picture, address in getattr(obj, PHOTOS_ATTR, ()):
+            image = media.picture_problem(picture) or format_html(
+                '<img src="{}" width="80" alt="{}">', address, picture.caption
             )
-            for picture, address in getattr(obj, PHOTOS_ATTR, ())
+            caption = (
+                format_html("<figcaption>{}</figcaption>", picture.caption)
+                if picture.caption
+                else ""
+            )
+            items.append((image, caption))
+        thumbnails = format_html_join(
+            "",
+            '<figure style="display: inline-block; vertical-align: top; max-width: 10rem; '
+            'margin: 0 .5rem .5rem 0;">{}{}</figure>',
+            items,
         )
-        thumbnails = format_html_join("", "<span>{}</span> ", images)
         add = reverse("admin:media_media_add") + f"?entry={obj.pk}"
         return format_html('{}<p><a href="{}">Thêm ảnh</a></p>', thumbnails or "Chưa có ảnh.", add)
 

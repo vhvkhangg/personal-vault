@@ -83,7 +83,8 @@ def test_multipart_errors_and_changes_without_the_pin(drive: Path) -> None:
     assert promoted.status_code == 200
     assert promoted.json()["is_primary"]
     empty = owner.patch(f"{URL}/{second}", {}, content_type="application/json")
-    assert empty.status_code == 422  # whether it is the main picture is all there is to change
+    assert empty.status_code == 200
+    assert empty.json() == promoted.json()
     missing = uuid4()
     patch = {"is_primary": False}
     hidden_reply = owner.patch(f"{URL}/{hidden['id']}", patch, content_type="application/json")
@@ -258,3 +259,94 @@ def test_private_document_navigation_redirects_to_admin_before_reading_bytes(
         ).status_code
         == 404
     )
+
+
+def test_api_caption_on_add_list_patch_validation_and_privacy(drive: Path) -> None:
+    from apps.media.models import Media
+    from apps.vault.models import SyncChange
+
+    owner = make_owner_client()
+    entry = make_fiction("Synthetic HTTP caption entry")
+    hidden_entry = make_fiction("Synthetic CANARY-PRIVATE HTTP caption", nsfw=True)
+    unlock(owner)
+    [hidden] = services.add_media(
+        hidden_entry.pk,
+        mode=PrivacyMode.PRIVATE,
+        files=[upload(data=private_picture())],
+        caption="Chú thích CANARY-PRIVATE",
+        now=T0,
+    )
+    owner.post("/api/privacy/lock")
+
+    # POST with > 300 chars fails with 400 and writes nothing.
+    too_long = owner.post(URL, {"entry": entry.pk, "files": upload(), "caption": "a" * 301})
+    assert (too_long.status_code, too_long.json()) == (
+        400,
+        {"detail": errors.CaptionTooLong.public_message},
+    )
+    assert Media.objects.filter(entry=entry).count() == 0
+
+    # POST with caption cleans whitespace and returns it on both POST and GET list.
+    created = owner.post(
+        URL,
+        {
+            "entry": entry.pk,
+            "files": [upload(), upload("b.png", data=picture_bytes(color="blue"))],
+            "caption": "  Bàn\ncạnh  cửa sổ ",
+        },
+    )
+    assert created.status_code == 201
+    rows = created.json()
+    assert [row["caption"] for row in rows] == ["Bàn cạnh cửa sổ", "Bàn cạnh cửa sổ"]
+    assert owner.get(URL, {"entry": str(entry.pk)}).json() == rows
+
+    pic_id = rows[1]["id"]
+    detail = f"{URL}/{pic_id}"
+
+    # PATCH caption only, then both, then empty {} (200 with no write).
+    edited = owner.patch(detail, {"caption": "Góc  nắng"}, content_type="application/json")
+    assert edited.status_code == 200
+    assert (edited.json()["caption"], edited.json()["is_primary"]) == ("Góc nắng", False)
+
+    both = owner.patch(
+        detail,
+        {"is_primary": True, "caption": "Mặt tiền quán"},
+        content_type="application/json",
+    )
+    assert both.status_code == 200
+    assert (both.json()["caption"], both.json()["is_primary"]) == ("Mặt tiền quán", True)
+
+    changes_before = SyncChange.objects.count()
+    noop = owner.patch(detail, {}, content_type="application/json")
+    assert (noop.status_code, noop.json()) == (200, both.json())
+    assert SyncChange.objects.count() == changes_before
+
+    # Null, wrong type, unknown key and 301 chars are refused with nothing written.
+    for payload in (
+        {"caption": None},
+        {"is_primary": None},
+        {"caption": 123},
+        {"is_primary": 1},
+        {"unknown": "x"},
+    ):
+        refused = owner.patch(detail, payload, content_type="application/json")
+        assert refused.status_code in (400, 422)
+    long_patch = owner.patch(detail, {"caption": "x" * 301}, content_type="application/json")
+    assert (long_patch.status_code, long_patch.json()) == (
+        400,
+        {"detail": errors.CaptionTooLong.public_message},
+    )
+    assert SyncChange.objects.count() == changes_before
+    assert Media.objects.get(pk=pic_id).caption == "Mặt tiền quán"
+
+    # Patching an NSFW picture without the PIN is 404 with the same body as an unknown id.
+    missing = uuid4()
+    hidden_res = owner.patch(
+        f"{URL}/{hidden.pk}", {"caption": "Đổi"}, content_type="application/json"
+    )
+    missing_res = owner.patch(
+        f"{URL}/{missing}", {"caption": "Đổi"}, content_type="application/json"
+    )
+    assert (hidden_res.status_code, hidden_res.content) == (404, missing_res.content)
+    hidden.refresh_from_db()
+    assert hidden.caption == "Chú thích CANARY-PRIVATE"

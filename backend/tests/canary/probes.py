@@ -345,7 +345,7 @@ PROBES = [
     Probe(
         endpoint=("PATCH", "/api/media/{media_id}"),
         path=f"/api/media/{ID}",
-        body='{"is_primary": false}',
+        body='{"is_primary": false, "caption": "Chú thích thử"}',
         returns_data=True,
         mutates=True,
     ),

@@ -123,7 +123,7 @@ with the UI (Phase 9).
 ## Models
 | Model | Inherits | Fields | Notes |
 |:---|:---|:---|:---|
-| `Media` (ảnh) | — (one end: an entry) | `entry` (FK `vault.Entry`, CASCADE, "mục"), `is_primary` ("ảnh chính"), `content_type` ("định dạng", choices JPG `image/jpeg`, PNG `image/png`, WebP `image/webp`, GIF `image/gif`), `size` (bytes, "dung lượng"), `width` ("chiều rộng", px), `height` ("chiều cao", px), `sha256` (hex, 64), `created_at` ("ngày thêm"), `deleted_at` ("lúc bỏ vào thùng rác", null = live), `rev` | Unique (entry, sha256) "Ảnh này đã có trong mục."; one `is_primary` per entry (partial unique, "Mục này đã có ảnh chính."); one in the trash is never the main one ("Ảnh trong Thùng rác không thể là ảnh chính."); ordered main first, then `created_at`, then id |
+| `Media` (ảnh) | — (one end: an entry) | `entry` (FK `vault.Entry`, CASCADE, "mục"), `is_primary` ("ảnh chính"), `caption` ("chú thích", ≤ 300, may be empty), `content_type` ("định dạng", choices JPG `image/jpeg`, PNG `image/png`, WebP `image/webp`, GIF `image/gif`), `size` (bytes, "dung lượng"), `width` ("chiều rộng", px), `height` ("chiều cao", px), `sha256` (hex, 64), `created_at` ("ngày thêm"), `deleted_at` ("lúc bỏ vào thùng rác", null = live), `rev` | Unique (entry, sha256) "Ảnh này đã có trong mục."; one `is_primary` per entry (partial unique, "Mục này đã có ảnh chính."); one in the trash is never the main one ("Ảnh trong Thùng rác không thể là ảnh chính."); ordered main first, then `created_at`, then id |
 
 - A record with its own `rev`; it leaves its entry unstamped; read through
   `vault.visible_links(ends=("entry",))`. Purging the entry
@@ -156,9 +156,9 @@ with the UI (Phase 9).
 ## API
 | Method | Path | Purpose |
 |:---|:---|:---|
-| GET | `/api/media?entry={id}` | The entry's visible images (answers whole): `{id, is_primary, content_type, size, width, height, created_at}` |
-| POST | `/api/media` | Multipart: `entry`, `files` (1–10) → the new images |
-| PATCH | `/api/media/{id}` | Change `is_primary` |
+| GET | `/api/media?entry={id}` | The entry's visible images (answers whole): `{id, is_primary, caption, content_type, size, width, height, created_at}` |
+| POST | `/api/media` | Multipart: `entry`, `files` (1–10), `caption` (for all of them) → the new images |
+| PATCH | `/api/media/{id}` | Change `is_primary`, `caption` |
 | DELETE | `/api/media/{id}` | Remove (204) |
 | GET | `/api/media/{id}/file` | The original picture |
 | GET | `/api/media/{id}/small` | The small picture |
@@ -171,7 +171,7 @@ filename="<id>.<ext>"`, `Cache-Control: no-store`. Errors map to 400 with the me
 hidden); not set up → 400 with the sync message.
 
 ## Privacy notes
-- Images carry no names, captions or text: nothing for search, dedup, export or RAG; no
+- A caption is shown only with its picture, so it is hidden with it; it is in no search, dedup, export or RAG, and in no address. No
   image counts anywhere in this slice.
 - The box "Mục" of the add page says "NSFW" at such an entry, as every box that offers entries does with the PIN: two entries can have the same name and kind.
 - Every picture byte goes through `get_media` (the small one through `get_small_media`, which also finds one in the trash); never a static file or a file URL. It is asked again once the bytes were read, or failed
@@ -340,7 +340,7 @@ The questions of the trash page say it. For an entry: "… Mọi thứ thuộc v
 
 ## Deferred
 Images on each entry's own page and poster cards (UI, Phase 9); a collection cover chosen
-among its items' posters; captions; cleaning unused files in `PV-Media`; HEIC.
+among its items' posters; cleaning unused files in `PV-Media`; HEIC.
 
 Decisions (owner, 2026-12-14): every image encrypted; the
 Pillow library; a separate Ảnh page in admin; JPG, PNG, WebP, GIF up to 30 MB, no HEIC.

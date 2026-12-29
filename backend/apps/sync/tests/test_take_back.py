@@ -447,14 +447,21 @@ def _every_kind_examples(
         return ITEM, item.pk, mutate
 
     def _media() -> tuple[str, UUID, Callable[[], None]]:
+        from apps.media.services import update_media
+
         story = make_fiction("Truyện ảnh")
         [pic] = add_media(
-            story.pk, mode=PRIVATE, files=[upload("a.png", data=picture_bytes(color="red"))]
+            story.pk,
+            mode=PRIVATE,
+            files=[upload("a.png", data=picture_bytes(color="red"))],
+            caption="Chú thích cũ",
         )
         set_primary(pic.pk, mode=PRIVATE, primary=False)
 
         def mutate() -> None:
-            set_primary(pic.pk, mode=PRIVATE, primary=True)
+            update_media(
+                pic.pk, mode=PRIVATE, changes={"is_primary": True, "caption": "Chú thích mới"}
+            )
 
         return MEDIA, pic.pk, mutate
 
@@ -1512,3 +1519,28 @@ def test_taking_back_a_place_restores_its_old_visit_date() -> None:
 
     _take(then, ENTRY_ENTITY, place.pk)
     assert Place.objects.get(pk=place.pk).last_visited_on == "2019-05"
+
+
+def test_taking_back_a_picture_restores_its_old_caption(
+    settings: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from apps.media.services import update_media
+
+    configure_drive(settings, tmp_path / "drive", monkeypatch)
+    story = make_fiction("Truyện ảnh cũ chú thích")
+    [pic] = add_media(
+        story.pk,
+        mode=PRIVATE,
+        files=[upload("c.png", data=picture_bytes(color="red"))],
+        caption="Bàn cạnh cửa sổ",
+    )
+    then = _backup()
+    update_media(pic.pk, mode=PRIVATE, changes={"caption": "Góc khác"})
+    assert Media.objects.get(pk=pic.pk).caption == "Góc khác"
+
+    view = _one(then, MEDIA, pic.pk)
+    by_field = {row.field: (row.here, row.there, row.differs) for row in view.rows}
+    assert by_field["Chú thích"] == ("Góc khác", "Bàn cạnh cửa sổ", True)
+
+    _take(then, MEDIA, pic.pk)
+    assert Media.objects.get(pk=pic.pk).caption == "Bàn cạnh cửa sổ"

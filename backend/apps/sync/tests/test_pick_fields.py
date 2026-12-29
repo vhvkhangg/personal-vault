@@ -904,3 +904,27 @@ def test_one_machine_trashes_picture_while_other_makes_it_main_settles_either_wa
     with pytest.raises(services.IncomingRefused) as refused:
         services.take_there(bad_conflict.pk, mode=PRIVATE, seen=seen(bad_conflict), now=CHOSEN_AT)
     assert refused.value.public_message == services.IncomingRefused.public_message
+
+
+def test_picking_media_caption_and_primary_separately_keeps_both(desktop: Path) -> None:
+    from apps.media import services as media_services
+    from apps.media.tests.factories import picture_bytes
+
+    story = make_fiction("Truyện chọn chú thích và ảnh chính")
+    [first, photo] = media_services.add_media(
+        story.pk,
+        mode=PRIVATE,
+        files=[upload(), upload(data=picture_bytes(color="blue"))],
+        caption="Ban đầu",
+        now=T0,
+    )
+    media_services.set_primary(first.pk, mode=PRIVATE, primary=False)
+    there = record_of("media.media", photo.pk)
+    there["row"] |= {"is_primary": True, "caption": "Ban đầu"}
+    media_services.update_media(photo.pk, mode=PRIVATE, changes={"caption": "Góc cửa sổ"})
+    conflict = hold("media.media", photo.pk, there)
+
+    assert set(picks(conflict)) == {"media.media.caption", "media.media.is_primary"}
+    settle(conflict, "media.media.is_primary")
+    photo.refresh_from_db()
+    assert (photo.caption, photo.is_primary) == ("Góc cửa sổ", True)

@@ -34,8 +34,12 @@ def add_media(
     request: HttpRequest,
     entry: Form[UUID],
     files: File[list[UploadedFile] | None] = None,
+    caption: Form[str] = "",
 ) -> Status[list[Media]]:
-    return Status(201, services.add_media(entry, mode=request_mode(request), files=files or []))
+    return Status(
+        201,
+        services.add_media(entry, mode=request_mode(request), files=files or [], caption=caption),
+    )
 
 
 @router.get(
@@ -68,8 +72,12 @@ def purge_media(request: HttpRequest, media_id: UUID) -> Status[None]:
 
 
 @router.patch("/{media_id}", response={200: MediaOut, 400: ErrorOut, 404: ErrorOut})
-def set_primary(request: HttpRequest, media_id: UUID, payload: MediaPatch) -> Media:
-    return services.set_primary(media_id, mode=request_mode(request), primary=payload.is_primary)
+def update_media(request: HttpRequest, media_id: UUID, payload: MediaPatch) -> Media:
+    return services.update_media(
+        media_id,
+        mode=request_mode(request),
+        changes=payload.model_dump(exclude_unset=True),
+    )
 
 
 @router.delete("/{media_id}", response={204: None, 404: ErrorOut})

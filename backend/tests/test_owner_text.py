@@ -374,6 +374,7 @@ vault.Country vault.Language vault.Currency|common|thường dùng|Bật: đứn
 location.Place|last_visited_on|ghé gần nhất|Ví dụ: 20/12/2026, 12/2026 hoặc 2026. \
 Lần sau ghé lại thì sửa ngày ở đây. Điền ngày thì trạng thái tự thành Đã đến.
 media.Media|deleted_at|lúc bỏ vào thùng rác
+media.Media|caption|chú thích|Ví dụ: Bàn cạnh cửa sổ. Tối đa 300 ký tự.
 """
 
 

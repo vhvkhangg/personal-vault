@@ -249,7 +249,9 @@ Muốn thôi hẳn trên cả hai máy thì gỡ quyền của app ở trang tà
   Ảnh HEIC của iPhone: đổi sang JPG trước. Một tệp lỗi thì cả lần thêm không lưu gì,
   form báo tên tệp và lý do.
 - Ảnh đầu tiên của một mục tự thành **Ảnh chính** (poster, ảnh đại diện). Muốn đổi: mở
-  ảnh khác, tick Ảnh chính, lưu. Danh sách Ảnh hiện ảnh nhỏ, mục, kích thước, ngày thêm.
+  ảnh khác, tick Ảnh chính, lưu. Danh sách Ảnh hiện ảnh nhỏ, mục, chú thích, kích thước, ngày thêm.
+- **Chú thích** là dòng chữ ngắn dưới ảnh, ví dụ `Bàn cạnh cửa sổ`. Ghi lúc thêm thì dùng cho
+  mọi ảnh lần đó; mở từng ảnh để sửa riêng.
 - Mục là NSFW hay vào thùng rác thì mọi ảnh của nó cũng ẩn theo.
 - Mọi ảnh được khóa trong `PV-Media` trên Drive: mở bằng Explorer hay
   Drive web chỉ thấy tệp `.age`. Đừng tự xóa tệp trong đó: xóa ảnh trong app là đủ.
@@ -275,7 +277,7 @@ Muốn thôi hẳn trên cả hai máy thì gỡ quyền của app ở trang tà
   không che tab Google Maps; với nhà riêng, nhà người thân nên mở ở cửa sổ ẩn danh. Bài báo mở từ Nguồn tin cũng vậy.
 - **Điểm** từ 1 đến 10, **Nhận xét** ghi món nên gọi, giờ mở cửa… Tag và Yêu thích
   dùng như ở Ghi chú. Mục **Ảnh** ở cuối trang có link **Thêm ảnh**, mở sẵn
-  trang Ảnh → Thêm cho đúng địa điểm này.
+  trang Ảnh → Thêm cho đúng địa điểm này; thêm xong thì quay lại trang địa điểm.
 - Danh sách lọc được theo loại, trạng thái, tỉnh/thành, quốc gia, tag và yêu thích. Các
   trang **Tỉnh/thành** và **Phường/xã** chỉ để xem. Khi có phường bị sáp nhập, địa điểm
   cũ vẫn giữ và hiện "(đã sáp nhập)"; chọn phường mới rồi lưu là xong.

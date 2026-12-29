@@ -682,8 +682,6 @@ def test_dropping_the_picture_key_keeps_every_picture() -> None:
 
 @pytest.mark.django_db(transaction=True)
 def test_adding_media_trash_keeps_existing_pictures_live_and_main() -> None:
-    from apps.media.models import Media
-
     old = _media_at("0004_sync_key_seals_pictures")
     entry = make_entry()
     first = old.objects.create(
@@ -697,16 +695,40 @@ def test_adding_media_trash_keeps_existing_pictures_live_and_main() -> None:
         created_at=datetime(2026, 12, 22, tzinfo=UTC),
     )  # fmt: skip
     try:
-        call_command("migrate", "media", "0005_media_trash", verbosity=0)
+        new = _media_at("0005_media_trash")
         assert "deleted_at" in _columns("media_media")
-        live_first = Media.objects.get(pk=first.pk)
-        live_second = Media.objects.get(pk=second.pk)
+        live_first = new.objects.get(pk=first.pk)
+        live_second = new.objects.get(pk=second.pk)
         assert (live_first.deleted_at, live_first.is_primary) == (None, True)
         assert (live_second.deleted_at, live_second.is_primary) == (None, False)
         with pytest.raises(IntegrityError):
-            Media.objects.filter(pk=first.pk).update(deleted_at=datetime(2026, 12, 29, tzinfo=UTC))
+            new.objects.filter(pk=first.pk).update(deleted_at=datetime(2026, 12, 29, tzinfo=UTC))
         _media_at("0004_sync_key_seals_pictures")
         assert "deleted_at" not in _columns("media_media")
+    finally:
+        call_command("migrate", verbosity=0)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_adding_media_caption_migrates_forward_and_backward() -> None:
+    old = _media_at("0005_media_trash")
+    entry = make_entry()
+    picture = old.objects.create(
+        entry_id=entry.pk, is_primary=True,
+        content_type="image/png", size=100, width=24, height=18, sha256="c" * 64,
+        created_at=datetime(2026, 12, 29, tzinfo=UTC),
+    )  # fmt: skip
+    try:
+        new = _media_at("0006_media_caption")
+        assert "caption" in _columns("media_media")
+        row = new.objects.get(pk=picture.pk)
+        assert row.caption == ""
+        new.objects.filter(pk=picture.pk).update(caption="Bàn cạnh cửa sổ")
+        assert new.objects.get(pk=picture.pk).caption == "Bàn cạnh cửa sổ"
+
+        _media_at("0005_media_trash")
+        assert "caption" not in _columns("media_media")
+        assert old.objects.get(pk=picture.pk).is_primary is True
     finally:
         call_command("migrate", verbosity=0)
 

@@ -210,6 +210,7 @@ NOT_WRITES = {
     "require_turned_on": "a check",
     "seal_secret": "encryption", "open_secret": "decryption",
     "check_upload_size": "a check", "check_nsfw": "a check",
+    "clean_caption": "a check",
     "clean_arc_name": "a check", "parse_arc_range": "a value parser",
     "check_arc_unique": "a check",
     "clean_part": "a check",
@@ -619,6 +620,8 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
         ("add_media", lambda: put("photo", media.add_media(ctx["story"].pk, mode=PRIVATE,
             files=[upload(), upload(data=private_picture())], now=T0)[1])),
         ("set_primary", lambda: media.set_primary(ctx["photo"].pk, mode=PRIVATE, primary=True)),
+        ("update_media", lambda: media.update_media(
+            ctx["photo"].pk, mode=PRIVATE, changes={"is_primary": False, "caption": "Chú thích"})),
         ("trash_media", lambda: media.trash_media(ctx["photo"].pk, mode=PRIVATE, now=T0)),
         ("restore_media", lambda: media.restore_media(ctx["photo"].pk, mode=PRIVATE)),
         ("purge_media", lambda: [

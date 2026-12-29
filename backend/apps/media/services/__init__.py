@@ -13,6 +13,7 @@ from apps.media.services.pictures import (
     Picture,
     add_media,
     check_upload_size,
+    clean_caption,
     empty_media_trash,
     picture_problem,
     purge_media,
@@ -20,6 +21,7 @@ from apps.media.services.pictures import (
     restore_media,
     set_primary,
     trash_media,
+    update_media,
 )
 
 __all__ = [
@@ -29,6 +31,7 @@ __all__ = [
     "Picture",
     "add_media",
     "check_upload_size",
+    "clean_caption",
     "delete_files_of_deleted",
     "empty_media_trash",
     "keep_pictures",
@@ -40,4 +43,5 @@ __all__ = [
     "set_primary",
     "small_path",
     "trash_media",
+    "update_media",
 ]
