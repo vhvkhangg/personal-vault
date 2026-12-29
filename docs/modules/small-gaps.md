@@ -188,10 +188,10 @@ Places take and answer `price` (text) and `currency`. Collections take `rule` wh
 New places from Google or another service; the machine's own location; opening hours and a history of visits (owner, 2026-12-29: only the latest visit is kept, [location.md](location.md) → Rules); routes and travel times; links from notes to stories or people; a list with both conditions and hand-picked items; conditions on country, year or words (with the field syntax, step 5);
 read marks shared by both machines; the full article in the app; clearing files no picture uses; pictures from `.md` files.
 
-## Questions
-Sent to the owner on 2026-12-29, who took out visits and opening hours the same day and has not answered these yet; "ok" accepts the text above as it stands.
-1. Nearby: only their own saved places, or also new ones from Google (a key, possibly money, the position sent out)? Proposed: their own.
-2. News pictures come from the newspaper's site at every look, and are kept when an article is saved. Allowed? Proposed: yes.
-3. Bài mới opens with unread ones only, a pressed headline counts as read, each machine for itself. Proposed: yes.
-4. Are the six conditions of a self-filling collection enough, and is it fine that it takes no hand-picked item? Proposed: yes.
-5. Is there a list saved in Google Maps to bring in? Proposed: no; then only the file described above. (Sources disagree on whether Google's file holds coordinates, so one real file would have to be looked at first.)
+## Decisions (owner, 2026-12-29)
+1. Nearby looks only among the owner's own saved places; nothing is sent out.
+2. News pictures come from the newspaper's site at every look (it then sees this computer) and are kept when an article is saved.
+3. Bài mới opens with unread ones only, a pressed headline counts as read, each machine for itself.
+4. The six conditions of a self-filling collection are enough, and it takes no hand-picked item.
+5. No list from Google Maps; places come in from the file described above.
+6. No opening hours and no history of visits: only the latest visit ([location.md](location.md) → Rules).
