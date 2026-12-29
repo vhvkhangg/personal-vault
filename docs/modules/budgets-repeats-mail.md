@@ -136,10 +136,18 @@ A payment that was entered stays valid whatever happens to its repeat. A wallet 
 Done once, by the owner, on one machine; the other gets the transactions by sync. Connecting both is fine: nothing is entered twice. The page shows the steps:
 1. "Bấm “Mở trang Google” và đăng nhập đúng Gmail nhận thư ngân hàng. Ở Application type chọn “Desktop app”, tick ô “I agree…”, để trống ô “AI-powered agent”, bấm Continue. Google báo “access blocked” thì bật xác minh 2 bước cho tài khoản trước, vài phút sau tải lại trang." (`https://console.cloud.google.com/auth/overview/personal`; form and block seen 2026-12-29)
 2. "Bấm “Download JSON” để tải file chìa khóa. Google chỉ cho tải một lần." 3. "Bấm “Mở trang Gmail API” rồi bấm Enable." (`https://console.cloud.google.com/apis/library/gmail.googleapis.com`)
-4. "Chọn file vừa tải ở đây, bấm “Kết nối với Gmail” và cho phép đọc thư. Google sẽ đưa bạn về lại trang này." Then: "Kết nối xong thì xóa file đó trong thư mục Tải xuống được rồi."
+4. "Chọn file vừa tải ở đây, bấm “Kết nối với Gmail” và cho phép đọc thư. Google sẽ đưa bạn về lại trang này." Then: "Kết nối xong trên các máy muốn dùng thì xóa file đó trong thư mục Tải xuống được rồi."
 5. **"Xem thử"**: what the app understood of the newest 20 e-mails (Ngày · Loại thư · Nơi nhận · Số tiền · Số cuối · Đọc được không). Nothing is saved. Then "Đọc thư từ ngày" (today; at most 12 months back) and "Bắt đầu đọc".
 
-"Quyền Google cấp là đọc cả hộp thư, vì Google không có quyền hẹp hơn. App chỉ hỏi thư của ba địa chỉ: mbebanking@mbbank.com.vn, mbcard@mbbank.com.vn, no-reply@momo.vn." stands above step 4. "Ngắt kết nối" removes the key from this machine only; transactions stay. Under it: "Máy kia vẫn đọc thư. Muốn thôi hẳn trên cả hai máy: gỡ quyền của app ở trang tài khoản Google." with the link (Google takes a permission back for the whole project, so for both machines at once). The page names the mailbox it reads; one that is another than the mailbox of the mails already here is refused: "Đây là hộp thư khác với hộp thư đang dùng: đăng nhập đúng Gmail nhận thư ngân hàng."
+"Quyền Google cấp là đọc cả hộp thư, vì Google không có quyền hẹp hơn. App chỉ hỏi thư của ba địa chỉ: mbebanking@mbbank.com.vn, mbcard@mbbank.com.vn, no-reply@momo.vn." stands above step 4. "Ngắt kết nối" takes the permission and the address off this machine only; the client values stay, so "Kết nối lại" needs no file ("Chọn file khác" takes another one); transactions stay. Under it: "Máy kia vẫn đọc thư. Muốn thôi hẳn trên cả hai máy: gỡ quyền của app ở trang tài khoản Google." with the link (Google takes a permission back for the whole project, so for both machines at once). "Bắt đầu đọc" reads at once. The page names the mailbox it reads; one that is another than the mailbox of the mails already here is refused: "Đây là hộp thư khác với hộp thư đang dùng: đăng nhập đúng Gmail nhận thư ngân hàng."
+
+### Connecting to Gmail: the rules
+- **Connected** means that this machine's key store holds a refresh token; the row in the database never says so. After a restore with the key still here but no day chosen, the page opens at step 5; without the key there is no connection and the home page says nothing. Disconnecting empties the problem and keeps the day and where reading stopped, so connecting again goes on from there.
+- **Kept only when it works**: Google's answer has a refresh token and its scope holds `gmail.readonly`, and the mailbox is the right one. Until then the key in use stays as it is, and so does the client. When only the address cannot be asked for (Gmail API not enabled, no answer), the key is kept and the address is compared before "Xem thử" and before the first read.
+- **The right mailbox**: the fingerprint of its address is among those of the mails here that are no "Thư khác"; when there is no such mail, any mailbox is right. So a wrong Gmail that only had advertising can be put right, and two machines with two mailboxes both go on.
+- **The window**: from the chosen day on, or from a week before the last complete run began when that is later. Choosing a day always starts again from that day (what is here is dropped by its id), and a run in the future (a wrong clock) does not count. A run is complete when no mail is left.
+- **One bad mail stops nothing**: gone meanwhile: passed over. Too large: it waits as one that cannot be read. An error on one: passed over and tried again by the next run; the run is not complete and counts as failed. Two errors in a row, or no network, end the run.
+- **Disconnected during a run**: it ends before the next ten mails.
 
 ### Reading
 - After every automatic sync (at the start, then every 15 minutes) and with "Đọc thư ngay". Only the three senders, from the chosen day on, trash and spam included, since the owner may have deleted one before it was read. What was read is known by its record, not by a time: a run lists every page of ids since the chosen day (Vietnam time; after a complete run, since a week before it), drops those already here, and reads the rest oldest first, at most 200; the next run goes on. One run at a time, and "Xem thử" starts none. A failed sync does not stop the reading.
@@ -213,25 +221,30 @@ Known limits (three or more unusual events each, seen by the owner, nothing lost
 
 ### When something is wrong
 
-| Case | Text (on the page; the first two also in the box on the home page) |
+| Case | Text (on the page; the first four also in the box on the home page) |
 |:---|:---|
 | Google no longer accepts the key (password changed, six months unused, permission taken back) | Gmail cần kết nối lại nên chưa đọc được thư mới. (button "Kết nối lại": no new file needed) |
-| Nothing read for 3 days though the app ran | App chưa đọc được thư từ 22/12/2026. (then the last reason) |
+| The key file no longer counts (client deleted, or its secret changed) | File chìa khóa này không còn dùng được: làm lại từ bước 1. |
+| Connected, no day chosen (after a restore) | Gmail đã kết nối nhưng chưa chọn ngày bắt đầu đọc thư. |
+| Every run has failed for 3 days (counted from the first failed one; a machine that was off shows nothing) | App chưa đọc được thư từ 22/12/2026. (the last good run, or the day of connecting; then the last reason) |
 | No network, or Google answers with an error | Không kết nối được với Gmail. App tự thử lại sau 15 phút. |
 | Gmail API not enabled | Chưa bật Gmail API: làm lại bước 3, đợi vài phút rồi bấm “Đọc thư ngay”. |
 | Wrong file | File này không phải file chìa khóa “Desktop app” tải từ Google. |
 | Permission refused, or the attempt is older than 10 minutes | Chưa kết nối: bạn chưa cho phép hoặc trang đã hết hạn. Bấm “Kết nối với Gmail” lần nữa. |
 | Windows does not give the key | Windows chưa cho đọc chìa khóa Gmail trên máy này. Khởi động lại máy rồi thử lại. |
-| Read | Đã đọc thư: tự ghi 4 khoản, 2 khoản chờ xem lại. · Không có thư mới. |
+| Not connected | Chưa kết nối với Gmail. |
+| Another run is going | Đang đọc thư, đợi một chút. |
+| A day in the future or more than 12 months back | Chọn một ngày trong 12 tháng gần đây, không sau hôm nay. |
+| Read | Đã đọc thư: tự ghi 4 khoản, 2 khoản chờ xem lại. · Không có thư mới. · (mails left) Còn thư chưa đọc, app đọc tiếp sau 15 phút. |
 
 API: `/api/wallets` gains `mail_tails`; `GET /api/bank-mail` (state and list), `POST /api/bank-mail/{id}` `{action: record|skip|reopen, …}`, `POST /api/bank-mail/read`. Connecting is only in the admin.
 
 ### How it talks to Google
 Standard library only (`urllib`, `email`, `html.parser`), behind an adapter with a fake for tests; Google's client library would bring several packages for four requests. OAuth for desktop apps with PKCE (S256) and a `state` that belongs to the session, works once and ends after 10 minutes; the attempt lives in memory only. It starts and comes back on `127.0.0.1`, never `localhost`. The page it comes back to always leads on to a clean address, whatever happened, and never through the login page (which would carry the code along in its address); without a login nothing is exchanged and the owner starts again. Nothing of it is logged, by the development server either. Scope `gmail.readonly`; Google's addresses are fixed in the code.
-The client file's two values and the refresh token live in Windows Credential Manager of that machine: never in the database, a log, a URL of ours, a backup or a bundle. Kept only on this machine, not synced: from which day to read, the last run and its problem.
+The client file's two values and the refresh token live in Windows Credential Manager of that machine: never in the database, a log, a URL of ours, a backup or a bundle. Kept only on this machine, not synced: from which day to read, the last runs and their problem.
 
 **Checked in Google's pages (2026-12-28)**: a Personal-mode project serves only the account that made it, needs no verification, shows no warning and is free of the 7-day limit; the kind cannot be changed later; a refresh token ends when the password changes (Gmail scopes) or after six months unused.
-**Not said there, so tried first, before the code is written**: that Personal mode gives `gmail.readonly`, and that the way back may have a path. If the first fails: a **new** project of the kind "External" set "In production", where Google shows a warning once (a Personal one cannot be changed). The layout of the three mails is taken from real ones, with made-up values in the tests.
+**Not said there, so tried first, before the code is written**: that Personal mode gives `gmail.readonly`, and that the way back may have a path. If the first fails: a **new** project of the kind "External" set "In production", where Google shows a warning once (a Personal one cannot be changed). If the second: back to `http://127.0.0.1:<port>/`, where the root passes on only a request that carries `state`, under the same rules. The layout of the three mails is taken from real ones, with made-up values in the tests.
 
 ## Where it all goes
 - **Sync**: `finance.budget`, `finance.recurring`, `finance.recurringturn`, `finance.bankmail` ("Ngân sách", "Khoản lặp lại", "Lần đến hạn", "Thư ngân hàng") travel as transactions do; the bundle format stays, the other machine updates the app first. In a conflict amount, wallet, type and category are one choice, as they are for a transaction.

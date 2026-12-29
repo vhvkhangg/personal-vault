@@ -1,0 +1,21 @@
+# Plan: bank mails, part 5: connecting on the page
+
+**Goal**: the owner connects Gmail once on "Thư ngân hàng", tries it, chooses a day; the home page and the page say when something is wrong. Needs `finance-6`, whose services do all the work.
+**Read first** in `docs/modules/budgets-repeats-mail.md`, Slice 4: Connecting, Connecting to Gmail: the rules, When something is wrong, How it talks to Google.
+**Open until the owner tried it**: whether Google takes a way back with a path, and gives `gmail.readonly` in Personal mode (spec → How it talks to Google, with both ways out). Settle it here before the start.
+
+## Code
+- **`admin/mail_box.py`** on top of "Thư ngân hàng" (`ledgerentry/mail/`), thin: the steps, file (at most 64 KB; JSON with `installed`, both values present, else "Wrong file"; read in memory, never stored as a file), "Kết nối với Gmail" (POST, then Google in the same tab), "Kết nối lại" (no file), "Chọn file khác", "Xem thử", "Đọc thư từ ngày" with "Bắt đầu đọc", "Đọc thư ngay", "Ngắt kết nối". Which of them shows follows `connection_state`; connected without a day opens at step 5. Everything only on POST but the page and the way back; the rights are those of the page plus "change" for all that acts.
+- `GET ledgerentry/mail/` on `localhost` redirects to the same page on `127.0.0.1`, before a file is chosen.
+- **The way back** `ledgerentry/mail/back/` (GET, **outside `admin_view`**, whose redirect to the login page would carry `code` and `state` in `next`): looks at login and permission itself, and without them exchanges nothing; `Referrer-Policy: no-referrer`, `no-store`; any exception too ends with a redirect to the clean address, and only its type is logged.
+- A logging filter cuts the query of the way back from the lines of the development server, in the message and its `args`.
+- `POST /api/bank-mail/read` (its path before the one with `{id}`): 200 `{entered, waiting, more}`; 409 while another run is going; 400 with the text of the spec for the rest, "Chưa kết nối với Gmail." included. `GET /api/bank-mail` gains `connection: {connected, reading_from, last_ok_at, problem}`, without the address.
+- Home box: the first texts of "When something is wrong", as the spec says.
+- The new pages and endpoints in the canary's lists (`test_admin_canary.py`, the endpoint probes) and in `test_api.py`.
+
+## Tests first
+Every state of the page with its buttons and texts; wrong file, "web" file, 65 KB; the way back logged out, without the right, with `error=access_denied`, with an exception; `localhost`; a day in the future and one 13 months back; mails left; read-only staff see the state and no button; the home box in each case; the API answers above. Canary values of code, verifier, token and client values are searched in every page, our addresses and the log lines of a callback that fails. The Gmail address is on this page only.
+
+## Done when
+As in `finance-5`; the guide (`docs/owner-guide.md`) and `docs/tong-quan.html` say how; and tried with the owner's Gmail in the try run: connect, "Xem thử" reads the 20 newest right (it saves nothing), "Ngắt kết nối". A first real read waits for real use (owner's rule: no real data before the whole project is done); it is proven with fakes and a local server.
+**Approved ask-first items**: as in `finance-6`.
