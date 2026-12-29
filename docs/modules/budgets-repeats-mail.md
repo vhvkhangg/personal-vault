@@ -134,7 +134,7 @@ A payment that was entered stays valid whatever happens to its repeat. A wallet 
 ## Slice 4: Bank e-mails
 ### Connecting (page "Thư ngân hàng", `ledgerentry/mail/`)
 Done once, by the owner, on one machine; the other gets the transactions by sync. Connecting both is fine: nothing is entered twice. The page shows the steps:
-1. "Bấm “Mở trang Google” và đăng nhập đúng Gmail nhận thư ngân hàng. Ở Application type chọn “Desktop app”, tick ô điều khoản, bấm Continue." (`https://console.cloud.google.com/auth/overview/personal`)
+1. "Bấm “Mở trang Google” và đăng nhập đúng Gmail nhận thư ngân hàng. Ở Application type chọn “Desktop app”, tick ô “I agree…”, để trống ô “AI-powered agent”, bấm Continue. Google báo “access blocked” thì bật xác minh 2 bước cho tài khoản trước, vài phút sau tải lại trang." (`https://console.cloud.google.com/auth/overview/personal`; form and block seen 2026-12-29)
 2. "Bấm “Download JSON” để tải file chìa khóa. Google chỉ cho tải một lần." 3. "Bấm “Mở trang Gmail API” rồi bấm Enable." (`https://console.cloud.google.com/apis/library/gmail.googleapis.com`)
 4. "Chọn file vừa tải ở đây, bấm “Kết nối với Gmail” và cho phép đọc thư. Google sẽ đưa bạn về lại trang này." Then: "Kết nối xong thì xóa file đó trong thư mục Tải xuống được rồi."
 5. **"Xem thử"**: what the app understood of the newest 20 e-mails (Ngày · Loại thư · Nơi nhận · Số tiền · Số cuối · Đọc được không). Nothing is saved. Then "Đọc thư từ ngày" (today; at most 12 months back) and "Bắt đầu đọc".
