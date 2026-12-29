@@ -20,9 +20,9 @@ from apps.portability.exporters import EXPORTERS, Exporter, ExportRow, Registry,
 from apps.portability.selectors import export_module, list_exports
 from apps.vault import services as vault
 from apps.vault.kinds import REGISTRY
-from apps.vault.models import Entry, NameLanguage, RunStatus, Tag
+from apps.vault.models import Entry, NameLanguage, Tag
 from apps.vault.selectors import NotFoundError, visible
-from apps.vault.services import RunData
+from apps.vault.services import WorkData
 from shared.privacy import PrivacyMode
 
 PRIVATE = PrivacyMode.PRIVATE
@@ -85,12 +85,8 @@ def test_an_export_leaves_out_nsfw_and_trashed_entries_in_both_modes() -> None:
 def test_no_export_with_the_pin_names_or_links_an_nsfw_entry() -> None:
     """Hidden ones as the rows themselves, and as the other end of what a normal row shows."""
     story = make_fiction("Truyện thường")
-    hidden_story = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
-    vault.add_run(
-        hidden_story.pk,
-        mode=PRIVATE,
-        now=NOW,
-        run=RunData(RunStatus.DONE, ended_on="2020", note="Lần đọc CANARY-PRIVATE"),
+    hidden_story = make_fiction(
+        "Truyện CANARY-PRIVATE", nsfw=True, work=WorkData(review="Nhận xét CANARY-PRIVATE")
     )
     movie = make_film("Phim thường")
     make_film("Phim CANARY-PRIVATE", nsfw=True)
@@ -143,12 +139,8 @@ def test_a_section_file_holds_only_nsfw_rows_and_names_both_kinds() -> None:
     author, hidden_author = make_person("Tác giả thường"), make_person("Ẩn CANARY", nsfw=True)
     make_fiction("Truyện thường")
     source = make_fiction("Truyện gốc thường")
-    story = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
-    vault.add_run(
-        story.pk,
-        mode=PRIVATE,
-        now=NOW,
-        run=RunData(RunStatus.DONE, ended_on="2020", note="Ghi chú riêng CANARY"),
+    story = make_fiction(
+        "Truyện CANARY-PRIVATE", nsfw=True, work=WorkData(review="Nhận xét riêng CANARY")
     )
     for person in (author, hidden_author):
         people.add_credit(story.pk, mode=PRIVATE, person_id=person.pk, role=CreditRole.AUTHOR)
@@ -172,7 +164,7 @@ def test_a_section_file_holds_only_nsfw_rows_and_names_both_kinds() -> None:
         "Tác giả thường",
         "Ẩn CANARY",
         "HE",
-        "Ghi chú riêng CANARY",
+        "Nhận xét riêng CANARY",
     ):
         assert named in files["fiction"]
     assert "Truyện thường" not in files["fiction"]

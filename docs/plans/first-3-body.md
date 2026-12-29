@@ -1,6 +1,6 @@
 # Plan: a person without height and weight
 
-**Goal**: "chiều cao (cm)" and "cân nặng (kg)" are gone from people everywhere; the rest is as before. Starts after `first-2-runs.md` is on `main`.
+**Goal**: "chiều cao (cm)" and "cân nặng (kg)" are gone from people everywhere; the rest is as before. 
 Spec, read first: `docs/modules/people.md` → Slice 1 → Models, Use cases (the refusal text word for word); `docs/modules/finance.md` → the lines of `people` in Slice 1b.
 Approved by the owner (2026-12-29): deleting the two columns (destructive migration) and the content of the sync bundles that follows. No real data exists: no conversion. No new dependency.
 

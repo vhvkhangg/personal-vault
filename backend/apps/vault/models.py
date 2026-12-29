@@ -12,7 +12,6 @@ from django.db import models
 from django.utils import timezone
 
 from shared.ids import new_id
-from shared.partial_date import PartialDateField
 from shared.work_place import (
     PLACE_NUMBER_MAX,
     PLACE_NUMBER_MIN,
@@ -29,14 +28,6 @@ DUPLICATE_NAME_MESSAGE = "Mục này đã có tên đó (không phân biệt ch�
 WORK_YEAR_MESSAGE = "Năm phải từ 1000 đến 2100, hoặc để trống."
 WORK_SUMMARY_HELP = "Cả câu chuyện, kể cả kết."
 WORK_IDEAS_HELP = "Ví dụ: cách dựng thế giới, nhân vật, xung đột, bất ngờ."
-RUN_DATE_HELP = "Ví dụ: 12/05/2019, 05/2019 hoặc 2019. Để trống nếu không nhớ."
-SECOND_OPEN_RUN_MESSAGE = (
-    "Truyện này đang có một lần đọc chưa xong. Ghi kết quả cho lần đó trước rồi thêm lần mới."
-)
-OPEN_RUN_HAS_END_MESSAGE = (
-    "Lần đang đọc thì chưa có ngày kết thúc. Xóa ngày kết thúc, hoặc đổi kết quả thành đã "
-    "đọc hay bỏ dở."
-)
 
 
 class Entry(models.Model):
@@ -355,7 +346,6 @@ class Work(models.Model):
     each keep it in their own table. Rules live in `vault.services.works` (Template
     Method): a subclass may add rules, never drop one (coding-principles → Liskov)."""
 
-    keeps_runs: ClassVar[bool] = False
     group_word: ClassVar[str] = ""
     part_word: ClassVar[str] = ""
 
@@ -430,56 +420,6 @@ class Work(models.Model):
                 violation_error_message=WORK_YEAR_MESSAGE,
             ),
         ]
-
-
-class RunStatus(models.TextChoices):
-    """The result of one reading run (same values as `ProgressStatus`)."""
-
-    IN_PROGRESS = "in_progress", "Đang đọc"
-    DONE = "done", "Đã đọc"
-    DROPPED = "dropped", "Bỏ dở"
-
-
-class WorkRun(models.Model):
-    """One reading of a story (docs/modules/vault.md → Reading runs). A child record of its
-    entry, hidden with it."""
-
-    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
-    entry = models.ForeignKey(
-        Entry, on_delete=models.CASCADE, related_name="runs", verbose_name="mục"
-    )
-    status = models.CharField(verbose_name="kết quả", max_length=20, choices=RunStatus.choices)
-    started_on = PartialDateField(verbose_name="bắt đầu", help_text=RUN_DATE_HELP)
-    ended_on = PartialDateField(verbose_name="kết thúc", help_text=RUN_DATE_HELP)
-    note = models.TextField(
-        verbose_name="ghi chú",
-        help_text="Ví dụ: Đọc bản dịch cũ.",
-        blank=True,
-        default="",
-    )
-
-    class Meta:
-        verbose_name = "lần đọc"
-        verbose_name_plural = "lần đọc"
-        # Only for the conflict and old version pages (`sync.comparison.in_own_order`), so runs
-        # sort by date there instead of by rendered text; readers use `in_run_order`.
-        ordering = ["started_on", "ended_on", "id"]
-        constraints = [
-            models.UniqueConstraint(
-                fields=["entry"],
-                condition=models.Q(status=RunStatus.IN_PROGRESS),
-                name="vault_workrun_one_open",
-                violation_error_message=SECOND_OPEN_RUN_MESSAGE,
-            ),
-            models.CheckConstraint(
-                condition=~models.Q(status=RunStatus.IN_PROGRESS) | models.Q(ended_on=""),
-                name="vault_workrun_open_has_no_end",
-                violation_error_message=OPEN_RUN_HAS_END_MESSAGE,
-            ),
-        ]
-
-    def __str__(self) -> str:
-        return str(self.id)
 
 
 # --- pieces that belong to one entry (docs/modules/work-parts.md → Data) ---------------

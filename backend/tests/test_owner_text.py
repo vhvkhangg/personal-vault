@@ -181,7 +181,6 @@ def test_app_label_matches_the_spec(app: str, label: str) -> None:
         ("vault.Tag", "tag"),
         ("vault.EntryTag", "tag của mục"),
         ("vault.WorkArc", "giai đoạn"),
-        ("vault.WorkRun", "lần đọc"),
         ("vault.Country", "quốc gia"),
         ("vault.Language", "ngôn ngữ"),
         ("vault.Currency", "tiền tệ"),
@@ -247,11 +246,6 @@ vault.WorkArc|first|từ số
 vault.WorkArc|last_group|đến quyển / mùa
 vault.WorkArc|last|đến số
 vault.WorkArc|summary|tóm tắt
-vault.WorkRun|entry|mục
-vault.WorkRun|status|kết quả
-vault.WorkRun|started_on|bắt đầu|Ví dụ: 12/05/2019, 05/2019 hoặc 2019. Để trống nếu không nhớ.
-vault.WorkRun|ended_on|kết thúc|Ví dụ: 12/05/2019, 05/2019 hoặc 2019. Để trống nếu không nhớ.
-vault.WorkRun|note|ghi chú|Ví dụ: Đọc bản dịch cũ.
 vault.Country|code|mã
 vault.Country|alpha3|mã 3 chữ
 vault.Language|code|mã
@@ -402,11 +396,6 @@ def test_model_field_text_matches_the_spec(
     ("model", "name", "expected"),
     [
         ("vault.SyncChange", "operation", [("upsert", "tạo / sửa"), ("tombstone", "xóa hẳn")]),
-        (
-            "vault.WorkRun",
-            "status",
-            [("in_progress", "Đang đọc"), ("done", "Đã đọc"), ("dropped", "Bỏ dở")],
-        ),
         (
             "fiction.Chapter",
             "kind",

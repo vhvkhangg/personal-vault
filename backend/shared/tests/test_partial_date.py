@@ -1,4 +1,5 @@
-"""Partial dates: parsing, display, bounds, validation and field (docs/modules/vault.md)."""
+"""Partial dates: parsing, display, bounds, validation and field
+(docs/modules/location.md → Rules → Last visit)."""
 
 from __future__ import annotations
 
@@ -14,7 +15,6 @@ from shared.partial_date import (
     INVALID_DATE_MESSAGE,
     PartialDateField,
     first_day,
-    last_day,
     parse,
     show,
 )
@@ -94,26 +94,23 @@ def test_show_refuses_non_stored_values(bad: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("stored", "start", "end"),
+    ("stored", "start"),
     [
-        ("2019", date(2019, 1, 1), date(2019, 12, 31)),
-        ("2019-05", date(2019, 5, 1), date(2019, 5, 31)),
-        ("2019-02", date(2019, 2, 1), date(2019, 2, 28)),
-        ("2020-02", date(2020, 2, 1), date(2020, 2, 29)),
-        ("2019-05-12", date(2019, 5, 12), date(2019, 5, 12)),
+        ("2019", date(2019, 1, 1)),
+        ("2019-05", date(2019, 5, 1)),
+        ("2019-02", date(2019, 2, 1)),
+        ("2020-02", date(2020, 2, 1)),
+        ("2019-05-12", date(2019, 5, 12)),
     ],
 )
-def test_first_day_and_last_day(stored: str, start: date, end: date) -> None:
+def test_first_day(stored: str, start: date) -> None:
     assert first_day(stored) == start
-    assert last_day(stored) == end
 
 
 @pytest.mark.parametrize("bad", ["", "05/2019", "2019-02-29", "1899"])
-def test_first_day_and_last_day_refuse_empty_or_invalid(bad: str) -> None:
+def test_first_day_refuses_empty_or_invalid(bad: str) -> None:
     with pytest.raises(ValueError, match=r"date|year|month|day"):
         first_day(bad)
-    with pytest.raises(ValueError, match=r"date|year|month|day"):
-        last_day(bad)
 
 
 def test_partial_date_field_defaults_and_validator() -> None:

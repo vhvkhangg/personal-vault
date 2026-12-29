@@ -31,7 +31,6 @@ from apps.vault import services as vault
 from apps.vault.admin_arcs import ArcsAdminMixin
 from apps.vault.admin_kit import EntryAdminMixin, NamedEntryForm
 from apps.vault.admin_parts import marked_part_line
-from apps.vault.admin_runs import RunFormMixin, RunsAdminMixin
 from apps.vault.models import WORK_FIELD_ORDER, NameLanguage
 from shared.privacy import request_mode
 from shared.work_place import Place, place_order, read_place, show_place
@@ -98,7 +97,7 @@ class StatusFilter(admin.SimpleListFilter):
         return queryset.filter(status=value) if value else queryset
 
 
-class FictionForm(RunFormMixin, NamedEntryForm):
+class FictionForm(NamedEntryForm):
     status = forms.ChoiceField(
         choices=[("", "---------"), *STATUS_LABELS.items()], required=False, label="Trạng thái"
     )
@@ -222,7 +221,7 @@ def _chapters_summary(story: Fiction, row_count: int, noted_count: int) -> str:
 
 
 @admin.register(Fiction)
-class FictionAdmin(ArcsAdminMixin, RunsAdminMixin, EntryAdminMixin, AdminBase):
+class FictionAdmin(ArcsAdminMixin, EntryAdminMixin, AdminBase):
     form = FictionForm
     change_form_template = "fiction/change_form.html"
     list_display = ["primary_name", "format", "status_label", "year"]
@@ -308,7 +307,6 @@ class FictionAdmin(ArcsAdminMixin, RunsAdminMixin, EntryAdminMixin, AdminBase):
             "arcs",
             "ai_summaries",
             "chapters",
-            "runs",
             "credits",
             "adaptations",
         )
@@ -335,7 +333,6 @@ class FictionAdmin(ArcsAdminMixin, RunsAdminMixin, EntryAdminMixin, AdminBase):
                 work=vault.work_data(values),
             )
         obj.pk = saved.pk
-        self.save_new_run(request, obj, form)
 
     def response_change(self, request: HttpRequest, obj: Fiction) -> HttpResponse:
         if "_next_chapter" in request.POST:

@@ -71,6 +71,7 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
     } <= set(tables)
     assert "people_relationship" not in tables
     assert "assistant_words_public" not in tables
+    assert "vault_workrun" not in tables
 
 
 @pytest.mark.django_db(transaction=True)
@@ -1227,7 +1228,6 @@ def test_removing_film_progress_watched_and_runs_keeps_story_and_episodes() -> N
 
     from apps.fiction.models import Fiction
     from apps.film.models import Episode, Film
-    from apps.vault.models import WorkRun
 
     previous = [
         ("vault", "0023_work_runs"),
@@ -1289,6 +1289,7 @@ def test_removing_film_progress_watched_and_runs_keeps_story_and_episodes() -> N
         migrated_story_model = migrated_apps.get_model("fiction", "Fiction")
         migrated_film_model = migrated_apps.get_model("film", "Film")
         migrated_ep_model = migrated_apps.get_model("film", "Episode")
+        migrated_run_model = migrated_apps.get_model("vault", "WorkRun")
 
         migrated_film = migrated_film_model.objects.get(pk=movie.pk)
         assert (migrated_film.format, migrated_film.style, migrated_film.review) == (
@@ -1303,14 +1304,14 @@ def test_removing_film_progress_watched_and_runs_keeps_story_and_episodes() -> N
             1,
             "Tập mở đầu",
         )
-        assert not WorkRun.objects.filter(pk=film_run.pk).exists()
+        assert not migrated_run_model.objects.filter(pk=film_run.pk).exists()
 
         migrated_story = migrated_story_model.objects.get(pk=story.pk)
         assert (migrated_story.progress, migrated_story.review) == (
             "Chương 15.5",
             "Nhận xét truyện",
         )
-        migrated_run = WorkRun.objects.get(pk=story_run.pk)
+        migrated_run = migrated_run_model.objects.get(pk=story_run.pk)
         assert (
             migrated_run.entry_id,
             migrated_run.status,
@@ -1335,7 +1336,6 @@ def test_removing_film_progress_watched_and_runs_keeps_story_and_episodes() -> N
     assert Film.objects.filter(pk=movie.pk).exists()
     assert Episode.objects.filter(pk=ep.pk).exists()
     assert Fiction.objects.get(pk=story.pk).review == "Nhận xét truyện"
-    assert WorkRun.objects.filter(pk=story_run.pk).exists()
 
 
 @pytest.mark.django_db(transaction=True)
@@ -1583,3 +1583,100 @@ def test_work_summary_ideas_and_workarc_migrations_keep_existing_works_with_empt
         call_command("migrate", verbosity=0)
     assert Fiction.objects.get(pk=story.pk).review == "Nhận xét truyện giữ nguyên"
     assert Film.objects.get(pk=movie.pk).review == "Nhận xét phim giữ nguyên"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_removing_work_runs_drops_table_and_keeps_story_progress_and_chapters() -> None:
+    from decimal import Decimal
+
+    from apps.fiction.models import Chapter, Fiction
+
+    before = ("vault", "0025_work_arc")
+    call_command("migrate", *before, verbosity=0)
+    executor = MigrationExecutor(connection)
+    targets = [node for node in executor.loader.graph.leaf_nodes() if node[0] != "vault"] + [before]
+    old_apps = executor.loader.project_state(targets).apps
+    old_fiction = old_apps.get_model("fiction", "Fiction")
+    old_chapter = old_apps.get_model("fiction", "Chapter")
+    old_run = old_apps.get_model("vault", "WorkRun")
+
+    story = old_fiction.objects.create(
+        kind="fiction.fiction",
+        format="text",
+        status="in_progress",
+        chapter_count=120,
+        volume_chapters="40, 80",
+        progress_volume=2,
+        progress_kind="chapter",
+        progress_number=Decimal("15.5"),
+        review="Nhận xét giữ nguyên",
+    )
+    chapter = old_chapter.objects.create(
+        story_id=story.pk,
+        volume=2,
+        kind="chapter",
+        number=Decimal("15.5"),
+        title="Chương hay",
+        marked=True,
+        note="Đoạn đáng nhớ giữ nguyên",
+    )
+    old_run.objects.create(
+        entry_id=story.pk,
+        status="done",
+        started_on="2019",
+        ended_on="2020-05",
+        note="Lần đọc cũ",
+    )
+
+    try:
+        call_command("migrate", verbosity=0)
+        assert "vault_workrun" not in set(connection.introspection.table_names())
+
+        migrated_story = Fiction.objects.get(pk=story.pk)
+        assert (
+            migrated_story.status,
+            migrated_story.chapter_count,
+            migrated_story.volume_chapters,
+            migrated_story.progress_volume,
+            migrated_story.progress_kind,
+            migrated_story.progress_number,
+            migrated_story.review,
+        ) == (
+            "in_progress",
+            120,
+            "40, 80",
+            2,
+            "chapter",
+            Decimal("15.50"),
+            "Nhận xét giữ nguyên",
+        )
+        migrated_chapter = Chapter.objects.get(pk=chapter.pk)
+        assert (
+            migrated_chapter.story_id,
+            migrated_chapter.volume,
+            migrated_chapter.kind,
+            migrated_chapter.number,
+            migrated_chapter.title,
+            migrated_chapter.marked,
+            migrated_chapter.note,
+        ) == (
+            story.pk,
+            2,
+            "chapter",
+            Decimal("15.50"),
+            "Chương hay",
+            True,
+            "Đoạn đáng nhớ giữ nguyên",
+        )
+
+        # Reversing recreates an empty table; deleted rows do not come back, story and chapter stay.
+        call_command("migrate", *before, verbosity=0)
+        assert "vault_workrun" in set(connection.introspection.table_names())
+        assert not old_run.objects.exists()
+        assert old_fiction.objects.get(pk=story.pk).progress_number == Decimal("15.50")
+        assert old_chapter.objects.get(pk=chapter.pk).note == "Đoạn đáng nhớ giữ nguyên"
+    finally:
+        call_command("migrate", verbosity=0)
+    assert "vault_workrun" not in set(connection.introspection.table_names())
+    assert Fiction.objects.get(pk=story.pk).progress_number == Decimal("15.50")
+    assert Chapter.objects.get(pk=chapter.pk).note == "Đoạn đáng nhớ giữ nguyên"

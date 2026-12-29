@@ -37,10 +37,8 @@ from apps.vault.models import (
     NameLanguage,
     ProgressStatus,
     ReleaseStatus,
-    RunStatus,
     Tag,
 )
-from apps.vault.services import RunData
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
 from shared.work_place import Place, PlaceKind
@@ -319,59 +317,29 @@ def test_purge_removes_chunks_and_words(method: str) -> None:
     assert not (numbers & word_rows())
 
 
-def test_story_chunks_include_runs_and_update_on_add_and_remove_while_film_has_none() -> None:
+def test_story_and_film_chunks_hold_no_reading_lines() -> None:
     story = entry(STORY, "Kiếm Mây")
     film = entry(FILM, "Phim Mây")
-    long_note = "Bản dịch cũ rất hay " + ("z" * 110)
-
-    run1 = services.add_run(
+    update_fiction(
         story.pk,
         mode=PRIVATE,
         now=NOW,
-        run=RunData(RunStatus.DONE, started_on="2019", ended_on="05/2020", note=long_note),
-    )
-    run2 = services.add_run(
-        story.pk,
-        mode=PRIVATE,
-        now=NOW,
-        run=RunData(RunStatus.IN_PROGRESS, started_on="2026"),
+        changes={
+            "status": ProgressStatus.IN_PROGRESS,
+            "progress": Place(0, PlaceKind.CHAPTER, Decimal("12")),
+        },
     )
 
     assert chunks(story.pk)[0].body.splitlines() == [
         "Loại mục: Truyện",
         "Định dạng: Truyện chữ",
-        f"Lần đọc 1: 2019 → 05/2020 · Đã đọc · {long_note}",
-        "Lần đọc 2: từ 2026 · Đang đọc",
+        "Trạng thái: Đang đọc/xem",
     ]
     assert chunks(film.pk)[0].body.splitlines() == [
         "Loại mục: Phim",
         "Định dạng: Phim lẻ",
         "Hình thức: Hoạt hình",
     ]
-
-    services.remove_run(run1.pk, mode=PRIVATE, now=NOW)
-    assert chunks(story.pk)[0].body.splitlines() == [
-        "Loại mục: Truyện",
-        "Định dạng: Truyện chữ",
-        "Lần đọc 1: từ 2026 · Đang đọc",
-    ]
-    services.remove_run(run2.pk, mode=PRIVATE, now=NOW)
-    assert chunks(story.pk)[0].body.splitlines() == [
-        "Loại mục: Truyện",
-        "Định dạng: Truyện chữ",
-    ]
-
-
-def test_nsfw_story_with_runs_has_no_chunks() -> None:
-    hidden = entry(STORY, "CANARY-PRIVATE Story", nsfw=True)
-    services.add_run(
-        hidden.pk,
-        mode=PRIVATE,
-        now=NOW,
-        run=RunData(RunStatus.DONE, ended_on="2020", note="CANARY-PRIVATE run"),
-    )
-    assert not chunks(hidden.pk)
-    assert not word_rows()
 
 
 def test_story_chunks_include_marked_chapter_notes_only_and_update_on_writes() -> None:

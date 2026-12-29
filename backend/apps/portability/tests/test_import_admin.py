@@ -562,7 +562,7 @@ def test_every_filename_and_file_content_is_bound_to_the_confirmed_preview(owner
         assert not Fiction.objects.exists()
 
 
-def test_import_page_and_template_include_progress_and_runs_for_stories_only(
+def test_import_page_and_template_include_progress_for_stories_only(
     owner: Client,
 ) -> None:
     story_header = (
@@ -578,7 +578,6 @@ def test_import_page_and_template_include_progress_and_runs_for_stories_only(
         "Phát hành",
         "Trạng thái",
         "Tiến độ",
-        "Lần đọc",
         "Số chương",
         "Tác giả",
         "Tag",
@@ -589,12 +588,7 @@ def test_import_page_and_template_include_progress_and_runs_for_stories_only(
     ]
     story_page = owner.get(FICTION).content.decode()
     assert '<th scope="row">Tiến độ</th>' in story_page
-    assert '<th scope="row">Lần đọc</th>' in story_page
-    assert (
-        "Các lần đã đọc, cách nhau bằng ;, mỗi lần ghi ngày kết thúc hoặc bắt đầu → kết thúc"
-        in story_page
-    )
-    assert "2019; 03/2024 → 05/2024" in story_page
+    assert "Lần đọc" not in story_page
 
     film_header = (
         owner.get(FILM + "template.csv").content.decode("utf-8-sig").splitlines()[0].split(",")

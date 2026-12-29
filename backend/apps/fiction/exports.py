@@ -17,7 +17,7 @@ from shared.work_place import show_place
 
 COLUMNS = (
     "Tên", "Tên khác", "Định dạng", "Quốc gia", "Ngôn ngữ gốc", "Năm", "Phát hành",
-    "Trạng thái", "Tiến độ", "Các lần đọc", "Số chương", "Tác giả", "Tag", "Điểm", "Yêu thích",
+    "Trạng thái", "Tiến độ", "Số chương", "Tác giả", "Tag", "Điểm", "Yêu thích",
     "Nhận xét",
 )  # fmt: skip
 
@@ -39,14 +39,9 @@ def fiction_rows(*, mode: PrivacyMode, only_nsfw: bool = False) -> Iterator[Expo
     stories = listed.select_related("country", "original_language")
     other_names = vault.other_names_by_entry(stories, mode=mode)
     tags = vault.tags_by_entry(stories, mode=mode)
-    runs = vault.runs_by_entry(stories, mode=mode)
     credits = people.credits_by_work(stories, mode=mode)
     for story in stories:
         named = credits.get(story.pk, [])
-        story_runs = "; ".join(
-            vault.run_text(number, run)
-            for number, run in enumerate(runs.get(story.pk, ()), start=1)
-        )
         progress = story.progress_place
         yield ExportRow(
             cells=(
@@ -59,7 +54,6 @@ def fiction_rows(*, mode: PrivacyMode, only_nsfw: bool = False) -> Iterator[Expo
                 dict(ReleaseStatus.choices).get(story.release_status, story.release_status),
                 STATUS_LABELS.get(story.status, story.status),
                 "" if progress is None else show_place(progress),
-                story_runs,
                 _number(story.chapter_count),
                 _creators(named),
                 ", ".join(tags.get(story.pk, [])),

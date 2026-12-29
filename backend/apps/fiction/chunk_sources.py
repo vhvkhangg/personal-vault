@@ -1,4 +1,4 @@
-"""The story's own metadata, runs, marked chapter notes and review for the local chunk index."""
+"""The story's own metadata, marked chapter notes and review for the local chunk index."""
 
 from uuid import UUID
 
@@ -28,13 +28,11 @@ def fiction_chunks(entry_id: UUID) -> EntryText | None:
     )
     if story is None:
         return None
-    runs = vault.list_runs(entry_id, mode=PrivacyMode.PUBLIC)
     arcs = vault.list_arcs(entry_id, mode=PrivacyMode.PUBLIC)
     return EntryText(
         (
             ("Định dạng", story.get_format_display()),
             *vault.work_lines(story),
-            *vault.run_lines(runs),
             *_marked_chapter_lines(entry_id),
         ),
         story.review,

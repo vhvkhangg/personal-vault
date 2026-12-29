@@ -21,7 +21,6 @@ from apps.vault.models import (
     RATING_MIN,
     Entry,
     NameLanguage,
-    RunStatus,
     WorkArc,
 )
 from apps.vault.selectors import MODULE_SEARCH_MAX, PRIMARY_NAME
@@ -174,32 +173,6 @@ class CountryOut(ReferenceOut):
 class CurrencyOut(ReferenceOut):
     symbol: str
     minor_units: int
-
-
-class RunIn(Schema):
-    model_config = ConfigDict(extra="forbid")
-
-    status: RunStatus
-    started_on: str | None = ""
-    ended_on: str | None = ""
-    note: str | None = ""
-
-
-class RunPatch(Schema):
-    model_config = ConfigDict(extra="forbid")
-
-    status: RunStatus | None = None
-    started_on: str | None = None
-    ended_on: str | None = None
-    note: str | None = None
-
-
-class RunOut(Schema):
-    id: UUID
-    status: str
-    started_on: str
-    ended_on: str
-    note: str
 
 
 def _parse_json_number(value: object) -> Decimal:

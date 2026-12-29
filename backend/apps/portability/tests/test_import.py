@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal
 from inspect import signature
 from typing import Any
@@ -40,10 +40,9 @@ from apps.portability.services import (
 )
 from apps.vault import selectors as reads
 from apps.vault import services as vault
-from apps.vault.models import Entry, EntryName, NameLanguage, RunStatus, SyncChange, Tag, WorkRun
+from apps.vault.models import Entry, EntryName, NameLanguage, SyncChange, Tag
 from shared.privacy import PrivacyMode
 from shared.work_place import Place, PlaceKind
-from tests.helpers import FakeClock
 
 pytestmark = pytest.mark.django_db
 PUBLIC, PRIVATE = PrivacyMode.PUBLIC, PrivacyMode.PRIVATE
@@ -124,7 +123,36 @@ def test_film_markdown_keeps_removed_progress_and_runs_as_unknown_keys() -> None
     assert result.written == 1
     film = Film.objects.get()
     assert film.review == "Nhận xét gốc.\n\nThông tin khác từ file:\nTiến độ: S1E3\nLần xem: 2024"
-    assert not WorkRun.objects.exists()
+
+
+def test_fiction_unknown_runs_column_is_refused_in_csv_and_json() -> None:
+    expected = (
+        "Cột “Lần đọc” không có trong mẫu Truyện. Các cột: Tên, Tên khác, Định dạng, "
+        "Quốc gia, Ngôn ngữ gốc, Năm, Phát hành, Trạng thái, Tiến độ, Số chương, "
+        "Tác giả, Tag, Điểm, Yêu thích, NSFW, Nhận xét."
+    )
+    for data, file_kind in (
+        (b"T\xc3\xaan,L\xe1\xba\xa7n \xc4\x91\xe1\xbb\x8dc\nTh\xe1\xbb\xad,2024", FileKind.CSV),
+        (json_file({"Tên": "Thử", "Lần đọc": "2024"}), FileKind.JSON),
+    ):
+        with pytest.raises(FileError) as caught:
+            preview(data, module="fiction", file_kind=file_kind)
+        assert caught.value.message == expected
+
+
+def test_fiction_markdown_keeps_removed_runs_as_unknown_key() -> None:
+    md = ("---\nLần đọc: 2019; 03/2024 → 05/2024\n---\n# Truyện MD\n\nNhận xét gốc.\n").encode()
+    upload = Upload(FileKind.MARKDOWN, (UploadFile("truyen.md", md),))
+    seen = preview_import("fiction", mode=PRIVATE, upload=upload)
+    assert seen.error_count == 0
+    result = run_import(
+        "fiction", mode=PRIVATE, now=T0, upload=upload, chosen={1}, fingerprint=seen.fingerprint
+    )
+    assert result.written == 1
+    story = Fiction.objects.get()
+    assert (
+        story.review == "Nhận xét gốc.\n\nThông tin khác từ file:\nLần đọc: 2019; 03/2024 → 05/2024"
+    )
 
 
 @pytest.mark.parametrize("module", [importer.module for importer in IMPORTERS.all()])
@@ -930,163 +958,6 @@ def test_confirm_still_accepts_when_an_unrelated_story_or_person_changes() -> No
     film = Film.objects.get()
     assert film.adapted_from_id == source_story.pk
     assert Credit.objects.get(work=film).person_id == author.pk
-
-
-def test_import_parses_runs_across_formats_and_writes_done_runs(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    now = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
-    monkeypatch.setattr(vault, "clock", FakeClock(now))
-
-    # CSV with ";", "→", "->" and one side empty.
-    csv_data = (
-        "Tên,Lần đọc\n"
-        "Truyện CSV,2019; 03/2024 → 05/2024; 06/2024 -> 07/2024; 08/2024 →; → 09/2024\n"
-    ).encode()
-    csv_upload = Upload(FileKind.CSV, (UploadFile("stories.csv", csv_data),))
-    csv_preview = preview_import("fiction", mode=PRIVATE, upload=csv_upload)
-    assert csv_preview.error_count == 0
-    # Unchanged preview produces the exact same fingerprint and confirms cleanly.
-    assert (
-        csv_preview.fingerprint
-        == preview_import("fiction", mode=PRIVATE, upload=csv_upload).fingerprint
-    )
-    run_import(
-        "fiction",
-        mode=PRIVATE,
-        now=now,
-        upload=csv_upload,
-        chosen={2},
-        fingerprint=csv_preview.fingerprint,
-    )
-    csv_story = Fiction.objects.get()
-    csv_runs = [
-        (r.status, r.started_on, r.ended_on, r.note)
-        for r in reads.list_runs(csv_story.pk, mode=PRIVATE)
-    ]
-    assert csv_runs == [
-        (RunStatus.DONE, "", "2019", ""),
-        (RunStatus.DONE, "2024-03", "2024-05", ""),
-        (RunStatus.DONE, "2024-06", "2024-07", ""),
-        (RunStatus.DONE, "2024-08", "", ""),
-        (RunStatus.DONE, "", "2024-09", ""),
-    ]
-
-    # JSON list on story ("Lần đọc").
-    json_data = json_file(
-        {"Tên": "Truyện JSON", "Lần đọc": ["2019", "03/2024 → 05/2024", "-> 12/05/2025"]}
-    )
-    json_preview = preview(json_data, module="fiction")
-    assert json_preview.error_count == 0
-    assert json_preview.fingerprint == preview(json_data, module="fiction").fingerprint
-    write(json_data, chosen={1}, module="fiction", fingerprint=json_preview.fingerprint)
-    json_story = Fiction.objects.exclude(pk=csv_story.pk).get()
-    assert [
-        (r.status, r.started_on, r.ended_on, r.note)
-        for r in reads.list_runs(json_story.pk, mode=PRIVATE)
-    ] == [
-        (RunStatus.DONE, "", "2019", ""),
-        (RunStatus.DONE, "2024-03", "2024-05", ""),
-        (RunStatus.DONE, "", "2025-05-12", ""),
-    ]
-
-    # Markdown frontmatter scalar & YAML list.
-    md_scalar = "---\nLần đọc: 2019; 03/2024 → 05/2024\n---\n# Truyện MD chuỗi\n".encode()
-    md_list = "---\nLần đọc:\n  - 2020\n  - 01/2025 ->\n---\n# Truyện MD danh sách\n".encode()
-    md_upload = Upload(
-        FileKind.MARKDOWN, (UploadFile("a.md", md_scalar), UploadFile("b.md", md_list))
-    )
-    md_preview = preview_import("fiction", mode=PRIVATE, upload=md_upload)
-    assert md_preview.error_count == 0
-    run_import(
-        "fiction",
-        mode=PRIVATE,
-        now=now,
-        upload=md_upload,
-        chosen={1, 2},
-        fingerprint=md_preview.fingerprint,
-    )
-    md_stories = {
-        s.names.get(is_primary=True).text: [
-            (r.status, r.started_on, r.ended_on) for r in reads.list_runs(s.pk, mode=PRIVATE)
-        ]
-        for s in Fiction.objects.exclude(pk__in=(csv_story.pk, json_story.pk))
-    }
-    assert md_stories == {
-        "Truyện MD chuỗi": [(RunStatus.DONE, "", "2019"), (RunStatus.DONE, "2024-03", "2024-05")],
-        "Truyện MD danh sách": [(RunStatus.DONE, "", "2020"), (RunStatus.DONE, "2025-01", "")],
-    }
-
-
-@pytest.mark.parametrize(
-    ("module", "column", "value", "expected"),
-    [
-        (
-            "fiction",
-            "Lần đọc",
-            "không phải ngày",
-            "Lần đọc: không đọc được “không phải ngày”. "
-            "Ghi như 2019 hoặc 03/2024 → 05/2024, từ năm 1900 đến hôm nay.",
-        ),
-        (
-            "fiction",
-            "Lần đọc",
-            "1899",
-            "Lần đọc: không đọc được “1899”. "
-            "Ghi như 2019 hoặc 03/2024 → 05/2024, từ năm 1900 đến hôm nay.",
-        ),
-        (
-            "fiction",
-            "Lần đọc",
-            "07/2026",
-            "Lần đọc: không đọc được “07/2026”. "
-            "Ghi như 2019 hoặc 03/2024 → 05/2024, từ năm 1900 đến hôm nay.",
-        ),
-        (
-            "fiction",
-            "Lần đọc",
-            "→",
-            "Lần đọc: không đọc được “→”. "
-            "Ghi như 2019 hoặc 03/2024 → 05/2024, từ năm 1900 đến hôm nay.",
-        ),
-        (
-            "fiction",
-            "Lần đọc",
-            "2019 → 2020 → 2021",
-            "Lần đọc: không đọc được “2019 → 2020 → 2021”. "
-            "Ghi như 2019 hoặc 03/2024 → 05/2024, từ năm 1900 đến hôm nay.",
-        ),
-        (
-            "fiction",
-            "Lần đọc",
-            "2021 → 2020",
-            "Lần đọc: “2021 → 2020” có ngày bắt đầu sau ngày kết thúc.",
-        ),
-        (
-            "fiction",
-            "Lần đọc",
-            "06/2024 -> 05/2024",
-            "Lần đọc: “06/2024 -> 05/2024” có ngày bắt đầu sau ngày kết thúc.",
-        ),
-        (
-            "fiction",
-            "Lần đọc",
-            "31/02/2020",
-            "Lần đọc: không đọc được “31/02/2020”. "
-            "Ghi như 2019 hoặc 03/2024 → 05/2024, từ năm 1900 đến hôm nay.",
-        ),
-    ],
-)
-def test_import_run_errors_use_exact_spec_messages(
-    monkeypatch: pytest.MonkeyPatch,
-    module: str,
-    column: str,
-    value: str,
-    expected: str,
-) -> None:
-    monkeypatch.setattr(vault, "clock", FakeClock(datetime(2026, 6, 1, 9, 0, tzinfo=UTC)))
-    assert messages(json_file({"Tên": "Thử", column: value}), module=module) == [expected]
-    assert not WorkRun.objects.exists()
 
 
 @pytest.mark.parametrize(

@@ -1,5 +1,5 @@
 """Partial dates: a year, a month or a day, stored as short ISO text
-(docs/modules/vault.md → Reading runs; docs/modules/location.md → Rules → Last visit).
+(docs/modules/location.md → Rules → Last visit).
 
 Stored form: ``""``, ``"YYYY"``, ``"YYYY-MM"`` or ``"YYYY-MM-DD"`` (ASCII digits,
 zero-padded, year >= 1900, real calendar date). The owner types ``12/05/2019``,
@@ -8,7 +8,6 @@ zero-padded, year >= 1900, real calendar date). The owner types ``12/05/2019``,
 
 from __future__ import annotations
 
-import calendar
 import re
 from datetime import date
 from typing import TYPE_CHECKING, Any
@@ -101,16 +100,6 @@ def first_day(value: str) -> date:
     """The earliest real day a stored partial date can mean."""
     year, month, day = _stored_parts(value)
     return date(year, month or 1, day or 1)
-
-
-def last_day(value: str) -> date:
-    """The latest real day a stored partial date can mean."""
-    year, month, day = _stored_parts(value)
-    if month is None:
-        return date(year, 12, 31)
-    if day is None:
-        return date(year, month, calendar.monthrange(year, month)[1])
-    return date(year, month, day)
 
 
 def validate_stored(value: str) -> None:

@@ -203,17 +203,6 @@ Muốn thôi hẳn trên cả hai máy thì gỡ quyền của app ở trang tà
 - Nhập không bao giờ xóa: mục nào AI bỏ trống thì app giữ nguyên. Chỗ nào AI ghi sai mẫu, app báo đúng dòng đó và chưa ghi gì.
 - **Tải tóm tắt đang có** cho ra một file `.md` gồm mọi thứ đã ghi, sửa xong nhập lại được.
 
-### Truyện: từng lần đọc
-
-- Mở một truyện, xuống ô **Thêm một lần đọc** ở cuối trang. Chọn **Kết quả**, điền
-  **Bắt đầu**, **Kết thúc**, **Ghi chú** nếu nhớ, rồi bấm **Lưu lại**. Trang hiện ngay dòng mới, ví dụ
-  "Lần 1: 2019 → 05/2020 · Đã đọc · Đọc bản dịch cũ". Thêm truyện mới cũng có sẵn ô này.
-- Nhớ tới đâu ghi tới đó: `12/05/2019`, `05/2019` hoặc `2019`. Không nhớ thì để trống, app không tự điền ngày thay anh.
-- Đang đọc lại thì chọn **Đang đọc** và để trống Kết thúc. Đọc xong, bấm vào dòng đó, đổi thành **Đã đọc** và
-  điền Kết thúc. Mỗi truyện chỉ có một lần đang đọc.
-- Sửa hay xóa một lần: bấm vào dòng của nó. Xóa là mất hẳn, không vào Thùng rác.
-- Thêm một lần đọc không đổi Trạng thái, Tiến độ hay điểm; anh tự đổi nếu muốn.
-
 ### Người: quan hệ với tôi
 
 - Trang của mỗi người có ô **Quan hệ với tôi**, chọn một hoặc nhiều, ví dụ vừa **Bạn bè** vừa **Đồng nghiệp**. Không chọn gì thì là
@@ -340,8 +329,6 @@ Dùng khi có cả danh sách cần thêm một lần, thay vì gõ từng mục
   sẵn (tạo ở **Dữ liệu chung → Tag**). Tác giả, đạo diễn hay diễn viên chưa có thì app
   tự tạo **Người sáng tác** mới. Ghi vai trò trong ngoặc, ví dụ "Mộc Lan (Họa sĩ)" hoặc
   "Lê Hà (vai Tiểu Vân)".
-- Truyện: cột **Lần đọc** nhận những lần đã xong, cách nhau bằng `;`, ví dụ `2019; 03/2024 → 05/2024`:
-  một ngày đứng riêng là ngày kết thúc. Gõ `->` thay cho mũi tên cũng được.
 - Sau khi bấm Xem trước, file chờ 30 phút. Nhập chỉ thêm mục mới, không bao giờ sửa mục
   đang có. Mỗi file tối đa 2 MB và 1.000 dòng.
 - **Nhập ghi chú Obsidian (file `.md`)**: ở ô chọn file, mở thư mục ghi chú, Ctrl+A rồi

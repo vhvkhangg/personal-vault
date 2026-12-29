@@ -42,7 +42,6 @@ from apps.vault.models import (
     SyncOperation,
     Tag,
     WorkArc,
-    WorkRun,
 )
 
 
@@ -64,11 +63,6 @@ def normalized_names_of(entry_id: UUID) -> list[str]:
 def names_of(entry_id: UUID) -> list[str]:
     names = EntryName.objects.filter(entry_id=entry_id).order_by("-is_primary", "id")
     return list(names.values_list("text", flat=True))
-
-
-def run_notes_of(entry_id: UUID) -> list[str]:
-    notes = WorkRun.objects.filter(entry_id=entry_id).exclude(note="").order_by("id")
-    return list(notes.values_list("note", flat=True))
 
 
 def arc_texts_of(entry_id: UUID) -> list[str]:

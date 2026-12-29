@@ -27,11 +27,10 @@ from apps.vault.models import (
     PART_TITLE_MESSAGE,
     NameLanguage,
     ProgressStatus,
-    RunStatus,
     SyncChange,
 )
 from apps.vault.selectors import VaultError, search_module
-from apps.vault.services import NewName, RunData, WorkData
+from apps.vault.services import NewName, WorkData
 from shared.privacy import PrivacyMode
 from shared.work_place import Place, PlaceKind
 
@@ -246,9 +245,6 @@ def test_progress_survives_count_lowering_and_row_removal_and_leaves_work_fields
         work=WorkData(status=ProgressStatus.ON_HOLD),
     )
     vault.set_rating(story.pk, mode=PRIVATE, rating=8, now=T0)
-    run = vault.add_run(
-        story.pk, mode=PRIVATE, now=T0, run=RunData(RunStatus.IN_PROGRESS, started_on="2026")
-    )
     row = services.add_chapter(story.pk, mode=PRIVATE, number=Decimal("15.5"))
 
     # Removing the row and lowering the count leave progress intact.
@@ -257,16 +253,11 @@ def test_progress_survives_count_lowering_and_row_removal_and_leaves_work_fields
     story.refresh_from_db()
     assert story.progress_place == ch("15.5")
 
-    # Advancing progress leaves status, runs and rating untouched.
+    # Advancing progress leaves status and rating untouched.
     services.update_fiction(story.pk, mode=PRIVATE, now=T0, changes={"chapter_count": 20})
     moved = services.next_chapter(story.pk, mode=PRIVATE, now=T0 + timedelta(minutes=1))
     assert moved.progress_place == ch(16)
-    run.refresh_from_db()
-    assert (moved.status, moved.rating, run.status) == (
-        ProgressStatus.ON_HOLD,
-        8,
-        RunStatus.IN_PROGRESS,
-    )
+    assert (moved.status, moved.rating) == (ProgressStatus.ON_HOLD, 8)
 
     # DB enforces progress_kind and progress_number both or none.
     with pytest.raises(IntegrityError), transaction.atomic():

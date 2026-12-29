@@ -2,8 +2,10 @@
 the tag pages (docs/plans/nsfw-3a-admin.md → Entry pages)."""
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 from urllib.parse import urlencode
 
@@ -12,16 +14,17 @@ from django.apps import apps
 from django.test import Client
 
 from apps.collection.tests.factories import make_collection
-from apps.fiction.models import FictionFormat
+from apps.fiction.models import Chapter, ChapterKind, FictionFormat
+from apps.fiction.services import add_chapter
 from apps.fiction.tests.factories import make_fiction
-from apps.film.models import FilmFormat, FilmStyle
-from apps.film.services import update_film
+from apps.film.models import Episode, FilmFormat, FilmStyle
+from apps.film.services import add_episodes, update_episode, update_film
 from apps.film.tests.factories import make_film
 from apps.knowledge.tests.factories import make_note
 from apps.people.models import PersonRole
 from apps.people.tests.factories import make_account, make_person, tiktok
 from apps.vault import services
-from apps.vault.models import Entry, EntryTag, Tag, TagGroup
+from apps.vault.models import Entry, EntryTag, SyncChange, Tag, TagGroup, WorkArc
 from apps.vault.tests.factories import force_nsfw
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
@@ -601,3 +604,113 @@ def test_every_entry_box_labels_nsfw_with_pin_and_hides_it_without_pin(client: C
         f"/admin/collection/collection/{shelf_nsfw.pk}/change/", "entry", formset=True
     )
     assert shelf_choices.get(str(story_nsfw.pk)) == "Trùng tên CANARY-PRIVATE (Truyện, NSFW)"
+
+
+@pytest.mark.parametrize("kind", ["arc", "chapter", "episode"])
+@pytest.mark.django_db
+def test_without_pin_posting_to_hidden_work_part_answers_like_missing(
+    client: Client, kind: str
+) -> None:
+    private = PrivacyMode.PRIVATE
+    read_state: Callable[[], tuple[Any, ...]]
+    if kind == "arc":
+        story = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
+        arc = services.add_arc(
+            story.pk,
+            mode=private,
+            name="Giai đoạn CANARY-PRIVATE",
+            summary="Tóm tắt CANARY-PRIVATE",
+        )
+        row_id = arc.pk
+        base = "/admin/vault/workarc/"
+        change_fields: dict[str, Any] = {
+            "name": "Tên thử đổi",
+            "first_text": "",
+            "last_text": "",
+            "summary": "Tóm tắt thử đổi",
+        }
+
+        def read_arc() -> tuple[Any, ...]:
+            current = WorkArc.objects.get(pk=row_id)
+            return (current.name, current.summary, current.rev)
+
+        read_state = read_arc
+    elif kind == "chapter":
+        story = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
+        chapter = add_chapter(
+            story.pk,
+            mode=private,
+            number=Decimal("1"),
+            title="Chương CANARY-PRIVATE",
+            note="Ghi chú CANARY-PRIVATE",
+            summary="Tóm tắt CANARY-PRIVATE",
+        )
+        row_id = chapter.pk
+        base = "/admin/fiction/chapter/"
+        change_fields = {
+            "volume": "",
+            "kind": ChapterKind.CHAPTER,
+            "number": "1",
+            "title": "Tên thử đổi",
+            "marked": "on",
+            "note": "Ghi chú thử đổi",
+            "summary": "Tóm tắt thử đổi",
+        }
+
+        def read_chapter() -> tuple[Any, ...]:
+            current = Chapter.objects.get(pk=row_id)
+            return (current.title, current.note, current.summary, current.rev)
+
+        read_state = read_chapter
+    else:
+        movie = make_film("Phim CANARY-PRIVATE", nsfw=True)
+        [created] = add_episodes(movie.pk, mode=private, season=1, first=1, last=1)
+        episode = update_episode(
+            created.pk,
+            mode=private,
+            changes={
+                "title": "Tập CANARY-PRIVATE",
+                "note": "Ghi chú CANARY-PRIVATE",
+                "summary": "Tóm tắt CANARY-PRIVATE",
+            },
+        )
+        row_id = episode.pk
+        base = "/admin/film/episode/"
+        change_fields = {
+            "season": "1",
+            "number": "1",
+            "title": "Tên thử đổi",
+            "marked": "on",
+            "note": "Ghi chú thử đổi",
+            "summary": "Tóm tắt thử đổi",
+        }
+
+        def read_episode() -> tuple[Any, ...]:
+            current = Episode.objects.get(pk=row_id)
+            return (current.title, current.note, current.summary, current.rev)
+
+        read_state = read_episode
+
+    before_state = read_state()
+    change_payload = {**_opened(client, f"{base}add/"), **change_fields}
+    missing = new_id()
+
+    for suffix, payload in (("change", change_payload), ("delete", {"post": "yes"})):
+        before_outbox = SyncChange.objects.count()
+        expected = client.post(f"{base}{missing}/{suffix}/", payload)
+        expected_loc = expected.headers.get("Location", "")
+        if expected_loc:
+            client.get(expected_loc)  # consume messages before comparing the hidden id
+
+        actual = client.post(f"{base}{row_id}/{suffix}/", payload)
+        actual_loc = actual.headers.get("Location", "")
+        actual_after = (
+            client.get(actual_loc).content.decode() if actual_loc else actual.content.decode()
+        )
+
+        assert actual.status_code == expected.status_code, (kind, suffix)
+        assert actual_loc.replace(str(row_id), str(missing)) == expected_loc, (kind, suffix)
+        assert "CANARY-PRIVATE" not in actual.content.decode(), (kind, suffix)
+        assert "CANARY-PRIVATE" not in actual_after, (kind, suffix)
+        assert SyncChange.objects.count() == before_outbox, (kind, suffix)
+        assert read_state() == before_state, (kind, suffix)

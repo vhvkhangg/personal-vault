@@ -148,3 +148,35 @@ def test_the_section_creates_an_nsfw_story_and_refuses_unknown_keys(client_publi
     assert SyncChange.objects.filter(entity_id=story.pk).count() == 2  # create + primary name only
     assert client_public.post("/api/privacy/lock").status_code == 204
     assert client_public.get(f"/api/fiction/{story_id}").status_code == 404
+
+
+@pytest.mark.django_db
+def test_old_run_api_addresses_answer_404_with_and_without_pin(client_public: Client) -> None:
+    story = make_fiction("Truyện không lần đọc")
+    for path, method, body in (
+        (f"/api/entries/{story.pk}/runs", "get", None),
+        (f"/api/entries/{story.pk}/runs", "post", {"status": "done"}),
+    ):
+        response = (
+            getattr(client_public, method)(path)
+            if body is None
+            else send(client_public, method, path, body)
+        )
+        assert response.status_code == 404, (method, path)
+
+    unlock(client_public)
+    for prefix in ("/api", "/api/nsfw"):
+        for path, method, body in (
+            (f"{prefix}/entries/{story.pk}/runs", "get", None),
+            (f"{prefix}/entries/{story.pk}/runs", "post", {"status": "done"}),
+        ):
+            response = (
+                getattr(client_public, method)(path)
+                if body is None
+                else send(client_public, method, path, body)
+            )
+            assert response.status_code == 404, (method, path)
+
+    schema = client_public.get("/api/openapi.json")
+    assert schema.status_code == 200
+    assert not [path for path in schema.json()["paths"] if "/runs" in path]

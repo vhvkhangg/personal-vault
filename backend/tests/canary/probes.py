@@ -45,7 +45,7 @@ from apps.people.models import (
 )
 from apps.portability.exporters import EXPORTERS
 from apps.reader.models import Page
-from apps.vault.models import Entry, EntryName, Tag, WorkArc, WorkRun
+from apps.vault.models import Entry, EntryName, Tag, WorkArc
 from tests.canary.factory import (
     CANARY,
     NORMAL_MARKER,
@@ -479,7 +479,6 @@ PROBES = [
             '{"text": "花园日"}',
             '{"text": "synthetic body"}',
             '{"text": "synthetic film review"}',  # a film's own document text
-            '{"text": "synthetic run"}',  # a work run's note
         )
     ),
     Probe(
@@ -539,32 +538,6 @@ PROBES = [
         path=f"/api/names/{ID}/primary",
         returns_data=True,
         mutates=True,
-    ),
-    Probe(
-        endpoint=("GET", "/api/entries/{entry_id}/runs"),
-        path=f"/api/entries/{ID}/runs",
-        returns_data=True,
-    ),
-    Probe(
-        endpoint=("POST", "/api/entries/{entry_id}/runs"),
-        path=f"/api/entries/{ID}/runs",
-        body='{"status": "done", "ended_on": "2024"}',
-        returns_data=False,  # new run; its new id differs on every call
-        mutates=True,
-    ),
-    Probe(
-        endpoint=("PATCH", "/api/runs/{run_id}"),
-        path=f"/api/runs/{ID}",
-        body='{"status": "dropped"}',
-        returns_data=True,
-        mutates=True,
-    ),
-    Probe(
-        endpoint=("DELETE", "/api/runs/{run_id}"),
-        path=f"/api/runs/{ID}",
-        returns_data=False,
-        mutates=True,
-        differential=True,
     ),
     Probe(
         endpoint=("GET", "/api/entries/{entry_id}/arcs"),
@@ -1940,8 +1913,6 @@ ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {
     **dict.fromkeys(ENTRY_ROUTES, (Entry,)),
     "/api/names/{name_id}": (EntryName,),
     "/api/names/{name_id}/primary": (EntryName,),
-    "/api/entries/{entry_id}/runs": (Fiction,),
-    "/api/runs/{run_id}": (WorkRun,),
     "/api/entries/{entry_id}/arcs": (Fiction, Film),
     "/api/arcs/{arc_id}": (WorkArc,),
     "/api/fiction/{entry_id}": (Fiction,),

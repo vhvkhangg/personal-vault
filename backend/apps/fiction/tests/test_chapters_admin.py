@@ -48,10 +48,6 @@ def _story_post(**extra: object) -> dict[str, object]:
         "country": "",
         "original_language": "",
         "review": "",
-        "new_run_status": "",
-        "new_run_started": "",
-        "new_run_ended": "",
-        "new_run_note": "",
         **extra,
     }
 

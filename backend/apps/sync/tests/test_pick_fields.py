@@ -62,7 +62,6 @@ from apps.vault import services as vault
 from apps.vault.models import (
     ENTRY_ENTITY,
     Entry,
-    RunStatus,
     SyncChange,
     SyncOperation,
     Tag,
@@ -723,53 +722,6 @@ def test_picking_the_other_machines_amount_takes_its_not_duplicate_mark(desktop:
 
 
 @pytest.mark.django_db(transaction=True)
-def test_two_machines_adding_runs_make_one_list_choice_with_formatted_dates(
-    machines: TwoMachines,
-) -> None:
-    story = make_fiction("Truyện hai máy")
-    machines.sync_both()
-    laptop_run = vault.add_run(
-        story.pk,
-        mode=PRIVATE,
-        now=T0,
-        run=vault.RunData(RunStatus.DONE, started_on="05/2019", ended_on="2020", note="Bản laptop"),
-    )
-    machines.on("desktop")
-    vault.add_run(
-        story.pk,
-        mode=PRIVATE,
-        now=T0,
-        run=vault.RunData(
-            RunStatus.DONE, started_on="06/2021", ended_on="12/08/2021", note="Bản desktop"
-        ),
-    )
-    machines.on("laptop")
-    machines.sync_both()
-
-    conflict = Conflict.objects.get(closed_at__isnull=True)
-    detail = detail_of(conflict)
-    assert set(picks(conflict)) == {"vault.workrun"}
-    [run_row] = [row for row in detail.rows if row.choice == "vault.workrun"]
-    assert "05/2019" in run_row.there
-    assert "06/2021" in run_row.here
-    assert "12/08/2021" in run_row.here
-
-    assert settle(conflict, "vault.workrun") == []
-    desktop_rev = Entry.objects.get(pk=story.pk).rev
-    assert [r.pk for r in vault_reads.list_runs(story.pk, mode=PRIVATE)] == [laptop_run.pk]
-    assert not Conflict.objects.filter(entity_id=story.pk, closed_at__isnull=True).exists()
-
-    machines.sync_both()
-    assert [r.pk for r in vault_reads.list_runs(story.pk, mode=PRIVATE)] == [laptop_run.pk]
-    assert Entry.objects.get(pk=story.pk).rev == desktop_rev
-    assert not Conflict.objects.filter(entity_id=story.pk, closed_at__isnull=True).exists()
-
-    machines.on("desktop")
-    assert Entry.objects.get(pk=story.pk).rev == desktop_rev
-    assert not Conflict.objects.filter(entity_id=story.pk, closed_at__isnull=True).exists()
-
-
-@pytest.mark.django_db(transaction=True)
 def test_two_machines_changing_place_last_visited_on_make_one_choice_with_formatted_dates(
     machines: TwoMachines,
 ) -> None:
@@ -838,11 +790,25 @@ def test_two_machines_changing_person_relationships_make_one_choice(
     assert "Đồng nghiệp" in row.here
 
     assert settle(conflict, "people.personrelationship") == []
+    desktop_rev = Entry.objects.get(pk=person.pk).rev
     loaded = people_reads.get_person(person.pk, mode=PRIVATE)
     assert people_reads.relationship_kinds(loaded) == [
         RelationshipKind.FAMILY,
         RelationshipKind.OTHER,
     ]
+    assert not Conflict.objects.filter(entity_id=person.pk, closed_at__isnull=True).exists()
+
+    machines.sync_both()
+    assert people_reads.relationship_kinds(people_reads.get_person(person.pk, mode=PRIVATE)) == [
+        RelationshipKind.FAMILY,
+        RelationshipKind.OTHER,
+    ]
+    assert Entry.objects.get(pk=person.pk).rev == desktop_rev
+    assert not Conflict.objects.filter(entity_id=person.pk, closed_at__isnull=True).exists()
+
+    machines.on("desktop")
+    assert Entry.objects.get(pk=person.pk).rev == desktop_rev
+    assert not Conflict.objects.filter(entity_id=person.pk, closed_at__isnull=True).exists()
 
 
 @pytest.mark.parametrize(

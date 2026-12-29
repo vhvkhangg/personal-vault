@@ -176,7 +176,7 @@
       <tr data-kind="can"><th scope="row"><a href="#truyen">Tiến độ đọc dạng “15.5”, “Ngoại truyện 2”, và chọn từ danh sách chương</a></th><td><span class="tag can">Dùng được</span></td><td></td></tr>
       <tr data-kind="can"><th scope="row"><a href="#truyen">Ghi chương hay, tập hay, tóm tắt, ý tưởng để học, giai đoạn</a></th><td><span class="tag can">Dùng được</span></td><td></td></tr>
       <tr data-kind="can"><th scope="row"><a href="#truyen">Nhờ AI viết tóm tắt rồi nhập một lần</a></th><td><span class="tag can">Dùng được</span></td><td></td></tr>
-      <tr data-kind="can"><th scope="row"><a href="#truyen">Ghi từng lần đọc lại</a></th><td><span class="tag can">Dùng được</span></td><td></td></tr>
+      <tr data-kind="drop"><th scope="row"><a href="#truyen">Ghi từng lần đọc lại</a></th><td><span class="tag drop">Đã bỏ</span></td><td>Bạn đã chọn bỏ ngày 29/12/2026. Tiến độ cho biết đang đọc tới đâu.</td></tr>
       <tr data-kind="drop"><th scope="row"><a href="#phim">Ghi đã xem tới tập nào, ngày xem</a></th><td><span class="tag drop">Đã bỏ</span></td><td>Bạn đã chọn bỏ ngày 27/12/2026.</td></tr>
       <tr data-kind="can"><th scope="row"><a href="#nguoi">Tác giả, đạo diễn, diễn viên là người có trang riêng</a></th><td><span class="tag can">Dùng được</span></td><td></td></tr>
       <tr data-kind="wait"><th scope="row"><a href="#chung">Kiểm trùng ngay khi gõ tên</a></th><td><span class="tag wait">Chờ giao diện</span></td><td>Khi nhập từ file thì đã báo trùng.</td></tr>
@@ -262,7 +262,6 @@
       <tr><th scope="row">Tóm tắt</th><td>Cả câu chuyện, kể cả kết.</td><td></td></tr>
       <tr><th scope="row">Ý tưởng để học</th><td>Điều muốn học cho truyện của mình.</td><td>Cách dựng thế giới, cách tạo bất ngờ</td></tr>
       <tr><th scope="row">Tác giả, họa sĩ</th><td>Nối tới trang của người đó, không phải chữ gõ tay.</td><td>Lâm Vân (Tác giả)</td></tr>
-      <tr><th scope="row">Từng lần đọc</th><td>Kết quả, ngày bắt đầu, ngày kết thúc, ghi chú. Nhớ tới đâu ghi tới đó.</td><td>2019 → 05/2020, Đã đọc</td></tr>
       <tr><th scope="row">Từng chương</th><td>Tên chương, dấu “Có đoạn hay”, ghi chú, tóm tắt. Chỉ tạo cho chương bạn muốn ghi.</td><td>Chương 12, Đại chiến Hắc Phong</td></tr>
       <tr><th scope="row">Giai đoạn</th><td>Một sự kiện hay một chặng: tên, từ đâu đến đâu, tóm tắt riêng.</td><td>Đại hội tông môn, chương 40 → 62</td></tr>
       <tr><th scope="row">Điểm, Yêu thích, Tag</th><td>Điểm 1 đến 10, dấu ★, và tag như HE, 1v1, Cổ Trang.</td><td>9 điểm, ★, HE</td></tr>
@@ -279,7 +278,6 @@
       <li>Nhờ AI viết tóm tắt: app soạn sẵn đoạn chữ để bạn chép sang AI. Bạn dán câu trả lời về, xem trước từng mục (Mới, Thay, Giống), bỏ chọn mục không muốn rồi nhập một lần.</li>
       <li>Khi mọi chương đã có tóm tắt, app soạn đoạn chữ nhờ AI viết tóm tắt cả truyện, ý tưởng để học và các giai đoạn, mà AI không phải đọc lại truyện.</li>
       <li>Tải về một file gồm mọi tóm tắt đã có, sửa xong nhập lại được.</li>
-      <li>Ghi từng lần đọc và đọc lại. Mỗi truyện chỉ có một lần “đang đọc”.</li>
       <li>Gắn tác giả, họa sĩ. Mở một người là thấy mọi tác phẩm của họ.</li>
       <li>Xem phim nào được chuyển thể từ truyện này.</li>
       <li>Lọc danh sách theo định dạng và trạng thái đọc.</li>
@@ -294,7 +292,6 @@
       <li>Báo “đã có” hay “có thể trùng” ngay khi đang gõ tên.</li>
       <li>Ô tìm kiếm ngay ở danh sách truyện, tìm được cả tóm tắt của từng chương.</li>
       <li>Xem truyện dạng thẻ có ảnh bìa.</li>
-      <li>Nút “Đọc lại”: bấm một cái là ghi lần đọc mới từ hôm nay và đổi trạng thái.</li>
     </ul>
     <h3 class="limit">Giới hạn và cách app cư xử</h3>
     <ul>
@@ -303,8 +300,8 @@
       <li>Nhập tóm tắt chỉ thêm hoặc thay, không bao giờ xóa. Mục nào AI bỏ trống thì giữ nguyên chữ cũ.</li>
       <li>Trùng tên chỉ nhắc, không chặn: hai truyện cùng tên vẫn lưu được.</li>
       <li>Một truyện tối đa 20.000 chương và 500 quyển. Mỗi lần soạn cho AI tối đa 200 chương.</li>
-      <li>Xóa ghi chép của một chương, một giai đoạn hay một lần đọc là mất hẳn, không vào thùng rác. Lỡ tay thì xem lại trong “Bản cũ”.</li>
-      <li>Thêm một lần đọc không đổi trạng thái, tiến độ hay điểm. Mỗi truyện có một điểm chung, không chấm riêng từng lần đọc.</li>
+      <li>Xóa ghi chép của một chương hay một giai đoạn là mất hẳn, không vào thùng rác. Lỡ tay thì xem lại trong “Bản cũ”.</li>
+      <li>App chỉ giữ tiến độ mới nhất, không lưu từng lần đọc. Đọc lại thì đổi Trạng thái và Tiến độ. Mỗi truyện có một điểm chung.</li>
       <li>App không tự lấy thông tin truyện từ trang web nào.</li>
       <li>Gõ tên tác giả vào ô tìm kiếm thì ra tác giả, không ra truyện của họ. Mở trang tác giả để thấy truyện.</li>
     </ul>

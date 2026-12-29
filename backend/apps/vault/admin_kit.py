@@ -358,7 +358,7 @@ class StaleDeleteMixin(_StaleDeleteBase):
 
     def _delete_token(self, request: HttpRequest, rows: Iterable[Model]) -> str:
         # Sort by pk so list order never changes the token; include each row itself beside
-        # `stale_token_rows` because a child without a rev (run, decision) is identified by pk.
+        # `stale_token_rows` because a child without a rev (follow decision) is identified by pk.
         token_rows = [
             item
             for row in sorted(rows, key=lambda row: str(row.pk))

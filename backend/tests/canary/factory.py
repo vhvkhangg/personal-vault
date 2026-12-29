@@ -79,18 +79,15 @@ from apps.vault.models import (
     Entry,
     NameLanguage,
     ProgressStatus,
-    RunStatus,
     Tag,
     TagGroup,
     WorkArc,
 )
 from apps.vault.services import (
     NewName,
-    RunData,
     WorkData,
     add_arc,
     add_name,
-    add_run,
     create_group,
     create_tag,
     set_favorite,
@@ -486,14 +483,6 @@ def _stories(fixtures: Fixtures) -> list[UUID]:
             last=RangeEnd(None, Decimal("5")),
             summary=f"synthetic story arc summary{marker}",
         )
-        run = add_run(
-            story.pk,
-            mode=PrivacyMode.PRIVATE,
-            now=now,
-            run=RunData(
-                RunStatus.DONE, started_on="2020", ended_on="2021", note=f"synthetic run{marker}"
-            ),
-        )
         if trashed:
             to_trash.append(story.pk)
         ids = [
@@ -501,7 +490,6 @@ def _stories(fixtures: Fixtures) -> list[UUID]:
             *Entry.objects.get(pk=story.pk).names.values_list("pk", flat=True),
             chapter.pk,
             arc.pk,
-            run.pk,
         ]
         (fixtures.private_ids if private else fixtures.public_ids).extend(ids)
         if private:

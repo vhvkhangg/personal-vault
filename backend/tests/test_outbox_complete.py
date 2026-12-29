@@ -57,9 +57,9 @@ from apps.portability.parse import FileKind, Upload, UploadFile
 from apps.portability.selectors import preview_import
 from apps.sync.comparison import comparison_columns
 from apps.vault import services as vault
-from apps.vault.models import ENTRY_ENTITY, Entry, EntryName, NameLanguage, RunStatus, SyncChange
+from apps.vault.models import ENTRY_ENTITY, Entry, EntryName, NameLanguage, SyncChange
 from apps.vault.selectors import ReferenceList
-from apps.vault.services import NewName, RunData, WorkData
+from apps.vault.services import NewName, WorkData
 from shared.privacy import PrivacyMode
 from shared.work_place import Place, PlaceKind, RangeEnd
 
@@ -109,7 +109,6 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "people.platform": RECORD,
     "people.credit": RECORD,
     "vault.entryname": ("child", "entry_id"), "vault.entrytag": ("child", "entry_id"),
-    "vault.workrun": ("child", "entry_id"),
     "people.followdecision": ("child", "account_id"),
     "people.personrelationship": ("child", "person_id"),
     "users.user": (NOT_SYNCED, "each machine has its own login and PIN (owner, 2026-11-30)"),
@@ -209,7 +208,6 @@ NOT_WRITES = {
     "require_turned_on": "a check",
     "seal_secret": "encryption", "open_secret": "decryption",
     "check_upload_size": "a check", "check_nsfw": "a check",
-    "check_run": "a check", "check_open_run": "a check",
     "clean_arc_name": "a check", "parse_arc_range": "a value parser",
     "check_arc_unique": "a check",
     "clean_part": "a check",
@@ -634,12 +632,6 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
             ctx["story"].pk,
             [NewName("Tên mới", NameLanguage.VI), NewName("Another", NameLanguage.EN)],
             mode=PRIVATE, now=T0)),
-        ("add_run", lambda: put("run", vault.add_run(
-            ctx["story"].pk, mode=PRIVATE, now=T0,
-            run=RunData(RunStatus.DONE, started_on="05/2019", ended_on="2020", note="Lần thử")))),
-        ("update_run", lambda: vault.update_run(
-            ctx["run"].pk, mode=PRIVATE, now=T0, changes={"note": "Lần đổi"})),
-        ("remove_run", lambda: vault.remove_run(ctx["run"].pk, mode=PRIVATE, now=T0)),
         ("add_arc", lambda: put("arc", vault.add_arc(
             ctx["story"].pk, mode=PRIVATE, name="Giai đoạn thử",
             first=RangeEnd(None, Decimal("1")), last=RangeEnd(None, Decimal("10")),

@@ -21,7 +21,6 @@ from apps.vault import services
 from apps.vault.admin_arcs import WorkArcAdmin
 from apps.vault.admin_filters import RecordTypeFilter
 from apps.vault.admin_kit import FormModeMixin, StaleDeleteMixin, StaleFormMixin
-from apps.vault.admin_runs import WorkRunAdmin
 from apps.vault.models import (
     TAG_ENTITY,
     Country,
@@ -31,7 +30,6 @@ from apps.vault.models import (
     Tag,
     TagGroup,
     WorkArc,
-    WorkRun,
 )
 from apps.vault.selectors import (
     ReferenceList,
@@ -334,4 +332,3 @@ class SyncChangeAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
 
 
 admin.site.register(WorkArc, WorkArcAdmin)
-admin.site.register(WorkRun, WorkRunAdmin)

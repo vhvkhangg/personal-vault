@@ -30,8 +30,8 @@ from apps.people.models import (
 from apps.people.tests.factories import T0, make_account, make_person
 from apps.vault import services as vault_services
 from apps.vault.admin_kit import STALE_CHECK_FIELD, STALE_DELETE_MESSAGE
-from apps.vault.models import NameLanguage, RunStatus, SyncChange, Tag, TagGroup, WorkRun
-from apps.vault.services import NewName, RunData
+from apps.vault.models import NameLanguage, SyncChange, Tag, TagGroup
+from apps.vault.services import NewName
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
 from shared.text import normalize_name
@@ -1097,10 +1097,10 @@ def test_refusals_keep_reason_after_token_taken_and_refused_page_has_no_token(
     assert LedgerEntry.objects.filter(pk=entry.pk).exists()
 
 
-# --- Menu labels & no bulk action on runs / categories --------------------------------
+# --- Menu labels & no bulk action on categories ---------------------------------------
 
 
-def test_menu_label_and_no_bulk_delete_on_runs_or_categories(owner: Client) -> None:
+def test_menu_label_and_no_bulk_delete_on_categories(owner: Client) -> None:
     wallet = _named_wallet("Ví menu")
     cat = make_category("Danh mục menu")
     finance_services.create_ledger_entry(
@@ -1124,19 +1124,6 @@ def test_menu_label_and_no_bulk_delete_on_runs_or_categories(owner: Client) -> N
         {"action": "delete_selected", ACTION_CHECKBOX_NAME: [str(cat.pk)], "post": "yes"},
     )
     assert Category.objects.filter(pk=cat.pk).exists()
-
-    # WorkRuns have no bulk delete action and ignore a forged POST.
-    story = make_fiction("Truyện menu")
-    run = vault_services.add_run(
-        story.pk, mode=PRIVATE, now=T0, run=RunData(RunStatus.DONE, ended_on="2026")
-    )
-    run_html = owner.get("/admin/vault/workrun/").content.decode()
-    assert "delete_selected" not in run_html
-    owner.post(
-        "/admin/vault/workrun/",
-        {"action": "delete_selected", ACTION_CHECKBOX_NAME: [str(run.pk)], "post": "yes"},
-    )
-    assert WorkRun.objects.filter(pk=run.pk).exists()
 
 
 # --- Review round 1: empty first page, stale+refused, pagination, cancel, tokens ------
@@ -1292,7 +1279,7 @@ def test_bulk_delete_form_and_cancel_link_drop_page_param_and_keep_filters(owner
     assert not LedgerEntry.objects.filter(pk=target.pk).exists()
 
 
-def test_token_of_sibling_decision_or_run_cannot_delete_another_of_same_parent(
+def test_token_of_sibling_decision_cannot_delete_another_of_same_parent(
     owner: Client,
 ) -> None:
     account = make_account("Kênh hai quyết định", handle="kenh_2dec")
@@ -1316,22 +1303,6 @@ def test_token_of_sibling_decision_or_run_cannot_delete_another_of_same_parent(
     assert refused_bulk.status_code == 200
     assert STALE_BULK_TEXT in refused_bulk.content.decode()
     assert FollowDecision.objects.filter(pk=dec_b.pk).exists()
-
-    story = make_fiction("Truyện hai lần đọc")
-    run_a = vault_services.add_run(
-        story.pk, mode=PRIVATE, now=T0, run=RunData(RunStatus.DONE, ended_on="2020", note="A")
-    )
-    run_b = vault_services.add_run(
-        story.pk, mode=PRIVATE, now=T0, run=RunData(RunStatus.DONE, ended_on="2021", note="B")
-    )
-    run_prefix = "/admin/vault/workrun/"
-    run_token_a = delete_token(owner, f"{run_prefix}{run_a.pk}/delete/")
-    before_run = SyncChange.objects.count()
-    refused_run = owner.post(f"{run_prefix}{run_b.pk}/delete/", {**run_token_a, "post": "yes"})
-    assert refused_run.status_code == 302
-    assert refused_run["Location"] == f"{run_prefix}{run_b.pk}/change/"
-    assert WorkRun.objects.filter(pk=run_b.pk).exists()
-    assert SyncChange.objects.count() == before_run
 
 
 def test_delete_token_ignores_row_order() -> None:
