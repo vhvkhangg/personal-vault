@@ -139,6 +139,33 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 - Hết hẳn thì điền **Ngày cuối**, hoặc xóa khoản lặp lại. Giao dịch đã ghi vẫn còn.
 - Ví đang dùng cho khoản lặp lại thì chưa xóa được: đổi ví ở khoản đó hoặc xóa khoản đó trước.
 
+### Tự ghi từ thư MB và MoMo
+
+App đọc thư báo giao dịch trong Gmail để bạn khỏi gõ tay. App chỉ đọc, không gửi, không xóa thư, và chỉ hỏi thư của ba địa chỉ gửi của MB và MoMo.
+
+**Kết nối (một lần, trên một máy là đủ)**: vào **Tài chính → Giao dịch → Thư ngân hàng** và làm theo các bước ở đó. Xong thì:
+- Bấm **Xem thử**: app cho xem nó hiểu 20 thư mới nhất thế nào, chưa lưu gì.
+- Thấy đúng thì chọn **Đọc thư từ ngày** (xa nhất là 12 tháng trước) rồi bấm **Bắt đầu đọc**. Từ đó app tự đọc thư mới sau mỗi lần tự đồng bộ. Cần ngay thì bấm **Đọc thư ngay**.
+
+**Hằng ngày**: trang chủ báo có thư chờ thì mở **Cần xem lại**, phần **Từ thư ngân hàng**.
+- Chọn danh mục cho từng dòng rồi bấm **Ghi các dòng đã chọn**. Quán đã chọn danh mục một lần thì lần sau app tự ghi.
+- Chuyển khoản cho người thì lần nào app cũng hỏi, trừ khi bạn chọn **Lần sau tự ghi**.
+- Gặp số thẻ hay số tài khoản lạ, app hỏi đó là ví nào rồi nhớ luôn.
+- Thư không phải khoản cần ghi thì bấm **Bỏ qua**. Lỡ tay thì vào **Thư ngân hàng**, bấm **Đưa lại**.
+- Thư ghi "Không chắc do ngân hàng gửi": mở thư ra xem trước khi ghi. App không bao giờ tự ghi thư loại này.
+
+**Khi app báo**:
+
+| App báo | Bạn làm gì |
+|:---|:---|
+| Gmail cần kết nối lại | Thường do vừa đổi mật khẩu Google. Bấm **Kết nối lại**, không cần file |
+| Chưa bật Gmail API | Bấm **Mở trang Gmail API**, bấm Enable, đợi vài phút rồi bấm **Xem thử** |
+| File chìa khóa này không còn dùng được | Làm lại từ bước 1 ở trang đó |
+| Đây là hộp thư khác | Bấm **Kết nối lại** và chọn đúng Gmail nhận thư ngân hàng |
+
+**Thôi dùng**: bấm **Ngắt kết nối**. Các giao dịch đã ghi vẫn còn, máy kia vẫn đọc thư nếu đã kết nối.
+Muốn thôi hẳn trên cả hai máy thì gỡ quyền của app ở trang tài khoản Google (có đường dẫn ngay dưới nút).
+
 ### Phim: danh sách tập
 
 - Mở một phim, dòng **Tập** ở cuối trang cho biết từng mùa có bao nhiêu tập, ví dụ "Mùa 1: 12 tập".

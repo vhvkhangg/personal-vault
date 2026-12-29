@@ -195,7 +195,7 @@
       <tr data-kind="can"><th scope="row"><a href="#tai-chinh">Báo cáo theo tuần, tháng, nhiều tháng, năm</a></th><td><span class="tag can">Dùng được</span></td><td></td></tr>
       <tr data-kind="can"><th scope="row"><a href="#tai-chinh">Ngân sách theo danh mục</a></th><td><span class="tag can">Dùng được</span></td><td></td></tr>
       <tr data-kind="can"><th scope="row"><a href="#tai-chinh">Khoản lặp lại hằng tuần, tháng, năm, app chỉ nhắc</a></th><td><span class="tag can">Dùng được</span></td><td></td></tr>
-      <tr data-kind="soon"><th scope="row"><a href="#tai-chinh">Tự ghi từ thư MB và MoMo</a></th><td><span class="tag soon">Sẽ làm</span></td><td>Trang xử lý thư và phần đọc thư đã xong. Còn trang kết nối, lúc đó cần bạn đăng nhập Gmail.</td></tr>
+      <tr data-kind="can"><th scope="row"><a href="#tai-chinh">Tự ghi từ thư MB và MoMo</a></th><td><span class="tag can">Dùng được</span></td><td>Kết nối Gmail một lần trên một máy là đủ.</td></tr>
     </tbody>
     <tbody>
       <tr class="group"><th colspan="3" scope="colgroup">Địa điểm</th></tr>
@@ -485,22 +485,21 @@
       <li><strong>Có thể trùng:</strong> app liệt kê giao dịch có thể bị ghi hai lần (cùng ví, cùng số tiền, cùng chiều, cách nhau không quá 3 ngày). Bạn xóa dòng thừa hoặc bấm “Không trùng”.</li>
       <li><strong>Đối chiếu ví:</strong> bạn nhập số dư ngân hàng đang hiện, app báo khớp hay lệch bao nhiêu và chỉ ra giao dịch có thể ghi thừa, ghi ngược chiều hay ghi nhầm ví.</li>
       <li>Đối chiếu bị lệch vì quên ghi: bấm “Ghi khoản còn thiếu”, app điền sẵn ví, ngày, số tiền, bạn chỉ chọn danh mục.</li>
-    </ul>
-  </div><div>
-    <h3 class="soon">Đã chốt, sẽ làm trước giao diện</h3>
-    <ul>
-      <li><strong>Tự ghi từ thư ngân hàng:</strong> app đọc thư của MB và MoMo trong Gmail của bạn (chỉ đọc, chỉ ba địa chỉ gửi). Quán đã biết thì tự ghi, chưa biết thì chờ bạn chọn danh mục một lần. Chuyển khoản cho người thì lần nào cũng hỏi, trừ khi bạn chọn “Lần sau tự ghi”. Trang để bạn xử lý thư và phần đọc thư đã làm xong, còn thiếu trang kết nối với Gmail nên hiện chưa có thư nào tự về.</li>
+      <li><strong>Tự ghi từ thư ngân hàng:</strong> app đọc thư của MB và MoMo trong Gmail của bạn (chỉ đọc, chỉ ba địa chỉ gửi). Quán đã biết thì tự ghi, chưa biết thì chờ bạn chọn danh mục một lần. Chuyển khoản cho người thì lần nào cũng hỏi, trừ khi bạn chọn “Lần sau tự ghi”.</li>
+      <li><strong>Kết nối Gmail:</strong> làm một lần ở trang “Thư ngân hàng”, theo từng bước ghi sẵn. “Xem thử” cho xem app hiểu 20 thư mới nhất thế nào mà chưa lưu gì. Ưng thì chọn ngày bắt đầu (xa nhất 12 tháng trước), từ đó app tự đọc thư mới sau mỗi lần tự đồng bộ. Có trục trặc thì trang nói rõ và có nút để làm tiếp.</li>
+      <li><strong>Ngắt kết nối:</strong> bấm một nút, app xóa quyền đọc thư khỏi máy này. Giao dịch đã ghi vẫn còn, kết nối lại không cần file.</li>
       <li>Thư đang chờ nằm ở trang “Cần xem lại”, dưới các khoản đến hạn. Mỗi dòng là một thư: bạn chọn danh mục rồi bấm “Ghi các dòng đã chọn”, hoặc “Sửa rồi ghi”, hoặc “Bỏ qua”. Lỡ bỏ qua thì vào trang “Thư ngân hàng”, bấm “Đưa lại”.</li>
       <li>Gặp số thẻ hay số tài khoản lạ, app hỏi một lần đó là ví nào rồi nhớ luôn. Thư app không đọc được, hoặc không chắc do ngân hàng gửi, thì không bao giờ tự ghi.</li>
       <li>Mua bằng ngoại tệ: thư chỉ ghi số ngoại tệ, app ước tính số tiền Việt từ lần trước rồi chờ bạn sửa cho đúng. App không bao giờ lấy số tiền Việt ghi nhầm vào ví ngoại tệ, hay ngược lại.</li>
     </ul>
+  </div><div>
     <h3 class="wait">Chờ giao diện</h3>
     <ul>
       <li>Biểu đồ.</li>
     </ul>
     <h3 class="limit">Giới hạn và cách app cư xử</h3>
     <ul>
-      <li>Hiện nay bạn tự nhập mọi giao dịch, cho tới khi app nối được với Gmail.</li>
+      <li>Google không có quyền hẹp hơn “đọc cả hộp thư”, nên lúc cho phép bạn sẽ thấy câu đó. App vẫn chỉ hỏi thư của ba địa chỉ gửi. Tiền mặt và ngân hàng khác thì bạn vẫn tự nhập.</li>
       <li>Không cộng chung các loại tiền: VND một khối, USD một khối.</li>
       <li>Không ghi được giao dịch ở ngày tương lai hay trước ngày bắt đầu của ví.</li>
       <li>Ví đã có giao dịch thì không xóa được, chỉ đóng lại.</li>
