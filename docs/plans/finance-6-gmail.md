@@ -1,6 +1,6 @@
 # Plan: bank mails, part 4: reading from Gmail
 
-**Goal**: everything behind the page that connects Gmail: the adapter, the key store, signing in, reading after every automatic sync. Needs `finance-5`; the pages come in `finance-7`, so after this plan nothing is connected yet and nothing changes for the owner.
+**Goal**: everything behind the page that connects Gmail: the adapter, the key store, signing in, reading after every automatic sync. The pages for the owner come in `finance-7`, so after this plan nothing is connected yet and nothing changes for the owner.
 **Read first** in `docs/modules/budgets-repeats-mail.md`, Slice 4: Reading (first point), Connecting to Gmail: the rules, When something is wrong, How it talks to Google. Model: `sync/adapters.py` (key store), `feed/adapters.py` (HTTP), `sync/hooks.py`, `sync/timer.py`.
 **Known**: the raw mails were looked at on 2026-12-29: one `Authentication-Results`, `mx.google.com; dkim=pass …; spf=pass (google.com: domain of … designates … as permitted sender) …; dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=<domain>`; MoMo has a second `dkim=fail` before the pass and a `text/plain` part. The reader takes it: make this header the default of `tests/mail_samples.py`.
 
