@@ -27,7 +27,6 @@ class FakeGmailKeys:
         self.error: Exception | None = None
         self.set_error: Exception | None = None
         self.set_calls: int = 0
-        self.delete_calls: int = 0
 
     def get(self) -> StoredGmailKey | None:
         if self.error is not None:
@@ -41,12 +40,6 @@ class FakeGmailKeys:
             raise self.set_error
         self.set_calls += 1
         self.stored = entry
-
-    def delete(self) -> None:
-        if self.error is not None:
-            raise self.error
-        self.delete_calls += 1
-        self.stored = None
 
 
 class OfflineGoogleSignIn:
@@ -116,7 +109,7 @@ class FakeGoogleSignIn:
             "response_type": "code",
             "scope": GMAIL_READONLY_SCOPE,
             "access_type": "offline",
-            "prompt": "consent",
+            "prompt": "consent select_account",
             "state": state,
             "code_challenge": challenge,
             "code_challenge_method": "S256",

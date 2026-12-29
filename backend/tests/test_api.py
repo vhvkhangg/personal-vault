@@ -164,6 +164,8 @@ def test_openapi_schema_lists_every_endpoint(client: Client) -> None:
     assert {item["name"] for item in paths["/api/bank-mail"]["get"]["parameters"]} == {
         "skipped_page"
     }
+    assert set(paths["/api/bank-mail/read"]) == {"post"}
+    assert set(paths["/api/bank-mail/read"]["post"]["responses"]) == {"200", "400", "409"}
     assert set(paths["/api/bank-mail/{mail_id}"]) == {"post"}
     assert set(paths["/api/budgets"]) == {"get", "put"}
     assert {item["name"] for item in paths["/api/budgets"]["get"]["parameters"]} == {
@@ -205,3 +207,9 @@ def test_domain_errors_map_to_fixed_answers() -> None:
     response = api.on_exception(request, services.InvalidName())
     assert response.status_code == 400
     assert json.loads(response.content) == {"detail": services.InvalidName.public_message}
+
+    from apps.finance import services as finance_services
+
+    busy = api.on_exception(request, finance_services.MailReadBusy())
+    assert busy.status_code == 409
+    assert json.loads(busy.content) == {"detail": finance_services.MailReadBusy.public_message}

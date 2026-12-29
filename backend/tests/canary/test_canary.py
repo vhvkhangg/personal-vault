@@ -13,6 +13,7 @@ import shutil
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from datetime import timedelta
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,7 @@ from django.db import connection, models, transaction
 from django.http import HttpResponse
 from django.test import Client, override_settings
 from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 
 from apps.assistant import answers
 from apps.assistant.adapters import Cancel, default_writer, query_embedder
@@ -34,6 +36,11 @@ from apps.assistant.tests.ollama import ollama_stub
 from apps.feed import adapters as feed_adapters
 from apps.feed.adapters import FetchAnswer
 from apps.feed.tests.factories import OfflineFetcher
+from apps.finance import adapters as finance_adapters
+from apps.finance.adapters import RawMail, StoredGmailKey
+from apps.finance.models import MAIL_READING_ID, MailReading
+from apps.finance.tests.gmail_fakes import FakeGmailKeys, FakeMailBox
+from apps.finance.tests.mail_samples import mb_card_mail
 from apps.media import adapters as media_adapters
 from apps.media import services as media_services
 from apps.media.models import Media
@@ -52,7 +59,13 @@ from apps.vault.services import LinkedToNsfw, set_nsfw
 from shared.clock import SystemClock
 from shared.privacy import PrivacyMode
 from shared.text import normalize_name
-from tests.canary.factory import CANARY, Fixtures, build_fixtures, delete_private
+from tests.canary.factory import (
+    CANARY,
+    CANARY_GMAIL_ADDRESS,
+    Fixtures,
+    build_fixtures,
+    delete_private,
+)
 from tests.canary.probes import (
     ALLOWLIST,
     ALLOWLIST_PREFIXES,
@@ -65,6 +78,7 @@ from tests.canary.probes import (
     ASSISTANT_MUST_HAVE,
     ASSISTANT_MUST_NOT_HAVE,
     ASSISTANT_PAGE_ANSWER,
+    BANK_MAIL_READ,
     CHECK_BY_DESIGN,
     ID,
     LEAKY_SESSION_NOTES,
@@ -192,6 +206,43 @@ def _test_world(baseline: _Baseline, drive_dir: Path) -> Iterator[Fixtures]:
         yield built
 
 
+def _connect_canary_gmail(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Install a connected Gmail fake with one readable mail and a chosen day for `/read`."""
+    now = SystemClock().now()
+    today = timezone.localdate(now)
+    keys = FakeGmailKeys(
+        StoredGmailKey(
+            client_id="canary-cid",
+            client_secret="canary-csec",
+            refresh_token="canary-rt",
+            address=CANARY_GMAIL_ADDRESS,
+        )
+    )
+    box = FakeMailBox(
+        email_address=CANARY_GMAIL_ADDRESS,
+        mails={
+            "canaryread1": RawMail(
+                "canaryread1",
+                now,
+                mb_card_mail(
+                    occurred=timezone.localtime(now).strftime("%Y-%m-%d %H:%M:%S"),
+                    payee="Synthetic read shop",
+                ),
+            )
+        },
+    )
+    monkeypatch.setattr(finance_adapters, "gmail_keys", lambda: keys)
+    monkeypatch.setattr(
+        finance_adapters,
+        "mail_box",
+        lambda client, refresh_token, *, access_token="", sign_in=None: box,
+    )
+    MailReading.objects.update_or_create(
+        pk=MAIL_READING_ID,
+        defaults={"read_from": today - timedelta(days=7), "connected_at": now},
+    )
+
+
 @pytest.fixture
 def fixtures(
     baseline: _Baseline,
@@ -223,6 +274,9 @@ def fixtures(
                 override_settings(OLLAMA_URL=url),
             ):
                 yield built
+        elif probe is not None and probe.endpoint == BANK_MAIL_READ.endpoint:
+            _connect_canary_gmail(monkeypatch)
+            yield built
         else:
             yield built
 
@@ -486,17 +540,28 @@ def test_the_recurring_write_probes_succeed_at_least_once(
 
 @pytest.mark.django_db
 def test_the_bank_mail_write_probes_succeed_at_least_once(
-    owner: Client, fixtures: Fixtures
+    owner: Client, fixtures: Fixtures, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _connect_canary_gmail(monkeypatch)
     mail_writes = [
         probe
         for probe in PROBES
         if probe.mutates and probe.endpoint[1].startswith("/api/bank-mail")
     ]
-    assert len(mail_writes) == 6
+    assert len(mail_writes) == 7
     for probe in mail_writes:
-        statuses = [send(owner, probe, req).status_code for req in all_requests(probe, fixtures)]
+        responses = [send(owner, probe, req) for req in all_requests(probe, fixtures)]
+        statuses = [resp.status_code for resp in responses]
         assert 200 in statuses, f"{probe.endpoint} {probe.body} never returned 200: {set(statuses)}"
+        if probe.endpoint == BANK_MAIL_READ.endpoint:
+            assert responses[0].json() == {"entered": 0, "waiting": 1, "more": False}
+    # Same read probe succeeds identically with the PIN open (PRIVATE / NSFW section).
+    unlock(owner)
+    [read_req] = all_requests(BANK_MAIL_READ, fixtures)
+    for req in (read_req, in_section(read_req)):
+        resp = send(owner, BANK_MAIL_READ, req)
+        assert resp.status_code == 200
+        assert resp.json() == {"entered": 0, "waiting": 1, "more": False}
 
 
 def test_every_endpoint_is_probed_or_allowlisted() -> None:

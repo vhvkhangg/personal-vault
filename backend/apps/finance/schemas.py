@@ -31,6 +31,7 @@ from apps.finance.models import (
 from apps.finance.periods import PeriodKind
 from apps.finance.recurring import ComingRow, ReviewRow, TurnHistoryRow
 from apps.finance.reports import CategoryLine, CurrencyBlock, PeriodTotals, Report, WalletLine
+from apps.finance.services import ConnectionState
 from apps.vault.schemas import EntryOut, EntryTagOut, NameIn, NameOut
 from shared.money import format_amount
 
@@ -818,7 +819,30 @@ class OtherMailOut(Schema):
         )
 
 
+class BankMailConnectionOut(Schema):
+    connected: bool
+    reading_from: date | None
+    last_ok_at: datetime | None
+    problem: str
+
+    @classmethod
+    def from_state(cls, state: ConnectionState) -> BankMailConnectionOut:
+        return cls(
+            connected=state.connected,
+            reading_from=state.read_from,
+            last_ok_at=state.last_ok_at,
+            problem=state.page_message,
+        )
+
+
+class BankMailReadOut(Schema):
+    entered: int
+    waiting: int
+    more: bool
+
+
 class BankMailListOut(Schema):
+    connection: BankMailConnectionOut
     waiting: list[WaitingMailOut]
     waiting_total: int
     unknown_tails: list[UnknownTailOut]

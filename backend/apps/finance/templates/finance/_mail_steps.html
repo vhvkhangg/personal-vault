@@ -1,0 +1,40 @@
+<ol style="max-width: 52rem; line-height: 1.5; padding-left: 1.25rem;">
+  <li style="margin-bottom: 0.75rem;">
+    Bấm “Mở trang Google” và đăng nhập đúng Gmail nhận thư ngân hàng. Ở Application type chọn “Desktop app”, tick ô “I agree…”, để trống ô “AI-powered agent”, bấm Continue. Google báo “access blocked” thì bật xác minh 2 bước cho tài khoản trước, vài phút sau tải lại trang.
+    {% if can_change %}
+      <div style="margin-top: 0.35rem;">
+        <a href="{{ mail_box.google_setup_url }}" target="_blank" rel="noopener noreferrer" class="button">Mở trang Google</a>
+      </div>
+    {% endif %}
+  </li>
+  <li style="margin-bottom: 0.75rem;">
+    Bấm “Download JSON” để tải file chìa khóa. Google chỉ cho tải một lần.
+  </li>
+  <li style="margin-bottom: 0.75rem;">
+    Bấm “Mở trang Gmail API” rồi bấm Enable.
+    {% if can_change %}
+      <div style="margin-top: 0.35rem;">
+        <a href="{{ mail_box.gmail_api_url }}" target="_blank" rel="noopener noreferrer" class="button">Mở trang Gmail API</a>
+      </div>
+    {% endif %}
+  </li>
+  <li style="margin-bottom: 0.75rem;">
+    <p style="margin: 0 0 0.35rem 0;">
+      Quyền Google cấp là đọc cả hộp thư, vì Google không có quyền hẹp hơn. App chỉ hỏi thư của ba địa chỉ: mbebanking@mbbank.com.vn, mbcard@mbbank.com.vn, no-reply@momo.vn.
+    </p>
+    <p style="margin: 0 0 0.5rem 0;">
+      Chọn file vừa tải ở đây, bấm “Kết nối với Gmail” và cho phép đọc thư. Google sẽ đưa bạn về lại trang này.
+    </p>
+    {% if can_change %}
+      <form method="post" action="{{ mail_box.connect_url }}" enctype="multipart/form-data" style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem;">
+        {% csrf_token %}
+        <label for="id_client_file">File chìa khóa JSON</label>
+        <input id="id_client_file" type="file" name="client_file" accept=".json,application/json">
+        <button type="submit" class="button default">Kết nối với Gmail</button>
+      </form>
+    {% endif %}
+    <p class="help" style="margin: 0;">
+      Kết nối xong trên các máy muốn dùng thì xóa file đó trong thư mục Tải xuống được rồi.
+    </p>
+  </li>
+</ol>

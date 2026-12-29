@@ -160,7 +160,7 @@ def test_sign_in_address_for_uses_only_gmail_readonly_and_pkce_s256(
         "response_type": ["code"],
         "scope": [GMAIL_READONLY_SCOPE],
         "access_type": ["offline"],
-        "prompt": ["consent"],
+        "prompt": ["consent select_account"],
         "state": ["state-token-123"],
         "code_challenge": ["challenge-abc"],
         "code_challenge_method": ["S256"],
@@ -646,7 +646,7 @@ def test_error_logging_records_kind_status_and_only_allowlisted_reasons(
     assert "UNLISTED-SECRET-REASON-777" not in caplog.text
 
 
-def test_credential_manager_gmail_keys_round_trip_delete_size_limit_and_errors(
+def test_credential_manager_gmail_keys_round_trip_size_limit_and_errors(
     monkeypatch: pytest.MonkeyPatch, settings: Any
 ) -> None:
     store: dict[tuple[str, str], str] = {}
@@ -657,21 +657,14 @@ def test_credential_manager_gmail_keys_round_trip_delete_size_limit_and_errors(
     def fake_set(service: str, username: str, password: str) -> None:
         store[(service, username)] = password
 
-    def fake_delete(service: str, username: str) -> None:
-        if (service, username) not in store:
-            raise keyring.errors.PasswordDeleteError(service)
-        del store[(service, username)]
-
     monkeypatch.setattr(keyring, "get_password", fake_get)
     monkeypatch.setattr(keyring, "set_password", fake_set)
-    monkeypatch.setattr(keyring, "delete_password", fake_delete)
 
     keys = CredentialManagerGmailKeys()
     expected_key = (f"{settings.SYNC_KEY_SERVICE}{GMAIL_KEY_SERVICE_SUFFIX}", GMAIL_KEY_ENTRY)
 
-    # Empty store: get is None, delete is a no-op (no error).
+    # Empty store: get is None.
     assert keys.get() is None
-    keys.delete()
 
     entry = StoredGmailKey(
         client_id="cid-1",
@@ -683,9 +676,8 @@ def test_credential_manager_gmail_keys_round_trip_delete_size_limit_and_errors(
     assert list(store.keys()) == [expected_key]
     assert keys.get() == entry
 
-    keys.delete()
+    store.clear()
     assert keys.get() is None
-    keys.delete()  # deleting again is fine
 
     # Exact UTF-16 byte boundary: 2,560 bytes succeeds, 2,562 bytes raises GmailKeyError.
     overhead = len(
@@ -725,19 +717,16 @@ def test_credential_manager_gmail_keys_round_trip_delete_size_limit_and_errors(
     with pytest.raises(GmailKeyError):
         keys.get()
 
-    # Backend failures on get, set and delete translate to GmailKeyError.
+    # Backend failures on get and set translate to GmailKeyError.
     def boom(*args: object) -> Any:
         raise RuntimeError("Windows CredRead failed")
 
     monkeypatch.setattr(keyring, "get_password", boom)
     monkeypatch.setattr(keyring, "set_password", boom)
-    monkeypatch.setattr(keyring, "delete_password", boom)
     with pytest.raises(GmailKeyError):
         keys.get()
     with pytest.raises(GmailKeyError):
         keys.set(entry)
-    with pytest.raises(GmailKeyError):
-        keys.delete()
 
 
 class WindowsFakeKeyring:

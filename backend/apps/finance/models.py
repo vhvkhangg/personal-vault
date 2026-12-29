@@ -130,7 +130,7 @@ class MailReadingProblem(models.TextChoices):
     CLIENT_GONE = "client_gone", "File chìa khóa này không còn dùng được: làm lại từ bước 1."
     API_OFF = (
         "api_off",
-        "Chưa bật Gmail API: làm lại bước 3, đợi vài phút rồi bấm “Đọc thư ngay”.",
+        "Chưa bật Gmail API: bấm “Mở trang Gmail API”, bấm Enable, đợi vài phút rồi bấm “Xem thử”.",
     )
     NO_ANSWER = "no_answer", "Không kết nối được với Gmail. App tự thử lại sau 15 phút."
     WRONG_MAILBOX = (

@@ -372,6 +372,30 @@ CUSTOM_PAGES: dict[str, Callable[[Fixtures], list[Ask]]] = {
     "finance_ledger_review_mail_skip": lambda f: _ledger_review_mail_skip_asks(f),
     "finance_ledger_review_mail_tail": lambda f: _ledger_review_mail_tail_asks(f),
     "finance_ledger_mail": lambda f: _ledger_mail_asks(f),
+    "finance_ledger_mail_connect": lambda _: [
+        ("/admin/finance/ledgerentry/mail/connect/", {}),
+        ("/admin/finance/ledgerentry/mail/", None),
+    ],
+    "finance_ledger_mail_reconnect": lambda _: [
+        ("/admin/finance/ledgerentry/mail/reconnect/", {}),
+        ("/admin/finance/ledgerentry/mail/", None),
+    ],
+    "finance_ledger_mail_preview": lambda _: [
+        ("/admin/finance/ledgerentry/mail/preview/", {}),
+        ("/admin/finance/ledgerentry/mail/", None),
+    ],
+    "finance_ledger_mail_start": lambda _: [
+        ("/admin/finance/ledgerentry/mail/start/", {"read_from": ""}),
+        ("/admin/finance/ledgerentry/mail/", None),
+    ],
+    "finance_ledger_mail_read": lambda _: [
+        ("/admin/finance/ledgerentry/mail/read/", {}),
+        ("/admin/finance/ledgerentry/mail/", None),
+    ],
+    "finance_ledger_mail_disconnect": lambda _: [
+        ("/admin/finance/ledgerentry/mail/disconnect/", {}),
+        ("/admin/finance/ledgerentry/mail/", None),
+    ],
     "finance_ledger_mail_reopen": lambda f: _ledger_mail_reopen_asks(f),
     "finance_recurring_reopen": lambda f: _recurring_reopen_asks(f),
     "finance_ledger_duplicates": lambda f: [
@@ -1403,6 +1427,21 @@ def test_bank_mails_pages_home_box_add_form_and_posts_hide_nsfw(
         *_ledger_review_mail_skip_asks(fixtures),
         *_ledger_review_mail_tail_asks(fixtures),
         *_ledger_mail_reopen_asks(fixtures),
+        ("/", None),
+        ("/?state=wrong&code=x", None),
+        ("/admin/finance/ledgerentry/mail/", None),
+        ("/admin/finance/ledgerentry/mail/connect/", {}),
+        ("/admin/finance/ledgerentry/mail/", None),
+        ("/admin/finance/ledgerentry/mail/reconnect/", {}),
+        ("/admin/finance/ledgerentry/mail/", None),
+        ("/admin/finance/ledgerentry/mail/preview/", {}),
+        ("/admin/finance/ledgerentry/mail/", None),
+        ("/admin/finance/ledgerentry/mail/start/", {"read_from": ""}),
+        ("/admin/finance/ledgerentry/mail/", None),
+        ("/admin/finance/ledgerentry/mail/read/", {}),
+        ("/admin/finance/ledgerentry/mail/", None),
+        ("/admin/finance/ledgerentry/mail/disconnect/", {}),
+        ("/admin/finance/ledgerentry/mail/", None),
     ]
     secrets = _secrets(fixtures)
     answers = [_send(owner, ask) for ask in asks]

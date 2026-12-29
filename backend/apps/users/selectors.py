@@ -10,6 +10,8 @@ import secrets
 from collections.abc import Mapping
 from datetime import datetime, timedelta
 
+from django.http import HttpRequest
+
 from apps.users.models import User
 from shared.privacy import PrivacyMode
 
@@ -29,6 +31,11 @@ def get_account() -> User | None:
 def account_has_pin() -> bool:
     account = get_account()
     return account is not None and bool(account.pin_hash)
+
+
+def session_key(request: HttpRequest) -> str:
+    """Return the current request's session key, or '' when none is set."""
+    return request.session.session_key or ""
 
 
 def _read_time(session: Mapping[str, object], key: str) -> datetime | None:

@@ -150,7 +150,9 @@ class ClientGone(GmailError):
 
 
 class ApiOff(GmailError):
-    public_message = "Chưa bật Gmail API: làm lại bước 3, đợi vài phút rồi bấm “Đọc thư ngay”."
+    public_message = (
+        "Chưa bật Gmail API: bấm “Mở trang Gmail API”, bấm Enable, đợi vài phút rồi bấm “Xem thử”."
+    )
 
 
 class NotFound(GmailError):
@@ -172,7 +174,6 @@ class _ResponseTooLarge(Exception):
 class GmailKeys(Protocol):
     def get(self) -> StoredGmailKey | None: ...
     def set(self, entry: StoredGmailKey) -> None: ...
-    def delete(self) -> None: ...
 
 
 class GoogleSignIn(Protocol):
@@ -255,15 +256,6 @@ class CredentialManagerGmailKeys:
         try:
             keyring.set_password(service, GMAIL_KEY_ENTRY, payload)
             keyring.set_password(service, GMAIL_KEY_ENTRY, payload)
-        except Exception:
-            raise GmailKeyError from None
-
-    @sensitive_variables()
-    def delete(self) -> None:
-        try:
-            keyring.delete_password(_key_service(), GMAIL_KEY_ENTRY)
-        except keyring.errors.PasswordDeleteError:
-            return
         except Exception:
             raise GmailKeyError from None
 
@@ -486,7 +478,7 @@ class UrllibGoogleSignIn:
                 "response_type": "code",
                 "scope": GMAIL_READONLY_SCOPE,
                 "access_type": "offline",
-                "prompt": "consent",
+                "prompt": "consent select_account",
                 "state": state,
                 "code_challenge": challenge,
                 "code_challenge_method": "S256",

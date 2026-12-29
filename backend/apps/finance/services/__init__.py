@@ -67,6 +67,7 @@ from apps.finance.services.mail_box import (
     InvalidReadFromDate,
     MailPreview,
     MailReadBusy,
+    MailReadUnexpected,
     NoReadFromDate,
     NotConnected,
     PreviewMail,
@@ -85,6 +86,7 @@ from apps.finance.services.mail_box import (
     read_new_mails,
     start_reading,
     start_sign_in,
+    twelve_months_before,
 )
 from apps.finance.services.mails import (
     BankMailReopenOnly,
@@ -202,6 +204,7 @@ __all__ = [
     "MailOtherCurrency",
     "MailPreview",
     "MailReadBusy",
+    "MailReadUnexpected",
     "MailWalletRequired",
     "NoAnswer",
     "NoReadFromDate",
@@ -271,6 +274,7 @@ __all__ = [
     "start_sign_in",
     "take_mails",
     "take_turn",
+    "twelve_months_before",
     "update_category",
     "update_ledger_entry",
     "update_recurring",

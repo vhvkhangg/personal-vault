@@ -387,7 +387,7 @@ def test_mailbox_wrong_one_beside_payments_and_machine_with_synced_mails_only(
         services.read_new_mails(now=T0)
     assert MailReading.objects.get().problem == MailReadingProblem.WRONG_MAILBOX
     with pytest.raises(services.WrongMailbox):
-        services.preview()
+        services.preview(now=T0)
 
 
 @pytest.mark.django_db
@@ -604,18 +604,19 @@ def test_sign_in_keeps_key_when_api_off_or_no_answer_on_address_then_works_when_
     services.take_mails([_card_raw("p1", when=T0)], mailbox=services.mailbox_of(ADDR_A), now=T0)
     gmail_env.box.email_address = ADDR_B
     with pytest.raises(services.WrongMailbox):
-        services.preview()
+        services.preview(now=T0)
     with pytest.raises(services.WrongMailbox):
         services.start_reading(date(2026, 12, 1), now=T0)
     assert gmail_env.keys.get() == stored  # wrong address not saved
 
-    # Now with the right mailbox: preview works (writes nothing), then read saves address & clears.
+    # Right mailbox: preview clears problem, saves no key/mail, then read saves address.
     gmail_env.box.email_address = ADDR_A
     gmail_env.box.mails = {"m1": _card_raw("m1", when=T0)}
-    shown = services.preview()
+    shown = services.preview(now=T0)
     assert shown.address == ADDR_A
     assert len(shown.mails) == 1
-    assert gmail_env.keys.get() == stored  # preview wrote nothing
+    assert gmail_env.keys.get() == stored  # preview wrote nothing to keys
+    assert MailReading.objects.get().problem == MailReadingProblem.NONE
 
     read_res = services.start_reading(date(2026, 12, 1), now=T0 + timedelta(minutes=5))
     assert (read_res.entered, read_res.waiting) == (0, 1)
@@ -824,7 +825,7 @@ def test_connection_state_3_days_failing_off_for_week_restored_without_day_or_ke
         failing_since=dec23,
         problem=MailReadingProblem.KEY_REFUSED,
     )
-    gmail_env.keys.delete()
+    gmail_env.keys.stored = None
     no_key = services.connection_state(now=T0)
     assert no_key.connected is False
     assert no_key.has_client is False
@@ -852,8 +853,8 @@ def test_connection_state_immediate_home_messages_and_read_result_texts(
     api_off = services.connection_state(now=T0)
     assert api_off.home_message == ""
     assert (
-        api_off.page_message
-        == "Chưa bật Gmail API: làm lại bước 3, đợi vài phút rồi bấm “Đọc thư ngay”."
+        api_off.page_message == "Chưa bật Gmail API: bấm “Mở trang Gmail API”, bấm Enable, "
+        "đợi vài phút rồi bấm “Xem thử”."
     )
 
     assert services.ReadResult(0, 0, False).message() == "Không có thư mới."
@@ -870,20 +871,20 @@ def test_connection_state_immediate_home_messages_and_read_result_texts(
     # Guard errors when not connected or missing read_from, and preview skips gone mails.
     assert services.ReadResult(10, 0, False, stopped=True).message() == "Chưa kết nối với Gmail."
     gmail_env.box.mails = {"gone": NotFound(), "ok": _card_raw("ok", when=T0)}
-    shown = services.preview()
+    shown = services.preview(now=T0)
     assert [item.message_id for item in shown.mails] == ["ok"]
 
     MailReading.objects.update(read_from=None)
     with pytest.raises(services.NoReadFromDate):
         services.read_new_mails(now=T0)
 
-    gmail_env.keys.delete()
+    gmail_env.keys.stored = None
     with pytest.raises(services.NotConnected):
         services.start_reading(date(2026, 12, 1), now=T0)
     with pytest.raises(services.NotConnected):
         services.read_new_mails(now=T0)
     with pytest.raises(services.NotConnected):
-        services.preview()
+        services.preview(now=T0)
 
 
 @pytest.mark.django_db
@@ -1092,7 +1093,7 @@ def test_two_runs_at_once_refuses_second_and_preview_still_runs_without_writing(
 
             # Preview works even while a run is going, and writes nothing.
             before_sets = gmail_env.keys.set_calls
-            preview = services.preview()
+            preview = services.preview(now=T0)
             assert len(preview.mails) == 1
             assert preview.mails[0].read.payee == "SHOP TEST"
             assert BankMail.objects.count() == 0
@@ -1232,7 +1233,7 @@ def test_secrets_stand_nowhere_in_logs_database_bundle_backup_or_repr(
             now=T0,
         )
         [(_, _, canary_verifier, _)] = gmail_env.sign_in.exchange_calls
-        preview_res = services.preview()
+        preview_res = services.preview(now=T0)
         gmail_env.box.mails["c2"] = NoAnswer()
         with pytest.raises(NoAnswer):
             services.start_reading(date(2026, 12, 1), now=T0)
@@ -1318,3 +1319,329 @@ def test_secrets_stand_nowhere_in_logs_database_bundle_backup_or_repr(
     backup_copy.write_bytes(backup_sqlite)
     with closing(sqlite3.connect(backup_copy)) as db:
         assert db.execute("SELECT count(*) FROM finance_bankmail").fetchone() == (1,)
+
+
+# --- Review gaps (2026-12-29) ---------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_finish_sign_in_reads_disconnect_generation_before_taking_attempt(
+    gmail_env: GmailEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from apps.finance.services import mail_box as mail_box_mod
+
+    _connect(gmail_env, address=ADDR_A)
+    url = services.start_sign_in(session_key="s1", redirect=REDIRECT, client=CLIENT_B, now=T0)
+    state = parse_qs(urlsplit(url).query)["state"][0]
+
+    real_lock = mail_box_mod._attempt_lock
+    fired = False
+
+    class DisconnectAfterTakingAttempt:
+        def __enter__(self) -> None:
+            real_lock.acquire()
+
+        def __exit__(self, *exc: object) -> None:
+            nonlocal fired
+            real_lock.release()
+            if not fired:
+                fired = True
+                services.disconnect()
+
+    monkeypatch.setattr(mail_box_mod, "_attempt_lock", DisconnectAfterTakingAttempt())
+
+    with pytest.raises(services.SignInRefused):
+        services.finish_sign_in(session_key="s1", query={"state": state, "code": "c1"}, now=T0)
+
+    assert fired is True
+    stored = gmail_env.keys.get()
+    assert stored is not None
+    assert stored.refresh_token == ""
+    assert stored.address == ""
+
+
+@pytest.mark.django_db
+def test_read_final_token_check_and_record_success_hold_key_lock_together(
+    gmail_env: GmailEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from typing import Any
+
+    from apps.finance.services import mail_box as mail_box_mod
+
+    _connect(gmail_env, address=ADDR_A)
+    MailReading.objects.update(read_from=date(2026, 12, 1))
+    gmail_env.box.mails = {"m1": _card_raw("m1", when=T0)}
+
+    real_lock = mail_box_mod._key_lock
+    lock_hold_id = 0
+    in_lock = False
+
+    class TrackingLock:
+        def __enter__(self) -> None:
+            nonlocal lock_hold_id, in_lock
+            real_lock.acquire()
+            lock_hold_id += 1
+            in_lock = True
+
+        def __exit__(self, *exc: object) -> None:
+            nonlocal in_lock
+            in_lock = False
+            real_lock.release()
+
+    monkeypatch.setattr(mail_box_mod, "_key_lock", TrackingLock())
+
+    get_holds: list[int | None] = []
+    real_get = gmail_env.keys.get
+
+    def tracking_get() -> StoredGmailKey | None:
+        get_holds.append(lock_hold_id if in_lock else None)
+        return real_get()
+
+    monkeypatch.setattr(gmail_env.keys, "get", tracking_get)
+
+    reading_update_holds: list[int | None] = []
+
+    def watch_sql(execute: Any, sql: str, params: Any, many: bool, context: Any) -> Any:
+        if "finance_mailreading" in sql.lower() and sql.lstrip().upper().startswith("UPDATE"):
+            reading_update_holds.append(lock_hold_id if in_lock else None)
+        return execute(sql, params, many, context)
+
+    with connection.execute_wrapper(watch_sql):
+        services.read_new_mails(now=T0)
+
+    # Final token check and _record_success UPDATE must happen under the exact same _key_lock hold.
+    assert get_holds[-1] is not None
+    assert reading_update_holds
+    assert reading_update_holds[-1] == get_holds[-1]
+
+
+@pytest.mark.django_db
+def test_long_failure_prefix_skips_last_ok_at_or_connected_at_later_than_now(
+    gmail_env: GmailEnv,
+) -> None:
+    _connect(gmail_env, address=ADDR_A)
+    future = T0 + timedelta(days=5)
+    dec20 = datetime(2026, 12, 20, 3, 0, tzinfo=UTC)
+    dec25 = datetime(2026, 12, 25, 3, 0, tzinfo=UTC)
+
+    # 1. last_ok_at in future, connected_at in past -> uses connected_at.
+    MailReading.objects.update(
+        read_from=date(2026, 12, 1),
+        last_ok_at=future,
+        connected_at=dec20,
+        failing_since=dec25,
+        problem=MailReadingProblem.NO_ANSWER,
+    )
+    st1 = services.connection_state(now=T0)
+    assert st1.home_message == "App chưa đọc được thư từ 20/12/2026."
+
+    # 2. Both last_ok_at and connected_at in future -> falls back to failing_since.
+    MailReading.objects.update(last_ok_at=future, connected_at=future)
+    st2 = services.connection_state(now=T0)
+    assert st2.home_message == "App chưa đọc được thư từ 25/12/2026."
+
+    # 3. last_ok_at None and connected_at in future -> falls back to failing_since.
+    MailReading.objects.update(last_ok_at=None, connected_at=future)
+    st3 = services.connection_state(now=T0)
+    assert st3.home_message == "App chưa đọc được thư từ 25/12/2026."
+
+
+# --- Round 1 review findings ----------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_connection_state_treats_stored_key_store_as_none_when_key_readable(
+    gmail_env: GmailEnv,
+) -> None:
+    dec22 = datetime(2026, 12, 22, 3, 0, tzinfo=UTC)
+    dec25 = datetime(2026, 12, 25, 3, 0, tzinfo=UTC)
+
+    # Without a day: stored KEY_STORE counts as NONE so normal step 5 shows.
+    _connect(gmail_env, address=ADDR_A)
+    MailReading.objects.update(
+        read_from=None,
+        problem=MailReadingProblem.KEY_STORE,
+        failing_since=dec25,
+    )
+    st_no_day = services.connection_state(now=T0)
+    assert st_no_day.connected is True
+    assert st_no_day.needs_day is True
+    assert st_no_day.problem == MailReadingProblem.NONE
+    assert st_no_day.page_message == "Gmail đã kết nối nhưng chưa chọn ngày bắt đầu đọc thư."
+
+    # With a day, < 3 days failing: stored KEY_STORE counts as NONE, no error text.
+    MailReading.objects.update(
+        read_from=date(2026, 12, 1),
+        last_ok_at=dec22,
+        failing_since=T0 - timedelta(days=2),
+        problem=MailReadingProblem.KEY_STORE,
+    )
+    st_short = services.connection_state(now=T0)
+    assert st_short.connected is True
+    assert st_short.needs_day is False
+    assert st_short.problem == MailReadingProblem.NONE
+    assert st_short.page_message == ""
+    assert st_short.home_message == ""
+
+    # With a day, >= 3 days failing: problem is NONE, 3-day prefix stays.
+    MailReading.objects.update(failing_since=dec25)
+    st_3d = services.connection_state(now=T0)
+    assert st_3d.problem == MailReadingProblem.NONE
+    assert st_3d.page_message == "App chưa đọc được thư từ 22/12/2026."
+    assert st_3d.home_message == "App chưa đọc được thư từ 22/12/2026."
+
+
+@pytest.mark.django_db
+def test_connection_state_no_answer_without_day_uses_try_again_text(gmail_env: GmailEnv) -> None:
+    _connect(gmail_env, address="")
+    MailReading.objects.update(read_from=None, problem=MailReadingProblem.NO_ANSWER)
+    st = services.connection_state(now=T0)
+    assert st.needs_day is True
+    assert st.problem == MailReadingProblem.NO_ANSWER
+    assert st.page_message == "Không kết nối được với Gmail. Thử lại sau vài phút."
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("error", "expected_problem"),
+    [
+        (KeyRefused(), MailReadingProblem.KEY_REFUSED),
+        (ClientGone(), MailReadingProblem.CLIENT_GONE),
+        (ApiOff(), MailReadingProblem.API_OFF),
+    ],
+)
+def test_preview_records_connection_errors_under_key_lock_and_saves_no_mail(
+    gmail_env: GmailEnv, error: Exception, expected_problem: MailReadingProblem
+) -> None:
+    _connect(gmail_env, address=ADDR_A)
+    MailReading.objects.update(read_from=date(2026, 12, 1))
+    gmail_env.box.newest_error = error
+    with pytest.raises(type(error)):
+        services.preview(now=T0)
+    row = MailReading.objects.get()
+    assert row.problem == expected_problem
+    assert row.failing_since == T0
+    assert row.last_ok_at is None
+    assert row.complete_at is None
+    assert BankMail.objects.count() == 0
+    assert LedgerEntry.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_preview_wrong_mailbox_no_answer_disconnect_and_success_clearing(
+    gmail_env: GmailEnv,
+) -> None:
+    # 1. WrongMailbox is recorded.
+    services.take_mails([_card_raw("known1", when=T0)], mailbox=services.mailbox_of(ADDR_A), now=T0)
+    _connect(gmail_env, address=ADDR_B)
+    with pytest.raises(services.WrongMailbox):
+        services.preview(now=T0)
+    assert MailReading.objects.get().problem == MailReadingProblem.WRONG_MAILBOX
+    assert BankMail.objects.count() == 1
+
+    # 2. NoAnswer is NOT recorded.
+    _connect(gmail_env, address=ADDR_A)
+    gmail_env.box.newest_error = NoAnswer()
+    with pytest.raises(NoAnswer):
+        services.preview(now=T0)
+    row = MailReading.objects.get()
+    assert row.problem == MailReadingProblem.NONE
+    assert row.failing_since is None
+    gmail_env.box.newest_error = None
+
+    # 3. Disconnected mid-preview writes nothing (neither error nor clear).
+    MailReading.objects.update(problem=MailReadingProblem.API_OFF, failing_since=T0)
+    gmail_env.box.newest_error = KeyRefused()
+    gmail_env.box.on_call = lambda where: services.disconnect() if where == "newest" else None
+    with pytest.raises(KeyRefused):
+        services.preview(now=T0)
+    # disconnect() cleared problem; preview must not overwrite it with KEY_REFUSED.
+    assert MailReading.objects.get().problem == MailReadingProblem.NONE
+    gmail_env.box.newest_error = None
+    gmail_env.box.on_call = None
+
+    # 4. On success, clears every problem except UNEXPECTED without touching window timestamps.
+    dec20 = datetime(2026, 12, 20, 3, 0, tzinfo=UTC)
+    dec21 = datetime(2026, 12, 21, 3, 0, tzinfo=UTC)
+    _connect(gmail_env, address=ADDR_A)
+    gmail_env.box.mails = {"p1": _card_raw("p1", when=T0)}
+    for problem in (
+        MailReadingProblem.KEY_REFUSED,
+        MailReadingProblem.CLIENT_GONE,
+        MailReadingProblem.API_OFF,
+        MailReadingProblem.WRONG_MAILBOX,
+        MailReadingProblem.NO_ANSWER,
+        MailReadingProblem.KEY_STORE,
+    ):
+        MailReading.objects.update(
+            read_from=date(2026, 12, 1),
+            last_ok_at=dec20,
+            complete_at=dec21,
+            failing_since=T0 - timedelta(days=1),
+            problem=problem,
+        )
+        shown = services.preview(now=T0)
+        assert len(shown.mails) == 1
+        row = MailReading.objects.get()
+        assert row.problem == MailReadingProblem.NONE
+        assert row.failing_since is None
+        assert row.read_from == date(2026, 12, 1)
+        assert row.last_ok_at == dec20
+        assert row.complete_at == dec21
+
+    # 5. UNEXPECTED stays on preview success.
+    MailReading.objects.update(
+        failing_since=T0 - timedelta(days=1),
+        problem=MailReadingProblem.UNEXPECTED,
+    )
+    services.preview(now=T0)
+    row = MailReading.objects.get()
+    assert row.problem == MailReadingProblem.UNEXPECTED
+    assert row.failing_since == T0 - timedelta(days=1)
+
+    # 6. Creates no MailReading row on success when none exists.
+    MailReading.objects.all().delete()
+    shown2 = services.preview(now=T0)
+    assert len(shown2.mails) == 1
+    assert MailReading.objects.count() == 0
+    assert BankMail.objects.count() == 1
+    assert LedgerEntry.objects.count() == 0
+
+
+# --- Round 3 review findings ----------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_finish_sign_in_client_gone_marks_same_active_client_only(gmail_env: GmailEnv) -> None:
+    # 1. Active connected client hits ClientGone during reconnect -> records CLIENT_GONE.
+    _connect(gmail_env, address=ADDR_A)
+    url_same = services.start_sign_in(session_key="s1", redirect=REDIRECT, client=None, now=T0)
+    st_same = parse_qs(urlsplit(url_same).query)["state"][0]
+    gmail_env.sign_in.exchange_result = ClientGone()
+    with pytest.raises(ClientGone):
+        services.finish_sign_in(session_key="s1", query={"state": st_same, "code": "c1"}, now=T0)
+    assert MailReading.objects.get().problem == MailReadingProblem.CLIENT_GONE
+
+    # 2. A wrong new file (CLIENT_B) hitting ClientGone never marks the active key (CLIENT_A).
+    _connect(gmail_env, address=ADDR_A)
+    url_new = services.start_sign_in(session_key="s2", redirect=REDIRECT, client=CLIENT_B, now=T0)
+    st_new = parse_qs(urlsplit(url_new).query)["state"][0]
+    gmail_env.sign_in.exchange_result = ClientGone()
+    with pytest.raises(ClientGone):
+        services.finish_sign_in(session_key="s2", query={"state": st_new, "code": "c2"}, now=T0)
+    assert MailReading.objects.get().problem == MailReadingProblem.NONE
+
+
+@pytest.mark.django_db
+def test_disconnected_during_first_address_wrong_mailbox_stops_quietly(
+    gmail_env: GmailEnv,
+) -> None:
+    services.take_mails([_card_raw("k1", when=T0)], mailbox=services.mailbox_of(ADDR_A), now=T0)
+    _connect(gmail_env, address="")
+    MailReading.objects.update(read_from=date(2026, 12, 1))
+    gmail_env.box.email_address = ADDR_B
+    gmail_env.box.on_call = lambda where: services.disconnect() if where == "address" else None
+
+    res = services.read_new_mails(now=T0)
+    assert res.stopped is True
+    assert MailReading.objects.get().problem == MailReadingProblem.NONE

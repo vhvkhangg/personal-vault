@@ -105,6 +105,7 @@ from tests.canary.testapp.apps import MARKABLE_KIND, PLAIN_KIND, UNKNOWN_KIND
 from tests.canary.testapp.models import CanaryLine, CanaryNote
 
 CANARY = "CANARY-PRIVATE"
+CANARY_GMAIL_ADDRESS = "canary-bank@gmail.example"
 # In the review of the normal story and the normal film: what the assistant must show in
 # both modes, where it never shows the canary.
 NORMAL_MARKER = "plainmarker"
@@ -947,7 +948,7 @@ def _ledger(fixtures: Fixtures) -> None:
                 advertising_mail(subject="Synthetic bank notice"),
             ),
         ],
-        mailbox="0" * 64,
+        mailbox=finance.mailbox_of(CANARY_GMAIL_ADDRESS),
         now=now,
     )
     mail_category = finance.create_category(name="Synthetic mail", flow=CategoryFlow.EXPENSE)

@@ -286,6 +286,12 @@ ASSISTANT_ANSWER_PROBES = (
     *ASSISTANT_ANSWER_ACTIONS,
 )
 
+BANK_MAIL_READ = shown(
+    endpoint=("POST", "/api/bank-mail/read"),
+    path="/api/bank-mail/read",
+    mutates=True,
+)
+
 PROBES = [
     shown(
         endpoint=ASSISTANT_SEARCH,
@@ -1524,6 +1530,7 @@ PROBES = [
         shown(endpoint=("GET", "/api/bank-mail"), path=f"/api/bank-mail{query}")
         for query in ("", "?skipped_page=2")
     ),
+    BANK_MAIL_READ,
     shown(
         endpoint=("POST", "/api/bank-mail/{mail_id}"),
         path=f"/api/bank-mail/{ID}",
@@ -1913,6 +1920,8 @@ PROBES = [
     Probe(endpoint=("GET", "/api/docs"), path="/api/docs", returns_data=False),
     Probe(endpoint=("GET", "/privacy/unlock/"), path="/privacy/unlock/", returns_data=False),
     Probe(endpoint=("GET", "/privacy/pin/"), path="/privacy/pin/", returns_data=False),
+    shown(endpoint=("GET", "/"), path="/"),
+    shown(endpoint=("GET", "/"), path="/?state=wrong&code=x"),
 ]
 
 # A module's own routes read its own records by id: the full id matrix there, one id

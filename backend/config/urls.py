@@ -7,6 +7,7 @@ from config.api import api
 api_patterns, api_app_name, api_namespace = api.urls
 
 urlpatterns = [
+    path("", include("apps.finance.urls")),
     path("admin/import/", include("apps.portability.admin_urls")),
     path("admin/summaries/", include("apps.portability.summaries.admin_urls")),
     path("admin/", admin.site.urls),

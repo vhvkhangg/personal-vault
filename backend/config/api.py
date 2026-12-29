@@ -28,7 +28,11 @@ from apps.finance.api import (
     recurring_router,
     wallets_router,
 )
-from apps.finance.services import MailForeignAmountUnchanged, MailOtherCurrency
+from apps.finance.services import (
+    MailForeignAmountUnchanged,
+    MailOtherCurrency,
+    MailReadBusy,
+)
 from apps.knowledge.api import router as notes_router
 from apps.location.api import provinces_router
 from apps.location.api import router as places_router
@@ -152,6 +156,11 @@ def refused(request: HttpRequest, exc: VaultError) -> HttpResponse:
 def mismatched_address(request: HttpRequest, exc: WardNotInProvince) -> HttpResponse:
     # The province named by this error comes from the official public list.
     return api.create_response(request, {"detail": exc.public_message}, status=400)
+
+
+@api.exception_handler(MailReadBusy)
+def mail_read_busy(request: HttpRequest, exc: MailReadBusy) -> HttpResponse:
+    return api.create_response(request, {"detail": type(exc).public_message}, status=409)
 
 
 @api.exception_handler(MailForeignAmountUnchanged)

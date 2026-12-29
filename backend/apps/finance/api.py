@@ -1,5 +1,6 @@
 """Wallet, category and ledger HTTP routes (docs/modules/finance.md → API)."""
 
+import logging
 from datetime import date
 from uuid import UUID
 
@@ -34,7 +35,9 @@ from apps.finance.schemas import (
     BankMailAction,
     BankMailActionIn,
     BankMailActionOut,
+    BankMailConnectionOut,
     BankMailListOut,
+    BankMailReadOut,
     BudgetFilters,
     BudgetPageOut,
     BudgetsPutIn,
@@ -82,6 +85,7 @@ ledger_router = Router(tags=["finance"])
 budgets_router = Router(tags=["finance"])
 recurring_router = Router(tags=["finance"])
 bank_mail_router = Router(tags=["finance"])
+logger = logging.getLogger(__name__)
 
 
 @wallets_router.get("", response=list[WalletOut], summary="Wallets visible in this mode")
@@ -496,12 +500,14 @@ def act_on_recurring_turn(
 @bank_mail_router.get("", response=BankMailListOut, summary="Waiting, skipped and other bank mails")
 def list_bank_mails(request: HttpRequest, skipped_page: int = 1) -> BankMailListOut:
     mode = request_mode(request)
+    conn = services.connection_state(now=vault.clock.now())
     with transaction.atomic():
         waiting = mails.waiting_rows(mode=mode)
         unknown = mails.unknown_waiting_tails(mode=mode)
         skipped = mails.skipped_mails(mode=mode, page=skipped_page)
         other = mails.other_mails(mode=mode)
     return BankMailListOut(
+        connection=BankMailConnectionOut.from_state(conn),
         waiting=[WaitingMailOut.from_row(row) for row in waiting.rows],
         waiting_total=waiting.total,
         unknown_tails=[UnknownTailOut(tail=tail, kind=kind) for tail, kind in unknown.items()],
@@ -509,6 +515,25 @@ def list_bank_mails(request: HttpRequest, skipped_page: int = 1) -> BankMailList
         skipped_total=skipped.total,
         other=[OtherMailOut.from_row(row) for row in other],
     )
+
+
+@bank_mail_router.post(
+    "/read",
+    response={200: BankMailReadOut, 400: ErrorOut, 409: ErrorOut},
+    summary="Read new bank mails from Gmail",
+)
+def read_bank_mails(request: HttpRequest) -> BankMailReadOut:
+    del request
+    try:
+        result = services.read_new_mails(now=vault.clock.now())
+    except services.GmailError:
+        raise
+    except Exception as error:
+        logger.warning("bank mail API read failed (%s)", type(error).__name__)
+        raise services.MailReadUnexpected from None
+    if result.stopped:
+        raise services.NotConnected
+    return BankMailReadOut(entered=result.entered, waiting=result.waiting, more=result.has_more)
 
 
 @bank_mail_router.post(

@@ -33,6 +33,7 @@ from apps.finance.admin.budgets import LedgerBudgetsAdminMixin
 from apps.finance.admin.categories import CategoryChoiceField
 from apps.finance.admin.duplicates import LedgerDuplicatesAdminMixin, parse_query_uuid
 from apps.finance.admin.helpers import notify_entry_budgets, single_value
+from apps.finance.admin.mail_box import LedgerMailBoxAdminMixin
 from apps.finance.admin.mails import LedgerMailsAdminMixin
 from apps.finance.admin.report import LedgerReportAdminMixin
 from apps.finance.admin.review import LedgerReviewAdminMixin
@@ -463,6 +464,7 @@ def _mail_can_remember(entry: LedgerEntry) -> bool:
 
 @admin.register(LedgerEntry)
 class LedgerEntryAdmin(
+    LedgerMailBoxAdminMixin,
     LedgerMailsAdminMixin,
     LedgerReviewAdminMixin,
     LedgerBudgetsAdminMixin,

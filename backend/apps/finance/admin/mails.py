@@ -25,6 +25,7 @@ from django.utils import timezone
 
 from apps.finance import displays, mails, selectors, services
 from apps.finance.admin.helpers import notify_entries_budgets, single_value
+from apps.finance.admin.mail_box import localhost_redirect_url, mail_box_context
 from apps.finance.models import CategoryFlow, LedgerEntry, LedgerFlow
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
@@ -722,13 +723,15 @@ class LedgerMailsAdminMixin(_LedgerAdminBase):
             tail_wallets=_extract_tail_wallets(request.POST),
         )
 
-    def mail_view(self, request: HttpRequest) -> HttpResponse:
-        if request.method != "GET":
-            return HttpResponseNotAllowed(["GET"])
-        if not self.has_view_or_change_permission(request):
-            raise PermissionDenied
-
+    def _render_mail_page(
+        self,
+        request: HttpRequest,
+        *,
+        preview: services.MailPreview | None = None,
+    ) -> TemplateResponse:
         mode = request_mode(request)
+        now = vault.clock.now()
+        conn_state = services.connection_state(now=now)
         raw_page = single_value(request.GET, "p")
         with transaction.atomic():
             skipped_page = mails.skipped_mails(mode=mode, page=raw_page)
@@ -753,21 +756,37 @@ class LedgerMailsAdminMixin(_LedgerAdminBase):
         other_views = tuple(
             _OtherMailRowView(date_text=f"{row.day:%d/%m/%Y}", subject=row.subject) for row in other
         )
+        mail_url = reverse("admin:finance_ledger_mail")
         context = {
             **self.admin_site.each_context(request),
             "title": "Thư ngân hàng",
+            "mail_box": mail_box_context(
+                conn_state, now=now, preview=preview, minor_units=minor_units
+            ),
             "skipped": skipped_views,
             "skipped_page_num": skipped_page.page,
             "skipped_num_pages": skipped_page.num_pages,
             "skipped_prev_url": (
-                f"?p={skipped_page.page - 1}" if skipped_page.has_previous else ""
+                f"{mail_url}?p={skipped_page.page - 1}" if skipped_page.has_previous else ""
             ),
-            "skipped_next_url": f"?p={skipped_page.page + 1}" if skipped_page.has_next else "",
+            "skipped_next_url": (
+                f"{mail_url}?p={skipped_page.page + 1}" if skipped_page.has_next else ""
+            ),
             "other": other_views,
             "can_change": self.has_change_permission(request),
             "gmail_help_text": GMAIL_HELP_TEXT,
         }
         return TemplateResponse(request, "finance/ledger_mail.html", context)
+
+    def mail_view(self, request: HttpRequest) -> HttpResponse:
+        if request.method != "GET":
+            return HttpResponseNotAllowed(["GET"])
+        if not self.has_view_or_change_permission(request):
+            raise PermissionDenied
+        redirect_url = localhost_redirect_url(request)
+        if redirect_url is not None:
+            return HttpResponseRedirect(redirect_url)
+        return self._render_mail_page(request)
 
     def mail_reopen_view(self, request: HttpRequest, mail_id: UUID) -> HttpResponse:
         mail_url = reverse("admin:finance_ledger_mail")

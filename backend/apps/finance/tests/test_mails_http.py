@@ -1435,6 +1435,7 @@ def test_bank_mail_api_shape_actions_errors_and_both_modes(owner: Client) -> Non
     assert priv.json() == pub_json
 
     assert set(pub_json) == {
+        "connection",
         "waiting",
         "waiting_total",
         "unknown_tails",

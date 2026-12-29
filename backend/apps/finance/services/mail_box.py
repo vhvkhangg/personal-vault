@@ -84,6 +84,20 @@ class InvalidClientValue(GmailError):
     public_message = "File này không phải file chìa khóa “Desktop app” tải từ Google."
 
 
+class MailReadUnexpected(GmailError):
+    public_message = str(MailReadingProblem.UNEXPECTED.label)
+
+
+_PREVIEW_PROBLEMS = frozenset(
+    {
+        MailReadingProblem.KEY_REFUSED,
+        MailReadingProblem.CLIENT_GONE,
+        MailReadingProblem.API_OFF,
+        MailReadingProblem.WRONG_MAILBOX,
+    }
+)
+
+
 @dataclass(frozen=True, slots=True)
 class _SignInAttempt:
     session_key: str = field(repr=False)
@@ -287,7 +301,7 @@ def _still_holds_token(refresh_token: str) -> bool:
     )
 
 
-def _twelve_months_before(today: date) -> date:
+def twelve_months_before(today: date) -> date:
     year = today.year - 1
     day = min(today.day, calendar.monthrange(year, today.month)[1])
     return date(year, today.month, day)
@@ -359,6 +373,9 @@ def finish_sign_in(
 ) -> SignInResult:
     """Verify the in-memory attempt, exchange the code, check scope and mailbox, then store."""
     global _attempt
+    with _key_lock:
+        generation = _disconnect_generation
+
     returned_state = query.get("state", "")
     with _attempt_lock:
         attempt = _attempt
@@ -373,9 +390,6 @@ def finish_sign_in(
         ):
             raise SignInRefused
         _attempt = None
-
-    with _key_lock:
-        generation = _disconnect_generation
 
     if query.get("error"):
         raise SignInRefused
@@ -394,6 +408,20 @@ def finish_sign_in(
         raise SignInRefused from None
     except NoAnswer:
         raise SignInNoAnswer from None
+    except ClientGone:
+        with _key_lock:
+            try:
+                current = adapters.gmail_keys().get()
+            except GmailKeyError:
+                current = None
+            if (
+                current is not None
+                and current.is_connected
+                and _same_secret(current.client_id, attempt.client.client_id)
+                and _same_secret(current.client_secret, attempt.client.client_secret)
+            ):
+                _record_failure(MailReadingProblem.CLIENT_GONE, now=now)
+        raise
 
     if not tokens.refresh_token or GMAIL_READONLY_SCOPE not in tokens.scopes:
         raise SignInRefused
@@ -467,13 +495,13 @@ def _read_unlocked(*, key: StoredGmailKey, now: datetime) -> ReadResult:
                 return ReadResult(entered=0, waiting=0, has_more=False, stopped=True)
             _record_failure(_problem_for(error), now=now)
             raise
-        if not is_right_mailbox(address):
-            _record_failure(MailReadingProblem.WRONG_MAILBOX, now=now)
-            raise WrongMailbox
         with _key_lock:
             try:
                 if not _still_holds_token(key.refresh_token):
                     return ReadResult(entered=0, waiting=0, has_more=False, stopped=True)
+                if not is_right_mailbox(address):
+                    _record_failure(MailReadingProblem.WRONG_MAILBOX, now=now)
+                    raise WrongMailbox
                 adapters.gmail_keys().set(
                     StoredGmailKey(
                         client_id=key.client_id,
@@ -562,29 +590,30 @@ def _read_unlocked(*, key: StoredGmailKey, now: datetime) -> ReadResult:
         if aborted_error is not None:
             break
 
-    try:
-        still_connected = _still_holds_token(key.refresh_token)
-    except GmailKeyError:
-        _record_key_store_failure(now=now)
-        raise
-    if not still_connected:
-        return ReadResult(entered=entered, waiting=waiting, has_more=False, stopped=True)
+    with _key_lock:
+        try:
+            still_connected = _still_holds_token(key.refresh_token)
+        except GmailKeyError:
+            _record_key_store_failure(now=now)
+            raise
+        if not still_connected:
+            return ReadResult(entered=entered, waiting=waiting, has_more=False, stopped=True)
 
-    if aborted_error is not None:
-        _record_failure(_problem_for(aborted_error), now=now)
-        raise aborted_error
-    if had_skipped_error:
-        _record_failure(MailReadingProblem.NO_ANSWER, now=now)
-        raise (last_skipped_error or NoAnswer())
+        if aborted_error is not None:
+            _record_failure(_problem_for(aborted_error), now=now)
+            raise aborted_error
+        if had_skipped_error:
+            _record_failure(MailReadingProblem.NO_ANSWER, now=now)
+            raise (last_skipped_error or NoAnswer())
 
-    _record_success(now=now, complete=not has_more, mailbox=fingerprint)
+        _record_success(now=now, complete=not has_more, mailbox=fingerprint)
     return ReadResult(entered=entered, waiting=waiting, has_more=has_more)
 
 
 def start_reading(day: date, *, now: datetime) -> ReadResult:
     """Save the chosen start day, empty `complete_at`, and read from `day`."""
     today = timezone.localdate(now)
-    if not (_twelve_months_before(today) <= day <= today):
+    if not (twelve_months_before(today) <= day <= today):
         raise InvalidReadFromDate
     if not _read_lock.acquire(blocking=False):
         raise MailReadBusy
@@ -647,35 +676,73 @@ def read_after_sync() -> None:
 
 
 @sensitive_variables()
-def preview() -> MailPreview:
-    """Preview the newest 20 bank mails without saving anything, even while a run is going."""
+def _record_preview_problem(
+    refresh_token: str, problem: MailReadingProblem, *, now: datetime
+) -> None:
+    if problem not in _PREVIEW_PROBLEMS:
+        return
+    with _key_lock:
+        try:
+            if not _still_holds_token(refresh_token):
+                return
+        except GmailKeyError:
+            return
+        _record_failure(problem, now=now)
+
+
+@sensitive_variables()
+def _clear_preview_problem(refresh_token: str) -> None:
+    with _key_lock:
+        try:
+            if not _still_holds_token(refresh_token):
+                return
+        except GmailKeyError:
+            return
+        with transaction.atomic():
+            row = MailReading.objects.first()
+            if row is None or row.problem == MailReadingProblem.UNEXPECTED:
+                return
+            if row.problem != MailReadingProblem.NONE or row.failing_since is not None:
+                row.problem = MailReadingProblem.NONE
+                row.failing_since = None
+                row.save(update_fields=["problem", "failing_since"])
+
+
+@sensitive_variables()
+def preview(*, now: datetime) -> MailPreview:
+    """Preview the newest 20 bank mails without saving any mail, updating connection problems."""
     key = adapters.gmail_keys().get()
     if key is None or not key.is_connected:
         raise NotConnected
     box = adapters.mail_box(key.client, key.refresh_token)
-    address = key.address or box.address().strip().lower()
-    if not is_right_mailbox(address):
-        raise WrongMailbox
-    minor_units = {
-        c.code: c.minor_units for c in selectors.currency_options(mode=PrivacyMode.PUBLIC)
-    }
-    ids = box.newest(PREVIEW_LIMIT)
-    items: list[PreviewMail] = []
-    for mid in ids:
-        try:
-            raw = box.raw(mid)
-        except NotFound:
-            continue
-        parsed = bank_mails.read_mail(raw.data, minor_units=minor_units)
-        moment = parsed.occurred_at if parsed.occurred_at is not None else raw.sent_at
-        items.append(
-            PreviewMail(
-                message_id=raw.message_id,
-                sent_at=raw.sent_at,
-                day=timezone.localdate(moment),
-                read=parsed,
+    try:
+        address = key.address or box.address().strip().lower()
+        if not is_right_mailbox(address):
+            raise WrongMailbox
+        minor_units = {
+            c.code: c.minor_units for c in selectors.currency_options(mode=PrivacyMode.PUBLIC)
+        }
+        ids = box.newest(PREVIEW_LIMIT)
+        items: list[PreviewMail] = []
+        for mid in ids:
+            try:
+                raw = box.raw(mid)
+            except NotFound:
+                continue
+            parsed = bank_mails.read_mail(raw.data, minor_units=minor_units)
+            moment = parsed.occurred_at if parsed.occurred_at is not None else raw.sent_at
+            items.append(
+                PreviewMail(
+                    message_id=raw.message_id,
+                    sent_at=raw.sent_at,
+                    day=timezone.localdate(moment),
+                    read=parsed,
+                )
             )
-        )
+    except (KeyRefused, ClientGone, ApiOff, WrongMailbox) as error:
+        _record_preview_problem(key.refresh_token, _problem_for(error), now=now)
+        raise
+    _clear_preview_problem(key.refresh_token)
     return MailPreview(address=address, mails=tuple(items))
 
 
@@ -707,7 +774,14 @@ def disconnect() -> None:
 def _long_failure_prefix(reading: MailReading, *, now: datetime) -> str:
     if reading.failing_since is None or now - reading.failing_since < FAILING_ALERT_AFTER:
         return ""
-    since_at = reading.last_ok_at or reading.connected_at or reading.failing_since
+    since_at = next(
+        (
+            moment
+            for moment in (reading.last_ok_at, reading.connected_at)
+            if moment is not None and moment <= now
+        ),
+        reading.failing_since,
+    )
     return f"App chưa đọc được thư từ {timezone.localdate(since_at):%d/%m/%Y}."
 
 
@@ -762,6 +836,8 @@ def connection_state(*, now: datetime) -> ConnectionState:
         if reading is not None and reading.problem
         else MailReadingProblem.NONE
     )
+    if raw_problem == MailReadingProblem.KEY_STORE:
+        raw_problem = MailReadingProblem.NONE
 
     if raw_problem in (MailReadingProblem.KEY_REFUSED, MailReadingProblem.CLIENT_GONE):
         message = str(raw_problem.label)
@@ -779,7 +855,12 @@ def connection_state(*, now: datetime) -> ConnectionState:
 
     if needs_day:
         no_day = NoReadFromDate.public_message
-        page_message = str(raw_problem.label) if raw_problem else no_day
+        if raw_problem == MailReadingProblem.NO_ANSWER:
+            page_message = SignInNoAnswer.public_message
+        elif raw_problem:
+            page_message = str(raw_problem.label)
+        else:
+            page_message = no_day
         return ConnectionState(
             connected=True,
             has_client=True,

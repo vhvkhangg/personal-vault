@@ -9,7 +9,7 @@ from django import template
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.finance import budgets, mails, recurring, selectors
+from apps.finance import budgets, mails, recurring, selectors, services
 from apps.vault import services as vault
 from shared.privacy import request_mode
 
@@ -31,7 +31,8 @@ def finance_box(context: template.Context) -> dict[str, object]:
     ):
         return {"lines": ()}
     mode = request_mode(request)
-    today = timezone.localdate(vault.clock.now())
+    now = vault.clock.now()
+    today = timezone.localdate(now)
     month = today.replace(day=1)
     lines: list[FinanceBoxLine] = []
 
@@ -53,6 +54,15 @@ def finance_box(context: template.Context) -> dict[str, object]:
             FinanceBoxLine(
                 text=f"{due_count} khoản cần xem lại.",
                 url=reverse("admin:finance_ledger_review"),
+            )
+        )
+
+    mail_state = services.connection_state(now=now)
+    if mail_state.home_message:
+        lines.append(
+            FinanceBoxLine(
+                text=mail_state.home_message,
+                url=reverse("admin:finance_ledger_mail"),
             )
         )
 

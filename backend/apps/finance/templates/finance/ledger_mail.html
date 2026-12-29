@@ -13,6 +13,147 @@
 {% block content %}
   <p><a href="{% url 'admin:finance_ledger_review' %}">Cần xem lại</a></p>
 
+  <section style="margin: 1rem 0 2rem 0; max-width: 64rem;">
+    <h2>Kết nối Gmail</h2>
+
+    {% if mail_box.page_message %}
+      <p class="errornote" role="alert">{{ mail_box.page_message }}</p>
+    {% endif %}
+
+    {% if can_change and mail_box.show_gmail_api_link %}
+      <p style="margin: 0.5rem 0 0.75rem 0;">
+        <a href="{{ mail_box.gmail_api_url }}" target="_blank" rel="noopener noreferrer" class="button">Mở trang Gmail API</a>
+      </p>
+    {% endif %}
+
+    {% if mail_box.panel == "key_store" %}
+      {# Only the key-store refusal text shows. #}
+    {% elif mail_box.panel == "setup" %}
+      {% include "finance/_mail_steps.html" %}
+    {% elif mail_box.panel == "disconnected" %}
+      <p>Chưa kết nối với Gmail.</p>
+      {% if can_change %}
+        <form method="post" action="{{ mail_box.reconnect_url }}" style="margin-bottom: 1rem;">
+          {% csrf_token %}
+          <button type="submit" class="button default">Kết nối lại</button>
+        </form>
+        <details style="margin-top: 0.75rem;">
+          <summary style="cursor: pointer;">Chọn file khác</summary>
+          <div style="margin-top: 0.75rem;">
+            {% include "finance/_mail_steps.html" %}
+          </div>
+        </details>
+      {% endif %}
+    {% elif mail_box.panel == "connected_no_day" %}
+      <p>{{ mail_box.connected_line }}</p>
+      {% if mail_box.note_message %}
+        <p>{{ mail_box.note_message }}</p>
+      {% endif %}
+      {% if can_change %}
+        {% if mail_box.show_reconnect %}
+          <form method="post" action="{{ mail_box.reconnect_url }}" style="margin-bottom: 0.75rem;">
+            {% csrf_token %}
+            <button type="submit" class="button default">Kết nối lại</button>
+          </form>
+        {% endif %}
+        <div style="display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin: 0.75rem 0;">
+          <form method="post" action="{{ mail_box.preview_url }}">
+            {% csrf_token %}
+            <button type="submit" class="button">Xem thử</button>
+          </form>
+          <form method="post" action="{{ mail_box.start_url }}" style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;">
+            {% csrf_token %}
+            <label for="id_read_from">Đọc thư từ ngày</label>
+            <input id="id_read_from" type="date" name="read_from" value="{{ mail_box.read_from_input }}" min="{{ mail_box.min_read_from }}" max="{{ mail_box.max_read_from }}" autocomplete="off">
+            <button type="submit" class="button default">Bắt đầu đọc</button>
+          </form>
+        </div>
+      {% endif %}
+    {% elif mail_box.panel == "connected" %}
+      <p>{{ mail_box.connected_line }}</p>
+      <p>{{ mail_box.reading_line }}</p>
+      {% if can_change %}
+        <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.75rem 0;">
+          {% if mail_box.show_reconnect %}
+            <form method="post" action="{{ mail_box.reconnect_url }}">
+              {% csrf_token %}
+              <button type="submit" class="button default">Kết nối lại</button>
+            </form>
+          {% endif %}
+          <form method="post" action="{{ mail_box.read_url }}">
+            {% csrf_token %}
+            <button type="submit" class="button default">Đọc thư ngay</button>
+          </form>
+          <form method="post" action="{{ mail_box.preview_url }}">
+            {% csrf_token %}
+            <button type="submit" class="button">Xem thử</button>
+          </form>
+        </div>
+      {% endif %}
+    {% endif %}
+
+    {% if mail_box.preview is not None %}
+      <div style="margin: 1rem 0;">
+        <h3>Xem thử</h3>
+        <p>Đây chỉ là xem thử, app chưa lưu gì.</p>
+        {% if mail_box.preview.rows %}
+          <div class="results" style="overflow-x: auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Ngày</th>
+                  <th scope="col">Loại thư</th>
+                  <th scope="col">Nơi nhận</th>
+                  <th scope="col">Số tiền</th>
+                  <th scope="col">Số cuối</th>
+                  <th scope="col">Đọc được không</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for item in mail_box.preview.rows %}
+                  <tr>
+                    <td style="white-space: nowrap;">{{ item.day_text }}</td>
+                    <td style="white-space: nowrap;">{{ item.kind_text }}</td>
+                    <td>{{ item.payee_text }}</td>
+                    <td style="white-space: nowrap;">{{ item.amount_text }}</td>
+                    <td style="white-space: nowrap;">{{ item.tail_text }}</td>
+                    <td style="white-space: nowrap;">{{ item.status_text }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p>Không thấy thư nào của ba địa chỉ này trong Gmail.</p>
+        {% endif %}
+      </div>
+    {% endif %}
+
+    {% if can_change and mail_box.panel == "connected" %}
+      <details style="margin: 0.75rem 0;">
+        <summary style="cursor: pointer;">Đổi ngày bắt đầu đọc</summary>
+        <form method="post" action="{{ mail_box.start_url }}" style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.5rem;">
+          {% csrf_token %}
+          <label for="id_read_from">Đọc thư từ ngày</label>
+          <input id="id_read_from" type="date" name="read_from" value="{{ mail_box.read_from_input }}" min="{{ mail_box.min_read_from }}" max="{{ mail_box.max_read_from }}" autocomplete="off">
+          <button type="submit" class="button">Bắt đầu đọc</button>
+        </form>
+      </details>
+    {% endif %}
+
+    {% if can_change and mail_box.show_disconnect %}
+      <div style="margin-top: 1rem;">
+        <form method="post" action="{{ mail_box.disconnect_url }}">
+          {% csrf_token %}
+          <button type="submit" class="button">Ngắt kết nối</button>
+        </form>
+        <p class="help" style="margin-top: 0.35rem; max-width: 52rem;">
+          Máy kia vẫn đọc thư. Muốn thôi hẳn trên cả hai máy: gỡ quyền của app ở <a href="{{ mail_box.google_connections_url }}" target="_blank" rel="noopener noreferrer">trang tài khoản Google</a>.
+        </p>
+      </div>
+    {% endif %}
+  </section>
+
   {% if not skipped and not other %}
     <p>Chưa có thư nào.</p>
   {% endif %}
