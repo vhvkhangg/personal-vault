@@ -319,6 +319,8 @@ def _places(fixtures: Fixtures) -> None:
                 "place_type": "food",
                 "status": "visited",
                 "last_visited_on": "05/2025",
+                "price": "50.000 - 80.000" if code else "12.50",
+                "currency": None if code else Currency.objects.get(code="USD").pk,
                 "province": Province.objects.get(code=code).pk if code else None,
                 "ward": ward.pk if code == "68" else None,
                 "country": Country.objects.get(code="JP").pk if not code else None,

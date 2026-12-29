@@ -275,6 +275,8 @@ Muốn thôi hẳn trên cả hai máy thì gỡ quyền của app ở trang tà
   dán vào, ví dụ `10.772300, 106.698000`. Có tọa độ thì có link **Mở trên Google Maps**.
   Lưu ý: bấm link thì tọa độ nằm lại trong lịch sử trình duyệt, và bấm Đóng NSFW
   không che tab Google Maps; với nhà riêng, nhà người thân nên mở ở cửa sổ ẩn danh. Bài báo mở từ Nguồn tin cũng vậy.
+- **Giá**: một giá hoặc hai giá thấp nhất, cao nhất, ví dụ `45.000`, `50.000 - 80.000`, `50k-80k`; `0` là
+  Miễn phí. Tiền tệ chọn sẵn VND. Danh sách có cột Giá và bộ lọc theo khoảng giá (chỉ giá VND, theo giá thấp nhất).
 - **Điểm** từ 1 đến 10, **Nhận xét** ghi món nên gọi, giờ mở cửa… Tag và Yêu thích
   dùng như ở Ghi chú. Mục **Ảnh** ở cuối trang có link **Thêm ảnh**, mở sẵn
   trang Ảnh → Thêm cho đúng địa điểm này; thêm xong thì quay lại trang địa điểm.

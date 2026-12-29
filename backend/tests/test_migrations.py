@@ -1821,3 +1821,50 @@ def test_dropping_person_height_and_weight_keeps_other_fields_and_drops_columns(
         call_command("migrate", "people", verbosity=0)
     assert {"height_cm", "weight_kg"}.isdisjoint(_columns("people_person"))
     assert Person.objects.get(pk=person.pk).note == "Ghi chú giữ nguyên"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_place_price_migrates_forward_and_backward() -> None:
+    from apps.vault.models import Currency
+
+    before = ("location", "0003_place_last_visited_on")
+    after = ("location", "0004_place_price")
+    call_command("migrate", *before, verbosity=0)
+    executor = MigrationExecutor(connection)
+    targets = [node for node in executor.loader.graph.leaf_nodes() if node[0] != "location"] + [
+        before
+    ]
+    old_apps = executor.loader.project_state(targets).apps
+    old_place = old_apps.get_model("location", "Place")
+    place = old_place.objects.create(kind="location.place", street="12 Hoa Sữa")
+    services.load_reference_data()
+    vnd = Currency.objects.get(code="VND")
+    try:
+        call_command("migrate", *after, verbosity=0)
+        assert {"price_low", "price_high", "currency_id"} <= _columns("location_place")
+        new_executor = MigrationExecutor(connection)
+        new_targets = [
+            node for node in new_executor.loader.graph.leaf_nodes() if node[0] != "location"
+        ] + [after]
+        new_apps = new_executor.loader.project_state(new_targets).apps
+        new_place = new_apps.get_model("location", "Place")
+        row = new_place.objects.get(pk=place.pk)
+        assert (row.street, row.price_low, row.price_high, row.currency_id) == (
+            "12 Hoa Sữa",
+            None,
+            None,
+            None,
+        )
+        new_place.objects.filter(pk=place.pk).update(
+            price_low=50_000, price_high=80_000, currency_id=vnd.pk
+        )
+        with pytest.raises(IntegrityError), transaction.atomic():
+            new_place.objects.filter(pk=place.pk).update(price_high=50_000)
+        with pytest.raises(IntegrityError), transaction.atomic():
+            new_place.objects.filter(pk=place.pk).update(currency_id=None)
+
+        call_command("migrate", *before, verbosity=0)
+        assert {"price_low", "price_high", "currency_id"}.isdisjoint(_columns("location_place"))
+        assert old_place.objects.get(pk=place.pk).street == "12 Hoa Sữa"
+    finally:
+        call_command("migrate", "location", verbosity=0)

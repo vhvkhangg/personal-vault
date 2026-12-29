@@ -1,16 +1,20 @@
 from django.db import models
-from django.db.models import Q
+from django.db.models import F, Q
 
 from apps.vault.models import Entry
+from shared.money import AMOUNT_LIMIT
 from shared.partial_date import PartialDateField
 
 STREET_MAX = 200
 VIETNAM_CODE = "VN"
+VND_CODE = "VND"
 REVIEW_MAX = 20_000
 COORDINATE_PLACES = 6
 LATITUDE_MAX = 90
 LONGITUDE_MAX = 180
 COORDINATES_MESSAGE = "Tọa độ là vĩ độ, kinh độ dạng số thập phân, ví dụ: 10.772300, 106.698000."
+PRICE_HELP = "Cho một người, một vé hoặc một đêm. Ví dụ: 45.000 hoặc 50.000 - 80.000."
+PRICE_MESSAGE = "Giá ghi như 45.000 hoặc 50.000 - 80.000, số nhỏ đứng trước."
 WARD_PROVINCE_HELP = "Để trống ô Tỉnh/thành thì app tự điền."
 WARD_PROVINCE_MESSAGE = f"Phường/xã cần có tỉnh/thành. {WARD_PROVINCE_HELP}"
 STREET_HELP = "Ví dụ: 12 Hoa Sữa. Ở nước ngoài thì ghi cả địa chỉ ở đây."
@@ -113,6 +117,16 @@ class Place(Entry):
     longitude = models.DecimalField(
         "kinh độ", max_digits=9, decimal_places=COORDINATE_PLACES, null=True, blank=True
     )
+    price_low = models.PositiveBigIntegerField("giá thấp nhất", null=True, blank=True)
+    price_high = models.PositiveBigIntegerField("giá cao nhất", null=True, blank=True)
+    currency = models.ForeignKey(
+        "vault.Currency",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        verbose_name="tiền tệ",
+        related_name="+",
+    )
     review = models.TextField(
         "nhận xét", blank=True, help_text="Món nên gọi, giờ mở cửa, đi cùng ai… Để trống được."
     )
@@ -136,5 +150,21 @@ class Place(Entry):
                 condition=Q(ward__isnull=True) | Q(province__isnull=False),
                 name="location_place_ward_needs_province",
                 violation_error_message=WARD_PROVINCE_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=Q(price_low__isnull=True, price_high__isnull=True, currency__isnull=True)
+                | Q(
+                    price_low__isnull=False,
+                    currency__isnull=False,
+                    price_low__lt=AMOUNT_LIMIT,
+                ),
+                name="location_place_price_currency",
+                violation_error_message=PRICE_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=Q(price_high__isnull=True)
+                | Q(price_high__gt=F("price_low"), price_high__lt=AMOUNT_LIMIT),
+                name="location_place_price_order",
+                violation_error_message=PRICE_MESSAGE,
             ),
         ]

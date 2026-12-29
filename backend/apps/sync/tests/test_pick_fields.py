@@ -756,6 +756,65 @@ def test_two_machines_changing_place_last_visited_on_make_one_choice_with_format
 
 
 @pytest.mark.django_db(transaction=True)
+def test_two_machines_changing_place_price_make_one_choice_for_all_three_columns(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
+) -> None:
+    from apps.vault.models import Currency
+
+    settings.DATA_DIR = tmp_path / "data"
+    settings.DATA_DIR.mkdir()
+    keys.set(SECRET)
+    vault.load_reference_data()
+    machines = TwoMachines(settings.DATA_DIR)
+
+    usd = Currency.objects.get(code="USD")
+    vnd = Currency.objects.get(code="VND")
+    place = make_place("Quán hai máy giá", now=T0, price="45.000")
+    machines.sync_both()
+
+    location.update_place(
+        place.pk, mode=PRIVATE, now=T0, changes={"price": "12.34", "currency": usd.pk}
+    )
+    machines.on("desktop")
+    location.update_place(
+        place.pk, mode=PRIVATE, now=T0, changes={"price": "50.000 - 80.000", "currency": vnd.pk}
+    )
+    machines.on("laptop")
+    machines.sync_both()
+
+    conflict = Conflict.objects.get(closed_at__isnull=True)
+    detail = detail_of(conflict)
+    assert set(picks(conflict)) == {"location.place.price_low"}
+    by_field = {row.field: row for row in detail.rows if row.choice == "location.place.price_low"}
+    assert set(by_field) == {"Giá thấp nhất", "Giá cao nhất", "Tiền tệ"}
+    assert (by_field["Giá thấp nhất"].here, by_field["Giá thấp nhất"].there) == (
+        "50000 VND",
+        "12.34 USD",
+    )
+    assert (by_field["Giá cao nhất"].here, by_field["Giá cao nhất"].there) == ("80000 VND", "—")
+
+    assert settle(conflict, "location.place.price_low") == []
+    settled = location_reads.get_place(place.pk, mode=PRIVATE)
+    assert (settled.price_low, settled.price_high, settled.currency_id) == (1_234, None, usd.pk)
+    assert not Conflict.objects.filter(entity_id=place.pk, closed_at__isnull=True).exists()
+
+    machines.sync_both()
+    laptop_row = location_reads.get_place(place.pk, mode=PRIVATE)
+    assert (laptop_row.price_low, laptop_row.price_high, laptop_row.currency_id) == (
+        1_234,
+        None,
+        usd.pk,
+    )
+    machines.on("desktop")
+    desktop_row = location_reads.get_place(place.pk, mode=PRIVATE)
+    assert (desktop_row.price_low, desktop_row.price_high, desktop_row.currency_id) == (
+        1_234,
+        None,
+        usd.pk,
+    )
+
+
+@pytest.mark.django_db(transaction=True)
 def test_two_machines_changing_person_relationships_make_one_choice(
     machines: TwoMachines,
 ) -> None:

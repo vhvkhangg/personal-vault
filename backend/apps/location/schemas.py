@@ -5,7 +5,7 @@ from ninja import Schema
 from pydantic import ConfigDict, Field
 
 from apps.location import selectors
-from apps.location.displays import format_coordinate
+from apps.location.displays import format_coordinate, place_price_input
 from apps.location.models import Place, PlaceStatus, PlaceType
 from apps.vault.schemas import MAX_TAG_FILTER, EntryOut, NameIn
 
@@ -30,6 +30,8 @@ class PlacePatch(Schema):
     province: UUID | None = None
     country: UUID | None = None
     coordinates: str = ""
+    price: str = ""
+    currency: UUID | None = None
     review: str = ""
 
 
@@ -60,6 +62,8 @@ class PlaceOut(EntryOut):
     address: str
     latitude: str | None
     longitude: str | None
+    price: str
+    currency: UUID | None
     review: str
 
     @staticmethod
@@ -77,3 +81,11 @@ class PlaceOut(EntryOut):
     @staticmethod
     def resolve_longitude(place: Place) -> str | None:
         return None if place.longitude is None else format_coordinate(place.longitude)
+
+    @staticmethod
+    def resolve_price(place: Place) -> str:
+        return place_price_input(place)
+
+    @staticmethod
+    def resolve_currency(place: Place) -> UUID | None:
+        return place.currency_id

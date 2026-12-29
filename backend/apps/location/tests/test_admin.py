@@ -10,7 +10,7 @@ from django.test import Client
 
 from apps.fiction.tests.factories import make_fiction
 from apps.location.models import Place, Province, Ward
-from apps.location.tests.factories import PRIVATE, T0, country_id, make_place
+from apps.location.tests.factories import PRIVATE, T0, country_id, currency_id, make_place
 from apps.media import services as media
 from apps.media.tests.factories import configure_drive, drop_copies, picture_bytes, upload
 from apps.vault import services as vault
@@ -45,6 +45,8 @@ def test_add_visited_place_and_show_address_rating_and_map(owner: Client) -> Non
         "province",
         "country",
         "coordinates",
+        "price",
+        "currency",
         "rating",
         "review",
         "tags",
@@ -77,7 +79,17 @@ def test_add_visited_place_and_show_address_rating_and_map(owner: Client) -> Non
     assert list(place.tag_links.values_list("tag_id", flat=True)) == [tag.pk]
     vault.set_favorite(place.pk, mode=PRIVATE, now=T0, favorite=True)
     html = owner.get(LIST).content.decode()
-    for label in ("Tên", "Loại", "Trạng thái", "Ghé gần nhất", "Địa chỉ", "Điểm", "★", "Cập nhật"):
+    for label in (
+        "Tên",
+        "Loại",
+        "Trạng thái",
+        "Ghé gần nhất",
+        "Địa chỉ",
+        "Điểm",
+        "Giá",
+        "★",
+        "Cập nhật",
+    ):
         assert f">{label}<" in html
     for cell in (
         "Phở Gió",
@@ -561,3 +573,407 @@ def test_last_visited_on_walkthrough_9_validation_and_unchanged_save(
     )
     lake.refresh_from_db()
     assert (lake.last_visited_on, lake.status) == ("2026", "visited")
+
+
+def test_place_price_admin_form_column_validation_and_reopen(owner: Client) -> None:
+    vnd = currency_id("VND")
+    usd = currency_id("USD")
+    help_text = "Cho một người, một vé hoặc một đêm. Ví dụ: 45.000 hoặc 50.000 - 80.000."
+    error_text = "Giá ghi như 45.000 hoặc 50.000 - 80.000, số nhỏ đứng trước."
+
+    # Add form: Giá and Tiền tệ after Tọa độ; Tiền tệ starts at VND; help text matches spec.
+    add_page = owner.get(ADD)
+    add_form = add_page.context["adminform"].form
+    fields = list(add_form.fields)
+    assert fields[fields.index("coordinates") + 1 : fields.index("coordinates") + 3] == [
+        "price",
+        "currency",
+    ]
+    assert add_form["price"].label == "Giá"
+    assert add_form["price"].help_text == help_text
+    assert add_form["currency"].label == "Tiền tệ"
+    assert str(add_form["currency"].value()) == vnd
+
+    # Create Phở Gió with "50k-80k" and coordinates; verify column and edit page.
+    created = owner.post(
+        ADD,
+        {
+            "name": "Phở Gió",
+            "coordinates": "10.772300, 106.698000",
+            "price": "50k-80k",
+            "currency": vnd,
+        },
+    )
+    assert created.status_code == 302
+    pho = Place.objects.get()
+    assert (pho.price_low, pho.price_high, str(pho.currency_id)) == (50_000, 80_000, vnd)
+
+    # Also create an unpriced place and a free place and a USD place to verify the column.
+    unpriced = make_place("Chỗ chưa ghi giá")
+    make_place("Công viên", price="0")
+    make_place("Quán Mỹ", price="1,250.50", currency=usd)
+
+    list_html = owner.get(LIST).content.decode()
+    assert list_html.index(">Điểm<") < list_html.index(">Giá<")
+    assert '<th scope="col" class="column-price_display">' in list_html
+    assert "o=" not in list_html.split('class="column-price_display"', 1)[1].split("</th>", 1)[0]
+    assert '<td class="field-price_display">50.000 \u2013 80.000 VND</td>' in list_html
+    assert '<td class="field-price_display">Miễn phí</td>' in list_html
+    assert '<td class="field-price_display">1,250.50 USD</td>' in list_html
+    assert '<td class="field-price_display">—</td>' in list_html
+
+    # On edit page with coordinates: "Mở trên Google Maps" stays right after Tọa độ, before Giá.
+    edit_url = f"{LIST}{pho.pk}/change/"
+    edit_page = owner.get(edit_url)
+    edit_html = edit_page.content.decode()
+    assert (
+        edit_html.index("Tọa độ")
+        < edit_html.index("Mở trên Google Maps")
+        < edit_html.index('name="price"')
+        < edit_html.index('name="currency"')
+    )
+    edit_form = edit_page.context["adminform"].form
+    assert edit_form["price"].value() == "50.000 - 80.000"
+    assert str(edit_form["currency"].value()) == vnd
+
+    # On editing an unpriced place, Tiền tệ starts at VND and saving untouched writes nothing.
+    unpriced_url = f"{LIST}{unpriced.pk}/change/"
+    unpriced_page = owner.get(unpriced_url)
+    assert str(unpriced_page.context["adminform"].form["currency"].value()) == vnd
+    rev_unpriced = unpriced.rev
+    outbox_unpriced = SyncChange.objects.filter(entity_id=unpriced.pk).count()
+    assert (
+        owner.post(
+            unpriced_url,
+            {**form_token(unpriced_page), "name": "Chỗ chưa ghi giá", "price": "", "currency": vnd},
+        ).status_code
+        == 302
+    )
+    unpriced.refresh_from_db()
+    assert unpriced.rev == rev_unpriced
+    assert unpriced.currency_id is None
+    assert SyncChange.objects.filter(entity_id=unpriced.pk).count() == outbox_unpriced
+
+    # Saving Phở Gió without changing its value writes nothing.
+    rev_before = pho.rev
+    outbox_before = SyncChange.objects.filter(entity_id=pho.pk).count()
+    assert (
+        owner.post(
+            edit_url,
+            {
+                **form_token(edit_page),
+                "name": "Phở Gió",
+                "coordinates": "10.772300, 106.698000",
+                "price": "50.000 - 80.000",
+                "currency": vnd,
+            },
+        ).status_code
+        == 302
+    )
+    pho.refresh_from_db()
+    assert pho.rev == rev_before
+    assert SyncChange.objects.filter(entity_id=pho.pk).count() == outbox_before
+
+    # Wrong text keeps what was typed with the spec message at the box, and writes nothing.
+    bad = owner.post(
+        edit_url,
+        {
+            **form_token(owner.get(edit_url)),
+            "name": "Phở Gió",
+            "coordinates": "10.772300, 106.698000",
+            "price": "80-50",
+            "currency": vnd,
+        },
+    )
+    assert bad.status_code == 200
+    bad_form = bad.context["adminform"].form
+    assert bad_form.errors == {"price": [error_text]}
+    assert bad_form["price"].value() == "80-50"
+    assert 'value="80-50"' in bad.content.decode()
+    pho.refresh_from_db()
+    assert (pho.price_low, pho.price_high, pho.rev) == (50_000, 80_000, rev_before)
+
+    # Emptying the box clears all three columns.
+    assert (
+        owner.post(
+            edit_url,
+            {
+                **form_token(owner.get(edit_url)),
+                "name": "Phở Gió",
+                "coordinates": "10.772300, 106.698000",
+                "price": "",
+                "currency": vnd,
+            },
+        ).status_code
+        == 302
+    )
+    pho.refresh_from_db()
+    assert (pho.price_low, pho.price_high, pho.currency_id) == (None, None, None)
+
+
+def test_place_price_filter_ranges_edges_currency_and_unknown_value(owner: Client) -> None:
+    usd = currency_id("USD")
+    # Only ranges in use show up in the sidebar.
+    make_place("Chỉ USD", price="10.00", currency=usd)
+    make_place("USD miễn phí", price="0", currency=usd)
+    make_place("Không có giá")
+    only_usd_page = owner.get(LIST)
+    assert "?price=" not in only_usd_page.content.decode()
+    assert not any(
+        getattr(spec, "parameter_name", None) == "price"
+        for spec in only_usd_page.context["cl"].filter_specs
+    )
+
+    edges = [
+        ("Edge 0", "0", "free"),
+        ("Edge 1", "1", "under_50k"),
+        ("Edge 49999", "49.999", "under_50k"),
+        ("Edge 50000", "50.000", "50k_100k"),
+        ("Edge 99999", "99.999 - 300.000", "50k_100k"),
+        ("Edge 100000", "100.000", "100k_200k"),
+        ("Edge 199999", "199.999", "100k_200k"),
+        ("Edge 200000", "200.000", "200k_500k"),
+        ("Edge 499999", "499.999", "200k_500k"),
+        ("Edge 500000", "500.000", "500k_up"),
+    ]
+    for name, price_value, _bucket in edges:
+        make_place(name, price=price_value)
+
+    full_html = owner.get(LIST).content.decode()
+    for label in (
+        "Miễn phí",
+        "Dưới 50.000",
+        "50.000 \u2013 dưới 100.000",
+        "100.000 \u2013 dưới 200.000",
+        "200.000 \u2013 dưới 500.000",
+        "Từ 500.000",
+    ):
+        assert label in full_html
+
+    by_bucket: dict[str, set[str]] = {}
+    for name, _price_value, bucket in edges:
+        by_bucket.setdefault(bucket, set()).add(name)
+
+    for bucket, expected_names in by_bucket.items():
+        page = owner.get(LIST, {"price": bucket})
+        assert page.status_code == 200
+        shown = {row.names.get(is_primary=True).text for row in page.context["cl"].result_list}
+        assert shown == expected_names
+
+    # Unknown filter value shows nothing.
+    unknown = owner.get(LIST, {"price": "khong-ton-tai"})
+    assert unknown.status_code == 200
+    assert list(unknown.context["cl"].result_list) == []
+
+
+def test_place_price_admin_currency_switches_empty_dropdown_and_untouched_saves(
+    owner: Client,
+) -> None:
+    vnd = currency_id("VND")
+    usd = currency_id("USD")
+    kwd = currency_id("KWD")
+    error_text = "Giá ghi như 45.000 hoặc 50.000 - 80.000, số nhỏ đứng trước."
+
+    # Saving untouched writes no outbox row for VND, USD, and KWD.
+    for name, typed, cur, expected_box in (
+        ("Quán VND", "50.000 - 80.000", vnd, "50.000 - 80.000"),
+        ("Quán USD", "1,250.50", usd, "1,250.50"),
+        ("Quán KWD", "5.000 - 12.000", kwd, "5.000 - 12.000"),
+    ):
+        row = make_place(name, price=typed, currency=cur)
+        url = f"{LIST}{row.pk}/change/"
+        page = owner.get(url)
+        form = page.context["adminform"].form
+        assert form["price"].value() == expected_box
+        rev_before = row.rev
+        outbox_before = SyncChange.objects.filter(entity_id=row.pk).count()
+        assert (
+            owner.post(
+                url,
+                {**form_token(page), "name": name, "price": expected_box, "currency": cur},
+            ).status_code
+            == 302
+        )
+        row.refresh_from_db()
+        assert row.rev == rev_before
+        assert SyncChange.objects.filter(entity_id=row.pk).count() == outbox_before
+
+    # KWD -> VND through the form (single and range) rescales whole units.
+    kwd_single = make_place("Form KWD đơn", price="5.000", currency=kwd)
+    url = f"{LIST}{kwd_single.pk}/change/"
+    page = owner.get(url)
+    assert (
+        owner.post(
+            url, {**form_token(page), "name": "Form KWD đơn", "price": "5.000", "currency": vnd}
+        ).status_code
+        == 302
+    )
+    kwd_single.refresh_from_db()
+    assert (kwd_single.price_low, kwd_single.price_high, str(kwd_single.currency_id)) == (
+        5,
+        None,
+        vnd,
+    )
+
+    kwd_range = make_place("Form KWD khoảng", price="5.000 - 12.000", currency=kwd)
+    url = f"{LIST}{kwd_range.pk}/change/"
+    page = owner.get(url)
+    assert (
+        owner.post(
+            url,
+            {
+                **form_token(page),
+                "name": "Form KWD khoảng",
+                "price": "5.000 - 12.000",
+                "currency": vnd,
+            },
+        ).status_code
+        == 302
+    )
+    kwd_range.refresh_from_db()
+    assert (kwd_range.price_low, kwd_range.price_high, str(kwd_range.currency_id)) == (5, 12, vnd)
+
+    # Another box fails first, then the form is submitted again with price still untouched -> 5 VND.
+    kwd_retry = make_place("Form KWD lỗi trước", price="5.000", currency=kwd)
+    url = f"{LIST}{kwd_retry.pk}/change/"
+    first_try = owner.post(
+        url,
+        {
+            **form_token(owner.get(url)),
+            "name": "Form KWD lỗi trước",
+            "price": "5.000",
+            "currency": vnd,
+            "rating": "99",
+        },
+    )
+    assert first_try.status_code == 200
+    assert list(first_try.context["adminform"].form.errors) == ["rating"]
+    kwd_retry.refresh_from_db()
+    assert (kwd_retry.price_low, str(kwd_retry.currency_id)) == (5_000, kwd)
+    second_try = owner.post(
+        url,
+        {
+            **form_token(first_try),
+            "name": "Form KWD lỗi trước",
+            "price": "5.000",
+            "currency": vnd,
+            "rating": "8",
+        },
+    )
+    assert second_try.status_code == 302
+    kwd_retry.refresh_from_db()
+    assert (kwd_retry.price_low, str(kwd_retry.currency_id), kwd_retry.rating) == (5, vnd, 8)
+
+    # VND 50.000 -> USD through the form becomes 50,000.00 USD.
+    vnd_place = make_place("Form VND", price="50.000", currency=vnd)
+    url = f"{LIST}{vnd_place.pk}/change/"
+    page = owner.get(url)
+    assert (
+        owner.post(
+            url, {**form_token(page), "name": "Form VND", "price": "50.000", "currency": usd}
+        ).status_code
+        == 302
+    )
+    vnd_place.refresh_from_db()
+    assert (vnd_place.price_low, str(vnd_place.currency_id)) == (5_000_000, usd)
+    assert owner.get(url).context["adminform"].form["price"].value() == "50,000.00"
+
+    # USD 4.50 -> VND (and "---------") refused with nothing written; USD 4.00 -> 4 VND.
+    usd_place = make_place("Form USD", price="4.50", currency=usd)
+    url = f"{LIST}{usd_place.pk}/change/"
+    rev_before = usd_place.rev
+    for target in (vnd, ""):
+        bad = owner.post(
+            url,
+            {**form_token(owner.get(url)), "name": "Form USD", "price": "4.50", "currency": target},
+        )
+        assert bad.status_code == 200
+        assert bad.context["adminform"].form.errors == {"price": [error_text]}
+    usd_place.refresh_from_db()
+    assert (usd_place.price_low, str(usd_place.currency_id), usd_place.rev) == (
+        450,
+        usd,
+        rev_before,
+    )
+
+    four_usd = make_place("Form USD 4", price="4.00", currency=usd)
+    url = f"{LIST}{four_usd.pk}/change/"
+    assert (
+        owner.post(
+            url,
+            {**form_token(owner.get(url)), "name": "Form USD 4", "price": "4.00", "currency": ""},
+        ).status_code
+        == 302
+    )
+    four_usd.refresh_from_db()
+    assert (four_usd.price_low, str(four_usd.currency_id)) == (4, vnd)
+
+    # USD place with "---------" and a new typed price "50000" saves as 50.000 VND, not USD.
+    switch_box = make_place("Form đổi trống", price="12.50", currency=usd)
+    url = f"{LIST}{switch_box.pk}/change/"
+    assert (
+        owner.post(
+            url,
+            {
+                **form_token(owner.get(url)),
+                "name": "Form đổi trống",
+                "price": "50000",
+                "currency": "",
+            },
+        ).status_code
+        == 302
+    )
+    switch_box.refresh_from_db()
+    assert (switch_box.price_low, str(switch_box.currency_id)) == (50_000, vnd)
+
+    # Limit case in form: 10^13 VND -> USD is refused with nothing written.
+    huge_form = make_place("Form lớn", price=str(10**13))
+    url = f"{LIST}{huge_form.pk}/change/"
+    huge_box = owner.get(url).context["adminform"].form["price"].value()
+    huge_rev = huge_form.rev
+    refused = owner.post(
+        url,
+        {**form_token(owner.get(url)), "name": "Form lớn", "price": huge_box, "currency": usd},
+    )
+    assert refused.status_code == 200
+    assert refused.context["adminform"].form.errors == {"price": [error_text]}
+    huge_form.refresh_from_db()
+    assert (huge_form.price_low, str(huge_form.currency_id), huge_form.rev) == (
+        10**13,
+        vnd,
+        huge_rev,
+    )
+
+    # Empty price + "---------" on an unpriced place stays empty.
+    blank = make_place("Form trống")
+    url = f"{LIST}{blank.pk}/change/"
+    assert (
+        owner.post(
+            url, {**form_token(owner.get(url)), "name": "Form trống", "price": "", "currency": ""}
+        ).status_code
+        == 302
+    )
+    blank.refresh_from_db()
+    assert (blank.price_low, blank.price_high, blank.currency_id) == (None, None, None)
+
+
+def test_place_filters_stay_active_when_empty_and_hide_when_unselected(owner: Client) -> None:
+    # A bare place gives none of the five filters any choices in the sidebar.
+    make_place("Chỗ trơn")
+    unfiltered = owner.get(LIST)
+    active_params = {
+        getattr(spec, "parameter_name", None) for spec in unfiltered.context["cl"].filter_specs
+    }
+    assert active_params.isdisjoint({"place_type", "status", "price", "province", "country"})
+
+    province = Province.objects.get(name="Tỉnh Lâm Đồng")
+    for param, value in (
+        ("place_type", "food"),
+        ("status", "visited"),
+        ("price", "free"),
+        ("province", str(province.pk)),
+        ("country", country_id("JP")),
+    ):
+        filtered = owner.get(LIST, {param: value})
+        assert filtered.status_code == 200
+        assert list(filtered.context["cl"].result_list) == []

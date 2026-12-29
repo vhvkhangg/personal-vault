@@ -169,7 +169,7 @@ Vietnamese, one message per rule, the same text in the API.
 |:---|:---|:---|:---|
 | `Province` (tỉnh/thành) | — | `id` (fixed from the file), `code` (2 digits, unique, "mã"), `name` ("tên", ≤ 100), `short_name` (≤ 100, name without "Tỉnh "/"Thành phố "), `position` (int, set by the loader), `closed` ("đã sáp nhập") | Not an entry, no sensitivity; ordered by `position`; `__str__` = name, plus " (đã sáp nhập)" when closed |
 | `Ward` (phường/xã) | — | `id`, `code` (5 digits, unique), `name` ("Phường Bến Thành"), `short_name`, `normalized` (`shared.text.normalize_name` of the name, for search), `province` (FK `Province`, PROTECT), `position`, `closed` | Same; `__str__` = "Phường Bến Thành — Thành phố Hồ Chí Minh", plus " (đã sáp nhập)" when closed |
-| `Place` (địa điểm) | `Entry` | `place_type` ("loại", `PlaceType`, "" = not set), `status` ("trạng thái", `PlaceStatus`, "" = not set), `last_visited_on` ("ghé gần nhất", partial date, ""), `street` ("số nhà, đường", ≤ 200), `ward` (FK `Ward`, null, PROTECT, "phường/xã"), `province` (FK `Province`, null, PROTECT, "tỉnh/thành"), `country` (FK `vault.Country`, null, PROTECT, "quốc gia"), `latitude`, `longitude` (decimal 9,6, null, "vĩ độ", "kinh độ"), `review` ("nhận xét") | Checks: both coordinates or neither, each in range; a ward needs a province. `entry_ptr` with `related_name="+"` (as `Note`) |
+| `Place` (địa điểm) | `Entry` | `place_type` ("loại", `PlaceType`, "" = not set), `status` ("trạng thái", `PlaceStatus`, "" = not set), `last_visited_on` ("ghé gần nhất", partial date, ""), `street` ("số nhà, đường", ≤ 200), `ward` (FK `Ward`, null, PROTECT, "phường/xã"), `province` (FK `Province`, null, PROTECT, "tỉnh/thành"), `country` (FK `vault.Country`, null, PROTECT, "quốc gia"), `latitude`, `longitude` (decimal 9,6, null, "vĩ độ", "kinh độ"), `price_low`, `price_high` (minor units, null), `currency` (FK `vault.Currency`, null, PROTECT, "tiền tệ"), `review` ("nhận xét") | Checks: both coordinates or neither, each in range; no price, or the first and the currency; the second price above the first; a ward needs a province. `entry_ptr` with `related_name="+"` (as `Note`) |
 
 - `PlaceType` (owner, 2026-12-14): `food` "Quán ăn", `drink` "Quán nước", `stay` "Chỗ
   ở", `sight` "Tham quan", `nature` "Thiên nhiên", `shopping` "Mua sắm", `fun` "Vui
@@ -223,8 +223,8 @@ Vietnamese, one message per rule, the same text in the API.
 | Method | Path | Purpose |
 |:---|:---|:---|
 | GET | `/api/places` | List (query `type`, `status`, `province`, `country`, `tags`, `favorite`), paged |
-| POST | `/api/places` | Create `{names, place_type, status, last_visited_on, street, ward, province, country, coordinates, review}`; refused under `/api/nsfw/` |
-| GET | `/api/places/{id}` | Detail: entry fields, own fields, `ward` and `province` `{id, name, closed}` or null, `address`, `latitude`, `longitude` (decimal text or null) |
+| POST | `/api/places` | Create `{names, place_type, status, last_visited_on, street, ward, province, country, coordinates, price, currency, review}`; refused under `/api/nsfw/` |
+| GET | `/api/places/{id}` | Detail: entry fields, own fields, `ward` and `province` `{id, name, closed}` or null, `address`, `latitude`, `longitude` (decimal text or null), `price` (the text of the box, "" when none), `currency` (id or null) |
 | PATCH | `/api/places/{id}` | Change own fields (`coordinates`, `last_visited_on`: text, or "" to clear); the date comes out as stored (`2026-12`) |
 | GET | `/api/provinces` | The open provinces `{id, code, name}` (whole) |
 | GET | `/api/provinces/{id}/wards` | Its open wards `{id, code, name}` (whole, ≤ 200) |
@@ -264,8 +264,8 @@ A map view and "near me" (UI, Phase 9; its endpoint adds the hidden fixtures'
 coordinates to the canary's secret texts, since the text scan looks for names and
 ids only); places as a RAG source (Phase 8); a
 history of visits (only the latest is kept: owner, 2026-12-29); old district names and old-to-new ward lookup;
-links from places to people; opening hours and prices as fields; importing places
-(import slices).
+links from places to people; opening hours as a field. The price of a place, what is near, and the import:
+[small-gaps.md](small-gaps.md) → 1.
 
 Decisions (owner, 2026-12-14): a Muốn đến / Đã đến status (since 2026-12-29 with the latest visit: Rules → Last visit); a fixed
 type list with Quán nước for cafés and bars; the "Mở trên Google Maps" link; the address

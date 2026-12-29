@@ -139,6 +139,7 @@ def test_place_lines_and_kind_fallback_when_primary_is_missing() -> None:
             "street": "12 Trần Phú",
             "ward": ward.pk,
             "coordinates": "11.930501, 108.447901",
+            "price": "50k-80k",
         },
     )
     services.add_name(
@@ -157,11 +158,18 @@ def test_place_lines_and_kind_fallback_when_primary_is_missing() -> None:
         "Ghé gần nhất: 12/2026",
         "Địa chỉ: 12 Trần Phú, Phường Xuân Hương - Đà Lạt, Tỉnh Lâm Đồng",
         "Quốc gia: Việt Nam",
+        "Giá: 50.000 \u2013 80.000 VND",
     ]
+    # Changing only the price re-indexes the place right away.
+    update_place(place.pk, mode=PRIVATE, now=NOW, changes={"price": "0"})
+    assert "Giá: Miễn phí" in chunks(place.pk)[0].body
+    assert "50.000" not in chunks(place.pk)[0].body
+
     japan = Country.objects.get(code="JP")
     abroad = entry(PLACE, "Cloud Cafe International")
     update_place(abroad.pk, mode=PRIVATE, now=NOW, changes={"country": japan.pk})
     assert "Ghé gần nhất" not in chunks(abroad.pk)[0].body
+    assert "Giá" not in chunks(abroad.pk)[0].body
     assert chunks(abroad.pk)[0].body == f"Loại mục: Địa điểm\nQuốc gia: {japan.name_vi}"
 
 

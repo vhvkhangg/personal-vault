@@ -14,11 +14,18 @@ from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 
 from apps.location import selectors, services
-from apps.location.displays import coordinates_text, format_coordinate
+from apps.location.displays import (
+    coordinates_text,
+    format_coordinate,
+    place_price_input,
+    place_price_text,
+)
 from apps.location.models import (
     LAST_VISITED_HELP,
+    PRICE_HELP,
     STREET_HELP,
     VIETNAM_CODE,
+    VND_CODE,
     Place,
     Province,
     Ward,
@@ -41,7 +48,7 @@ else:
 
 FORM_FIELDS = (
     "name", "place_type", "status", "last_visited_on", "street", "ward", "province", "country",
-    "coordinates", "rating", "review", "tags", "favorite",
+    "coordinates", "price", "currency", "rating", "review", "tags", "favorite",
 )  # fmt: skip
 PHOTOS_ATTR = "pv_location_photos"
 RATING_ERRORS = dict.fromkeys(("invalid", "min_value", "max_value"), RATING_MESSAGE)
@@ -62,6 +69,12 @@ class PlaceForm(TaggedEntryForm):
             "Vĩ độ, kinh độ. Ví dụ: 10.772300, 106.698000. Trên Google Maps, nhấp chuột phải "
             "vào điểm rồi nhấp dòng số đầu tiên để chép."
         ),
+    )
+    price = forms.CharField(
+        label="Giá",
+        required=False,
+        help_text=PRICE_HELP,
+        widget=forms.TextInput(attrs={"autocomplete": "off"}),
     )
     rating = forms.IntegerField(
         label="Điểm", required=False, min_value=RATING_MIN, max_value=RATING_MAX,
@@ -97,15 +110,32 @@ class PlaceForm(TaggedEntryForm):
                 self.initial["country"] = next(
                     (country.pk for country in countries if country.code == VIETNAM_CODE), None
                 )
+        currency_field = self.fields.get("currency")
+        if isinstance(currency_field, forms.ModelChoiceField):
+            currencies = selectors.currencies(mode=self.mode)
+            currency_field.choices = [
+                ("", "---------"),
+                *(
+                    (currency.pk, f"{currency.code} · {currency.name_vi}")
+                    for currency in currencies
+                ),
+            ]
+            if place._state.adding or place.currency_id is None:
+                self.initial["currency"] = next(
+                    (currency.pk for currency in currencies if currency.code == VND_CODE), None
+                )
         self.initial["last_visited_on"] = partial_date.show(place.last_visited_on)
         self.initial["coordinates"] = coordinates_text(place)
+        self.initial["price"] = place_price_input(place)
 
     def place_fields(self) -> dict[str, object]:
         data = self.cleaned_data
         values = {field: data[field] for field in services.PLACE_FIELDS if field in data}
-        for field in ("ward", "province", "country"):
+        for field in ("ward", "province", "country", "currency"):
             if field in values and data[field] is not None:
                 values[field] = data[field].pk
+        if not self.instance._state.adding and "price" not in self.changed_data:
+            values.pop("price", None)
         return values
 
     def _get_validation_exclusions(self) -> set[str]:
@@ -154,7 +184,13 @@ class PlaceForm(TaggedEntryForm):
         super()._post_clean()  # type: ignore[misc]  # django-stubs omits BaseModelForm._post_clean
 
 
-class PlaceChoiceFilter(admin.SimpleListFilter):
+class _PlaceFilter(admin.SimpleListFilter):
+    def has_output(self) -> bool:
+        # Keep an explicitly selected value active even when no visible place offers choices.
+        return self.value() is not None or super().has_output()
+
+
+class PlaceChoiceFilter(_PlaceFilter):
     parameter_name: Literal["place_type", "status"]
 
     def lookups(self, request: HttpRequest, model_admin: AdminBase) -> list[tuple[str, str]]:
@@ -175,7 +211,7 @@ class StatusFilter(PlaceChoiceFilter):
     parameter_name = "status"
 
 
-class ProvinceFilter(admin.SimpleListFilter):
+class ProvinceFilter(_PlaceFilter):
     title = "tỉnh/thành"
     parameter_name = "province"
 
@@ -188,7 +224,7 @@ class ProvinceFilter(admin.SimpleListFilter):
         return _filter_uuid(queryset, "province_id", self.value())
 
 
-class CountryFilter(admin.SimpleListFilter):
+class CountryFilter(_PlaceFilter):
     title = "quốc gia"
     parameter_name = "country"
 
@@ -200,6 +236,17 @@ class CountryFilter(admin.SimpleListFilter):
 
     def queryset(self, request: HttpRequest, queryset: QuerySet[Place]) -> QuerySet[Place]:
         return _filter_uuid(queryset, "country_id", self.value())
+
+
+class PriceFilter(_PlaceFilter):
+    title = "giá"
+    parameter_name = "price"
+
+    def lookups(self, request: HttpRequest, model_admin: AdminBase) -> list[tuple[str, str]]:
+        return selectors.place_price_ranges(mode=request_mode(request))
+
+    def queryset(self, request: HttpRequest, queryset: QuerySet[Place]) -> QuerySet[Place]:
+        return selectors.filter_price_range(queryset, self.value(), mode=request_mode(request))
 
 
 def _filter_uuid[M: Model](rows: QuerySet[M], field: str, value: str | None) -> QuerySet[M]:
@@ -221,10 +268,19 @@ class PlaceAdmin(EntryAdminMixin, AdminBase):
         "last_visited",
         "address",
         "rating_display",
+        "price_display",
         "star",
         "updated",
     )
-    list_filter = (TypeFilter, StatusFilter, ProvinceFilter, CountryFilter, TagFilter, "favorite")
+    list_filter = (
+        TypeFilter,
+        StatusFilter,
+        PriceFilter,
+        ProvinceFilter,
+        CountryFilter,
+        TagFilter,
+        "favorite",
+    )
     autocomplete_fields = ("ward",)
     readonly_fields = ("map_link", "photos")
 
@@ -276,6 +332,10 @@ class PlaceAdmin(EntryAdminMixin, AdminBase):
     @admin.display(description="Điểm", empty_value="—")
     def rating_display(self, obj: Place) -> int | None:
         return obj.rating
+
+    @admin.display(description="Giá", empty_value="—")
+    def price_display(self, obj: Place) -> str | None:
+        return place_price_text(obj) or None
 
     @admin.display(description="Cập nhật")
     def updated(self, obj: Place) -> str:

@@ -16,6 +16,7 @@ from apps.location.models import (
     COORDINATES_MESSAGE,
     LATITUDE_MAX,
     LONGITUDE_MAX,
+    PRICE_MESSAGE,
     REVIEW_MAX,
     STREET_MAX,
     VIETNAM_CODE,
@@ -29,6 +30,7 @@ from apps.location.models import (
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from shared import partial_date
+from shared import price as shared_price
 from shared.privacy import PrivacyMode
 from shared.text import clean_multiline
 
@@ -41,6 +43,8 @@ PLACE_FIELDS = (
     "province",
     "country",
     "coordinates",
+    "price",
+    "currency",
     "review",
 )
 _COORDINATES = re.compile(r"\s*(-?\d+(?:\.\d+)?)(?:\s*,\s*|\s+)(-?\d+(?:\.\d+)?)\s*")
@@ -60,6 +64,11 @@ class ReviewTooLong(vault_reads.VaultError):
 class InvalidCoordinates(vault_reads.VaultError):
     field = "coordinates"
     public_message = COORDINATES_MESSAGE
+
+
+class InvalidPrice(vault_reads.VaultError):
+    field = "price"
+    public_message = PRICE_MESSAGE
 
 
 class InvalidVisitDate(vault_reads.VaultError):
@@ -187,6 +196,60 @@ def _clean_visit_date(value: object, *, today: date) -> str:
     return stored
 
 
+def _price_fields(
+    fields: Mapping[str, object], *, mode: PrivacyMode, current: Place | None
+) -> dict[str, object]:
+    has_price = "price" in fields
+    has_currency = "currency" in fields
+    if not has_price and not has_currency:
+        if current is None:
+            return {"price_low": None, "price_high": None, "currency_id": None}
+        return {
+            "price_low": current.price_low,
+            "price_high": current.price_high,
+            "currency_id": current.currency_id,
+        }
+
+    if has_currency:
+        currency_id = _reference_id(fields["currency"], vault_reads.ReferenceNotFound)
+        currency = (
+            selectors.get_currency(currency_id, mode=mode)
+            if currency_id is not None
+            else selectors.vnd_currency(mode=mode)
+        )
+    elif current is not None and current.currency_id is not None:
+        currency = selectors.get_currency(current.currency_id, mode=mode)
+    else:
+        currency = selectors.vnd_currency(mode=mode)
+
+    if not has_price:
+        if current is None or current.price_low is None or current.currency_id is None:
+            return {"price_low": None, "price_high": None, "currency_id": None}
+        old_currency = selectors.get_currency(current.currency_id, mode=mode)
+        try:
+            low, high = shared_price.rescale_price(
+                current.price_low,
+                current.price_high,
+                old_minor_units=old_currency.minor_units,
+                new_minor_units=currency.minor_units,
+            )
+        except shared_price.InvalidPrice:
+            raise InvalidPrice from None
+        return {"price_low": low, "price_high": high, "currency_id": currency.pk}
+
+    raw_price = fields["price"]
+    if not isinstance(raw_price, str):
+        raise InvalidPrice
+    try:
+        parsed = shared_price.parse_price(raw_price, minor_units=currency.minor_units)
+    except shared_price.InvalidPrice:
+        raise InvalidPrice from None
+    if parsed is None:
+        return {"price_low": None, "price_high": None, "currency_id": None}
+    low, high = parsed
+    return {"price_low": low, "price_high": high, "currency_id": currency.pk}
+
+
 def clean_place_fields(
     fields: Mapping[str, object], *, mode: PrivacyMode, now: datetime, current: Place | None
 ) -> dict[str, object]:
@@ -234,6 +297,7 @@ def clean_place_fields(
         longitude=longitude,
     )
     clean.update(_address_fields(fields, mode=mode, current=current))
+    clean.update(_price_fields(fields, mode=mode, current=current))
     return clean
 
 

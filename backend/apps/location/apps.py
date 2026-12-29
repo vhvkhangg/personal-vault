@@ -13,7 +13,7 @@ class LocationConfig(AppConfig):
         from apps.location.models import Place
         from apps.location.search_sources import place_text
         from apps.portability.exporters import register as register_export
-        from apps.sync.hooks import register_together
+        from apps.sync.hooks import register_amounts, register_together
         from apps.vault.kinds import register as register_kind
         from apps.vault.search_sources import register as register_source
 
@@ -29,4 +29,15 @@ class LocationConfig(AppConfig):
                 "location.place.country_id",
             ),
             ("location.place.latitude", "location.place.longitude"),
+            (
+                "location.place.price_low",
+                "location.place.price_high",
+                "location.place.currency_id",
+            ),
+        )
+        register_amounts(
+            {
+                ("location.place", "price_low"): ("currency",),
+                ("location.place", "price_high"): ("currency",),
+            }
         )

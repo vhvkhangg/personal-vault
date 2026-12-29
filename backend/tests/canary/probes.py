@@ -1812,6 +1812,7 @@ PROBES = [
             {
                 "names": [{"text": "Synthetic new place", "language": "en"}],
                 "street": "Synthetic new street",
+                "price": "45.000",
                 "review": "Synthetic new review",
             }
         ),
@@ -1822,7 +1823,7 @@ PROBES = [
     shown(
         endpoint=("PATCH", "/api/places/{entry_id}"),
         path=f"/api/places/{ID}",
-        body='{"status": "want"}',
+        body='{"status": "want", "price": "50.000 - 80.000"}',
         mutates=True,
     ),
     *(

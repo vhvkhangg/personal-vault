@@ -1521,6 +1521,34 @@ def test_taking_back_a_place_restores_its_old_visit_date() -> None:
     assert Place.objects.get(pk=place.pk).last_visited_on == "2019-05"
 
 
+def test_taking_back_a_place_restores_its_old_price() -> None:
+    from apps.location.models import Place
+    from apps.vault.models import Currency
+
+    vnd = Currency.objects.get(code="VND")
+    usd = Currency.objects.get(code="USD")
+    place = make_place("Quán cũ giá", price="50.000 - 80.000")
+    then = _backup()
+    location.update_place(
+        place.pk, mode=PRIVATE, now=LATER, changes={"price": "12.50", "currency": usd.pk}
+    )
+    updated = Place.objects.get(pk=place.pk)
+    assert (updated.price_low, updated.price_high, updated.currency_id) == (1_250, None, usd.pk)
+
+    view = _one(then, ENTRY_ENTITY, place.pk)
+    by_field = {row.field: (row.here, row.there, row.differs) for row in view.rows}
+    assert by_field["Giá thấp nhất"] == ("12.50 USD", "50000 VND", True)
+    assert by_field["Giá cao nhất"] == ("—", "80000 VND", True)
+
+    _take(then, ENTRY_ENTITY, place.pk)
+    restored = Place.objects.get(pk=place.pk)
+    assert (restored.price_low, restored.price_high, restored.currency_id) == (
+        50_000,
+        80_000,
+        vnd.pk,
+    )
+
+
 def test_taking_back_a_picture_restores_its_old_caption(
     settings: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

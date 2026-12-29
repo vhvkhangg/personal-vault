@@ -3,16 +3,18 @@ from decimal import Decimal
 
 import pytest
 from django.db import IntegrityError, transaction
+from django.db.models import ProtectedError
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from apps.location import selectors, services
 from apps.location.models import Place, Province, Ward
-from apps.location.tests.factories import PRIVATE, PUBLIC, T0, country_id, make_place
+from apps.location.tests.factories import PRIVATE, PUBLIC, T0, country_id, currency_id, make_place
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
-from apps.vault.models import NameLanguage, SyncChange
+from apps.vault.models import Currency, NameLanguage, SyncChange
 from shared.ids import new_id
+from shared.money import AMOUNT_LIMIT
 
 T_VISIT = datetime(2026, 12, 20, 9, 20, tzinfo=UTC)
 INVALID_VISIT_DATE_MESSAGE = (
@@ -367,3 +369,187 @@ def test_last_visited_on_status_rules_and_no_op_update() -> None:
         want_with_date.pk, mode=PUBLIC, now=T_VISIT, changes={"last_visited_on": ""}
     )
     assert (cleared_want.status, cleared_want.last_visited_on) == ("want", "")
+
+
+PRICE_MESSAGE = "Giá ghi như 45.000 hoặc 50.000 - 80.000, số nhỏ đứng trước."
+
+
+@pytest.mark.django_db
+def test_price_rules_defaults_rescale_outbox_and_noop() -> None:
+    vnd = Currency.objects.get(code="VND")
+    usd = Currency.objects.get(code="USD")
+
+    # Empty price leaves all three columns empty, even when a currency is supplied.
+    unpriced = make_place(price="", currency=usd.pk)
+    assert (unpriced.price_low, unpriced.price_high, unpriced.currency_id) == (None, None, None)
+
+    # Price without currency defaults to VND on create.
+    created = make_place(price="50k-80k")
+    assert (created.price_low, created.price_high, created.currency_id) == (50_000, 80_000, vnd.pk)
+
+    # Same price typed another way writes nothing (rev and outbox unchanged).
+    outbox_before = SyncChange.objects.filter(entity_id=created.pk).count()
+    same = services.update_place(
+        created.pk, mode=PUBLIC, now=T0, changes={"price": "50.000 - 80.000"}
+    )
+    assert same.rev == created.rev
+    assert SyncChange.objects.filter(entity_id=created.pk).count() == outbox_before
+
+    # Changing only the price records exactly one outbox row.
+    changed = services.update_place(created.pk, mode=PUBLIC, now=T0, changes={"price": "45.000"})
+    assert (changed.price_low, changed.price_high, changed.currency_id) == (45_000, None, vnd.pk)
+    assert SyncChange.objects.filter(entity_id=created.pk).count() == outbox_before + 1
+
+    # Neither key sent keeps the price untouched.
+    untouched = services.update_place(
+        changed.pk, mode=PUBLIC, now=T0, changes={"street": "12 Hoa Sữa"}
+    )
+    assert (untouched.price_low, untouched.price_high, untouched.currency_id) == (
+        45_000,
+        None,
+        vnd.pk,
+    )
+
+    # Only currency sent: VND 45.000 -> USD keeps the number (45,000.00 USD).
+    to_usd = services.update_place(untouched.pk, mode=PUBLIC, now=T0, changes={"currency": usd.pk})
+    assert (to_usd.price_low, to_usd.price_high, to_usd.currency_id) == (4_500_000, None, usd.pk)
+
+    # Price without currency on update keeps the place's own currency (USD).
+    usd_edited = services.update_place(to_usd.pk, mode=PUBLIC, now=T0, changes={"price": "4.50"})
+    assert (usd_edited.price_low, usd_edited.price_high, usd_edited.currency_id) == (
+        450,
+        None,
+        usd.pk,
+    )
+
+    # Only currency sent: USD 4.50 -> VND is refused.
+    with pytest.raises(services.InvalidPrice) as caught:
+        services.update_place(usd_edited.pk, mode=PUBLIC, now=T0, changes={"currency": vnd.pk})
+    assert (caught.value.field, caught.value.public_message) == ("price", PRICE_MESSAGE)
+
+    # Nulling currency alone on a USD 4.50 place means VND -> refused.
+    with pytest.raises(services.InvalidPrice):
+        services.update_place(usd_edited.pk, mode=PUBLIC, now=T0, changes={"currency": None})
+
+    # USD 4.00 -> VND (explicit or null currency) rescales to 4 VND.
+    four_usd = services.update_place(usd_edited.pk, mode=PUBLIC, now=T0, changes={"price": "4.00"})
+    four_vnd = services.update_place(four_usd.pk, mode=PUBLIC, now=T0, changes={"currency": None})
+    assert (four_vnd.price_low, four_vnd.price_high, four_vnd.currency_id) == (4, None, vnd.pk)
+
+    # KWD 5.000 -> VND rescales to 5 VND (single and range), not 5.000 VND.
+    kwd = Currency.objects.get(code="KWD")
+    kwd_single = make_place("KWD đơn", price="5.000", currency=kwd.pk)
+    kwd_to_vnd = services.update_place(
+        kwd_single.pk, mode=PUBLIC, now=T0, changes={"currency": vnd.pk}
+    )
+    assert (kwd_to_vnd.price_low, kwd_to_vnd.price_high, kwd_to_vnd.currency_id) == (
+        5,
+        None,
+        vnd.pk,
+    )
+    kwd_range = make_place("KWD khoảng", price="5.000 - 12.000", currency=kwd.pk)
+    kwd_range_vnd = services.update_place(
+        kwd_range.pk, mode=PUBLIC, now=T0, changes={"currency": vnd.pk}
+    )
+    assert (kwd_range_vnd.price_low, kwd_range_vnd.price_high, kwd_range_vnd.currency_id) == (
+        5,
+        12,
+        vnd.pk,
+    )
+
+    # Price + currency sent together always parses the text in the new currency, idempotently.
+    kwd_both = make_place("KWD đọc theo tiền mới", price="5.000", currency=kwd.pk)
+    first_both = services.update_place(
+        kwd_both.pk, mode=PUBLIC, now=T0, changes={"price": "5.000", "currency": vnd.pk}
+    )
+    assert (first_both.price_low, first_both.currency_id) == (5_000, vnd.pk)
+    outbox_both = SyncChange.objects.filter(entity_id=kwd_both.pk).count()
+    second_both = services.update_place(
+        kwd_both.pk, mode=PUBLIC, now=T0, changes={"price": "5.000", "currency": vnd.pk}
+    )
+    assert (second_both.price_low, second_both.rev) == (5_000, first_both.rev)
+    assert SyncChange.objects.filter(entity_id=kwd_both.pk).count() == outbox_both
+
+    # Sent empty currency with a typed price on a USD place always uses VND, not old USD.
+    usd_place = make_place("Quán USD", price="12.50", currency=usd.pk)
+    reset_to_vnd = services.update_place(
+        usd_place.pk, mode=PUBLIC, now=T0, changes={"price": "50000", "currency": None}
+    )
+    assert (reset_to_vnd.price_low, reset_to_vnd.price_high, reset_to_vnd.currency_id) == (
+        50_000,
+        None,
+        vnd.pk,
+    )
+
+    # Limit case on currency change: 10^13 VND -> USD exceeds AMOUNT_LIMIT and is refused.
+    huge_vnd = make_place("Quán lớn", price=str(10**13))
+    with pytest.raises(services.InvalidPrice):
+        services.update_place(huge_vnd.pk, mode=PUBLIC, now=T0, changes={"currency": usd.pk})
+
+    # Emptying price clears all three columns.
+    cleared = services.update_place(four_vnd.pk, mode=PUBLIC, now=T0, changes={"price": "   "})
+    assert (cleared.price_low, cleared.price_high, cleared.currency_id) == (None, None, None)
+
+    # Currency sent alone (USD or null) on an unpriced place leaves all three empty.
+    for value in (usd.pk, None):
+        still_empty = services.update_place(
+            cleared.pk, mode=PUBLIC, now=T0, changes={"currency": value}
+        )
+        assert (still_empty.price_low, still_empty.price_high, still_empty.currency_id) == (
+            None,
+            None,
+            None,
+        )
+
+    # Unknown or invalid currency id raises ReferenceNotFound.
+    for bad_currency in (new_id(), "not-a-uuid", 123):
+        with pytest.raises(vault_reads.ReferenceNotFound):
+            make_place(price="50.000", currency=bad_currency)
+        with pytest.raises(vault_reads.ReferenceNotFound):
+            make_place(price="", currency=bad_currency)
+
+    # Non-string or invalid price raises InvalidPrice with the spec message.
+    for bad_price in ("80-50", "45.00", None, 50_000):
+        with pytest.raises(services.InvalidPrice) as err:
+            make_place(price=bad_price)
+        assert (err.value.field, err.value.public_message) == ("price", PRICE_MESSAGE)
+
+    # Currency in use by a place cannot be deleted (PROTECT).
+    in_use = make_place(price="12.50", currency=currency_id("USD"))
+    assert in_use.currency_id == usd.pk
+    with pytest.raises(ProtectedError):
+        usd.delete()
+
+
+@pytest.mark.django_db
+def test_database_price_checks_refuse_invalid_rows() -> None:
+    vnd = Currency.objects.get(code="VND")
+    place = make_place(price="50.000 - 80.000")
+    for changes in (
+        {"price_low": 50_000, "price_high": None, "currency_id": None},
+        {"price_low": None, "price_high": None, "currency_id": vnd.pk},
+        {"price_low": None, "price_high": 80_000, "currency_id": vnd.pk},
+        {"price_low": None, "price_high": 80_000, "currency_id": None},
+        {"price_low": 50_000, "price_high": 50_000, "currency_id": vnd.pk},
+        {"price_low": 80_000, "price_high": 50_000, "currency_id": vnd.pk},
+        {"price_low": -1, "price_high": None, "currency_id": vnd.pk},
+        {"price_low": AMOUNT_LIMIT, "price_high": None, "currency_id": vnd.pk},
+        {"price_low": 0, "price_high": AMOUNT_LIMIT, "currency_id": vnd.pk},
+    ):
+        with pytest.raises(IntegrityError), transaction.atomic():
+            Place.objects.filter(pk=place.pk).update(**changes)
+
+
+@pytest.mark.django_db
+def test_price_filter_choices_respect_visibility_and_currency() -> None:
+    make_place("Miễn phí", price="0")
+    make_place("Quán Mỹ", price="10.00", currency=currency_id("USD"))
+    make_place("Quán ẩn CANARY-PRIVATE", price="600.000", nsfw=True)
+    trashed = make_place("Quán xóa", price="150.000")
+    vault.trash_entry(trashed.pk, mode=PRIVATE, now=T0)
+
+    assert selectors.place_price_ranges(mode=PUBLIC) == [("free", "Miễn phí")]
+    assert selectors.place_price_ranges(mode=PRIVATE) == [
+        ("free", "Miễn phí"),
+        ("500k_up", "Từ 500.000"),
+    ]

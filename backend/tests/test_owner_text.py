@@ -373,6 +373,9 @@ vault.Currency|name_en|tên tiếng Anh|Ví dụ: Vietnamese dong.
 vault.Country vault.Language vault.Currency|common|thường dùng|Bật: đứng đầu danh sách chọn.
 location.Place|last_visited_on|ghé gần nhất|Ví dụ: 20/12/2026, 12/2026 hoặc 2026. \
 Lần sau ghé lại thì sửa ngày ở đây. Điền ngày thì trạng thái tự thành Đã đến.
+location.Place|price_low|giá thấp nhất
+location.Place|price_high|giá cao nhất
+location.Place|currency|tiền tệ
 media.Media|deleted_at|lúc bỏ vào thùng rác
 media.Media|caption|chú thích|Ví dụ: Bàn cạnh cửa sổ. Tối đa 300 ký tự.
 """

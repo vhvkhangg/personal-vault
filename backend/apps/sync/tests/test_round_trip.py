@@ -484,6 +484,65 @@ def test_place_last_visited_on_arrives_as_it_is(
 
 
 @pytest.mark.django_db(transaction=True)
+def test_place_price_travels_and_missing_currency_waits_as_missing_link(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
+) -> None:
+    from apps.location import selectors as location_selectors
+    from apps.location import services as location
+    from apps.location.tests.factories import make_place
+    from apps.sync.tests.laptop import TwoMachines, item, record_now
+    from apps.vault import services as vault_services
+    from apps.vault.models import Currency
+    from shared.ids import new_id
+
+    settings.DATA_DIR = tmp_path / "data"
+    settings.DATA_DIR.mkdir()
+    keys.set(SECRET)
+    vault_services.load_reference_data()
+    machines = TwoMachines(settings.DATA_DIR)
+    vnd = Currency.objects.get(code="VND")
+    usd = Currency.objects.get(code="USD")
+
+    place = make_place("Quán đồng bộ giá", now=NOW, price="50k-80k")
+    machines.sync_both()
+
+    arrived = location_selectors.get_place(place.pk, mode=PrivacyMode.PRIVATE)
+    assert (arrived.price_low, arrived.price_high, arrived.currency_id) == (
+        50_000,
+        80_000,
+        vnd.pk,
+    )
+    assert not Conflict.objects.exists()
+
+    location.update_place(
+        place.pk,
+        mode=PrivacyMode.PRIVATE,
+        now=NOW,
+        changes={"price": "12.50", "currency": usd.pk},
+    )
+    machines.sync_both()
+    updated = location_selectors.get_place(place.pk, mode=PrivacyMode.PRIVATE)
+    assert (updated.price_low, updated.price_high, updated.currency_id) == (1_250, None, usd.pk)
+    assert not Conflict.objects.exists()
+
+    # A place referencing a currency missing on the receiving machine is held as MISSING_LINK.
+    missing_place = make_place("Quán thiếu tiền tệ", now=NOW, price="50.000")
+    rec = record_now(ENTRY_ENTITY, missing_place.pk)
+    assert rec is not None
+    rec["module"]["row"]["currency_id"] = new_id()
+    Entry.objects.filter(pk=missing_place.pk).delete()
+    SyncChange.objects.filter(entity_id=missing_place.pk).delete()
+
+    deliver(
+        drive,
+        [item(ENTRY_ENTITY, missing_place.pk, base=None, rev=missing_place.rev, record=rec)],
+    )
+    services.apply_received(now=NOW)
+    held = Conflict.objects.get(entity_id=missing_place.pk, closed_at__isnull=True)
+    assert held.kind == ConflictKind.MISSING_LINK
+
+
+@pytest.mark.django_db(transaction=True)
 def test_ledger_not_duplicate_mark_travels_to_the_other_machine(
     keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
 ) -> None:

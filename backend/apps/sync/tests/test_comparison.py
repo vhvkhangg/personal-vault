@@ -296,6 +296,7 @@ TOGETHER = {
     ("location.place.street", "location.place.ward_id", "location.place.province_id",
      "location.place.country_id"),
     ("location.place.latitude", "location.place.longitude"),
+    ("location.place.price_low", "location.place.price_high", "location.place.currency_id"),
     ("finance.wallet.currency_id", "finance.wallet.opening_balance", "finance.wallet.opened_on"),
     ("finance.ledgerentry.flow", "finance.ledgerentry.wallet_id", "finance.ledgerentry.amount",
      "finance.ledgerentry.category_id", "finance.ledgerentry.to_wallet_id",
@@ -527,6 +528,38 @@ def test_place_last_visited_on_formats_stored_date_and_keeps_unreadable_text() -
     rows = _rows(ENTRY_ENTITY, place.pk, spoil_date)
     here, there, differs = rows["Ghé gần nhất"]
     assert (here, there, differs) == ("05/2019", "not-a-date", True)
+
+
+def test_place_price_shows_as_money_and_missing_currency_says_so() -> None:
+    from apps.location.tests.factories import make_place
+    from apps.vault.models import Currency
+
+    usd = Currency.objects.get(code="USD")
+    place = make_place("Quán hiển thị giá", price="50.000 - 80.000")
+
+    def peer_usd(record: dict[str, Any]) -> None:
+        record["module"]["row"] |= {
+            "price_low": 1_234,
+            "price_high": None,
+            "currency_id": usd.pk,
+        }
+
+    rows = _rows(ENTRY_ENTITY, place.pk, peer_usd)
+    assert rows["Giá thấp nhất"] == ("50000 VND", "12.34 USD", True)
+    assert rows["Giá cao nhất"] == ("80000 VND", "—", True)
+    assert rows["Tiền tệ"] == ("Đồng Việt Nam", "Đô la Mỹ", True)
+
+    Conflict.objects.filter(entity=ENTRY_ENTITY, entity_id=place.pk).delete()
+
+    def missing_currency(record: dict[str, Any]) -> None:
+        record["module"]["row"] |= {
+            "price_low": 1_234,
+            "price_high": None,
+            "currency_id": new_id(),
+        }
+
+    unknown_rows = _rows(ENTRY_ENTITY, place.pk, missing_currency)
+    assert unknown_rows["Giá thấp nhất"] == ("50000 VND", "1234 (đơn vị nhỏ nhất)", True)
 
 
 def test_bank_mail_name_never_shows_account_and_whole_mail_is_one_choice() -> None:

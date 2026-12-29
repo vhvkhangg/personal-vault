@@ -18,6 +18,12 @@ def country_id(code: str) -> str:
     )
 
 
+def currency_id(code: str) -> str:
+    return str(
+        next(currency.pk for currency in selectors.currencies(mode=PUBLIC) if currency.code == code)
+    )
+
+
 def make_place(
     name: str = "Phở Gió", *, now: datetime = T0, mode: PrivacyMode = PUBLIC, nsfw: bool = False,
     **fields: object,

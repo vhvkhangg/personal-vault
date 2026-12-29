@@ -1,17 +1,58 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from enum import StrEnum
 from typing import Literal, cast
 from uuid import UUID
 
-from django.db.models import Q, QuerySet
+from django.db.models import Count, Q, QuerySet
 
 from apps.location.displays import address_text as address_text
-from apps.location.models import VIETNAM_CODE, Place, PlaceStatus, PlaceType, Province, Ward
+from apps.location.models import (
+    VIETNAM_CODE,
+    VND_CODE,
+    Place,
+    PlaceStatus,
+    PlaceType,
+    Province,
+    Ward,
+)
 from apps.vault import selectors as vault
-from apps.vault.models import Country
+from apps.vault.models import Country, Currency
 from shared.privacy import PrivacyMode
 from shared.text import normalize_name
+
+
+class PriceRange(StrEnum):
+    FREE = "free"
+    UNDER_50K = "under_50k"
+    FROM_50K = "50k_100k"
+    FROM_100K = "100k_200k"
+    FROM_200K = "200k_500k"
+    FROM_500K = "500k_up"
+
+
+_PRICE_RANGES: tuple[tuple[PriceRange, str, Q], ...] = (
+    (PriceRange.FREE, "Miễn phí", Q(price_low=0)),
+    (PriceRange.UNDER_50K, "Dưới 50.000", Q(price_low__gt=0, price_low__lt=50_000)),
+    (
+        PriceRange.FROM_50K,
+        "50.000 \u2013 dưới 100.000",
+        Q(price_low__gte=50_000, price_low__lt=100_000),
+    ),
+    (
+        PriceRange.FROM_100K,
+        "100.000 \u2013 dưới 200.000",
+        Q(price_low__gte=100_000, price_low__lt=200_000),
+    ),
+    (
+        PriceRange.FROM_200K,
+        "200.000 \u2013 dưới 500.000",
+        Q(price_low__gte=200_000, price_low__lt=500_000),
+    ),
+    (PriceRange.FROM_500K, "Từ 500.000", Q(price_low__gte=500_000)),
+)
+_PRICE_RANGE_Q = {key.value: condition for key, _, condition in _PRICE_RANGES}
 
 
 class ProvinceNotFound(vault.NotFoundError):
@@ -23,7 +64,7 @@ class WardNotFound(vault.NotFoundError):
 
 
 def _place_rows() -> QuerySet[Place]:
-    return Place.objects.select_related("ward", "province", "country")
+    return Place.objects.select_related("ward", "province", "country", "currency")
 
 
 def list_places(
@@ -74,6 +115,26 @@ def place_choices(
     options = PlaceType.choices if field == "place_type" else PlaceStatus.choices
     used = set(_visible_places(mode=mode).values_list(field, flat=True).distinct())
     return [(key, str(label)) for key, label in options if key in used]
+
+
+def place_price_ranges(*, mode: PrivacyMode) -> list[tuple[str, str]]:
+    vnd = _visible_places(mode=mode).filter(currency__code=VND_CODE, price_low__isnull=False)
+    counts = vnd.aggregate(
+        **{key.value: Count("pk", filter=condition) for key, _, condition in _PRICE_RANGES}
+    )
+    return [(key.value, label) for key, label, _ in _PRICE_RANGES if counts[key.value]]
+
+
+def filter_price_range(
+    queryset: QuerySet[Place], value: str | None, *, mode: PrivacyMode
+) -> QuerySet[Place]:
+    visible = vault.visible(queryset, mode=mode)
+    if value is None:
+        return visible
+    condition = _PRICE_RANGE_Q.get(value)
+    if condition is None:
+        return visible.none()
+    return visible.filter(currency__code=VND_CODE).filter(condition)
 
 
 def province_rows() -> QuerySet[Province]:
@@ -140,4 +201,21 @@ def vietnam_country_id(*, mode: PrivacyMode) -> UUID:
     for country in countries(mode=mode):
         if country.code == VIETNAM_CODE:
             return country.pk
+    raise vault.ReferenceNotFound
+
+
+def currencies(*, mode: PrivacyMode) -> list[Currency]:
+    return cast("list[Currency]", vault.list_reference(vault.ReferenceList.CURRENCY, mode=mode))
+
+
+def get_currency(currency_id: UUID, *, mode: PrivacyMode) -> Currency:
+    return cast(
+        "Currency", vault.get_reference(vault.ReferenceList.CURRENCY, currency_id, mode=mode)
+    )
+
+
+def vnd_currency(*, mode: PrivacyMode) -> Currency:
+    for currency in currencies(mode=mode):
+        if currency.code == VND_CODE:
+            return currency
     raise vault.ReferenceNotFound

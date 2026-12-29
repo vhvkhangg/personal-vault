@@ -4,9 +4,9 @@ import pytest
 from django.test import Client
 
 from apps.location.models import Place, Province, Ward
-from apps.location.tests.factories import PRIVATE, T0, country_id, make_place
+from apps.location.tests.factories import PRIVATE, T0, country_id, currency_id, make_place
 from apps.vault import services as vault
-from apps.vault.models import NameLanguage, Tag
+from apps.vault.models import NameLanguage, SyncChange, Tag
 from shared.ids import new_id
 from tests.helpers import make_owner_client, unlock
 
@@ -281,3 +281,168 @@ def test_place_http_last_visited_on_create_patch_clear_and_refuse(
     cleared = owner.patch(detail, {"last_visited_on": ""}, content_type=JSON)
     assert cleared.status_code == 200
     assert (cleared.json()["last_visited_on"], cleared.json()["status"]) == ("", "visited")
+
+
+def test_place_http_price_create_patch_currency_and_refusals(owner: Client) -> None:
+    vnd = currency_id("VND")
+    usd = currency_id("USD")
+    kwd = currency_id("KWD")
+    message = "Giá ghi như 45.000 hoặc 50.000 - 80.000, số nhỏ đứng trước."
+
+    # Create without price: price is "" and currency is null.
+    bare = owner.post(URL, {"names": [{"text": "Chỗ trống", "language": "vi"}]}, content_type=JSON)
+    assert bare.status_code == 201
+    assert (bare.json()["price"], bare.json()["currency"]) == ("", None)
+    # Null or USD currency alone on an unpriced place stays empty.
+    for cur in (None, usd):
+        res = owner.patch(f"{URL}/{bare.json()['id']}", {"currency": cur}, content_type=JSON)
+        assert res.status_code == 200
+        assert (res.json()["price"], res.json()["currency"]) == ("", None)
+
+    # Create with price alone defaults to VND and answers grouped box text.
+    created = owner.post(
+        URL,
+        {"names": [{"text": TITLE, "language": "vi"}], "price": "50.000 - 80.000"},
+        content_type=JSON,
+    )
+    assert created.status_code == 201
+    payload = created.json()
+    assert (payload["price"], payload["currency"]) == ("50.000 - 80.000", vnd)
+    detail = f"{URL}/{payload['id']}"
+    assert owner.get(detail).json() == payload
+
+    # Patch price alone keeps VND.
+    single = owner.patch(detail, {"price": "50k"}, content_type=JSON)
+    assert single.status_code == 200
+    assert (single.json()["price"], single.json()["currency"]) == ("50.000", vnd)
+
+    # Patch currency alone: VND 50.000 -> USD keeps number (50,000.00 USD).
+    to_usd = owner.patch(detail, {"currency": usd}, content_type=JSON)
+    assert to_usd.status_code == 200
+    assert (to_usd.json()["price"], to_usd.json()["currency"]) == ("50,000.00", usd)
+
+    # Patch price alone on a USD place keeps USD.
+    four_fifty = owner.patch(detail, {"price": "4.50"}, content_type=JSON)
+    assert four_fifty.status_code == 200
+    assert (four_fifty.json()["price"], four_fifty.json()["currency"]) == ("4.50", usd)
+
+    # Patch currency alone: USD 4.50 -> VND (explicit or null) is refused with nothing written.
+    place = Place.objects.get(pk=payload["id"])
+    rev_before = place.rev
+    outbox_before = SyncChange.objects.filter(entity_id=place.pk).count()
+    for target in (vnd, None):
+        refused_vnd = owner.patch(detail, {"currency": target}, content_type=JSON)
+        assert (refused_vnd.status_code, refused_vnd.json()) == (400, {"detail": message})
+
+    # Unknown currency returns 404; null price and wrong types return 400/422; nothing written.
+    unknown = owner.patch(detail, {"currency": str(new_id())}, content_type=JSON)
+    assert (unknown.status_code, unknown.json()) == (404, {"detail": "Không tìm thấy."})
+    for bad_body in (
+        {"price": None},
+        {"price": 50_000},
+        {"currency": 123},
+        {"currency": "not-a-uuid"},
+        {"price": "80-50"},
+    ):
+        bad = owner.patch(detail, bad_body, content_type=JSON)
+        assert bad.status_code in (400, 422)
+    place.refresh_from_db()
+    assert (place.price_low, place.price_high, str(place.currency_id), place.rev) == (
+        450,
+        None,
+        usd,
+        rev_before,
+    )
+    assert SyncChange.objects.filter(entity_id=place.pk).count() == outbox_before
+
+    # USD 4.00 -> VND (explicit and via currency: null) becomes 4 VND.
+    assert owner.patch(detail, {"price": "4.00"}, content_type=JSON).status_code == 200
+    to_vnd = owner.patch(detail, {"currency": None}, content_type=JSON)
+    assert to_vnd.status_code == 200
+    assert (to_vnd.json()["price"], to_vnd.json()["currency"]) == ("4", vnd)
+
+    # Sent currency: null with a typed price on a USD place switches to VND.
+    assert (
+        owner.patch(detail, {"price": "12.50", "currency": usd}, content_type=JSON).status_code
+        == 200
+    )
+    null_with_price = owner.patch(detail, {"price": "50000", "currency": None}, content_type=JSON)
+    assert null_with_price.status_code == 200
+    assert (null_with_price.json()["price"], null_with_price.json()["currency"]) == ("50.000", vnd)
+
+    # KWD -> VND (single and range) rescales whole units, not x1000.
+    kwd_single = owner.post(
+        URL,
+        {"names": [{"text": "KWD đơn", "language": "vi"}], "price": "5.000", "currency": kwd},
+        content_type=JSON,
+    )
+    assert kwd_single.status_code == 201
+    assert kwd_single.json()["price"] == "5.000"
+    kwd_single_vnd = owner.patch(
+        f"{URL}/{kwd_single.json()['id']}", {"currency": vnd}, content_type=JSON
+    )
+    assert kwd_single_vnd.status_code == 200
+    assert (kwd_single_vnd.json()["price"], kwd_single_vnd.json()["currency"]) == ("5", vnd)
+
+    kwd_range = owner.post(
+        URL,
+        {
+            "names": [{"text": "KWD khoảng", "language": "vi"}],
+            "price": "5.000 - 12.000",
+            "currency": kwd,
+        },
+        content_type=JSON,
+    )
+    assert kwd_range.status_code == 201
+    assert kwd_range.json()["price"] == "5.000 - 12.000"
+    kwd_range_vnd = owner.patch(
+        f"{URL}/{kwd_range.json()['id']}", {"currency": vnd}, content_type=JSON
+    )
+    assert kwd_range_vnd.status_code == 200
+    assert (kwd_range_vnd.json()["price"], kwd_range_vnd.json()["currency"]) == ("5 - 12", vnd)
+
+    # Sending both price and currency is idempotent: reads the text in the new currency both times,
+    # and the second identical PATCH writes nothing.
+    kwd_both = owner.post(
+        URL,
+        {"names": [{"text": "KWD hai khóa", "language": "vi"}], "price": "5.000", "currency": kwd},
+        content_type=JSON,
+    )
+    assert kwd_both.status_code == 201
+    both_id = kwd_both.json()["id"]
+    first_both = owner.patch(
+        f"{URL}/{both_id}", {"price": "5.000", "currency": vnd}, content_type=JSON
+    )
+    assert first_both.status_code == 200
+    assert (first_both.json()["price"], first_both.json()["currency"]) == ("5.000", vnd)
+    both_row = Place.objects.get(pk=both_id)
+    both_rev = both_row.rev
+    both_outbox = SyncChange.objects.filter(entity_id=both_row.pk).count()
+    second_both = owner.patch(
+        f"{URL}/{both_id}", {"price": "5.000", "currency": vnd}, content_type=JSON
+    )
+    assert second_both.status_code == 200
+    assert (second_both.json()["price"], second_both.json()["currency"]) == ("5.000", vnd)
+    both_row.refresh_from_db()
+    assert (both_row.price_low, both_row.rev) == (5_000, both_rev)
+    assert SyncChange.objects.filter(entity_id=both_row.pk).count() == both_outbox
+
+    # Limit case: 10^13 VND -> USD refused with nothing written.
+    huge = owner.post(
+        URL,
+        {"names": [{"text": "Quán lớn", "language": "vi"}], "price": str(10**13)},
+        content_type=JSON,
+    )
+    assert huge.status_code == 201
+    huge_id = huge.json()["id"]
+    huge_row = Place.objects.get(pk=huge_id)
+    huge_rev = huge_row.rev
+    huge_refused = owner.patch(f"{URL}/{huge_id}", {"currency": usd}, content_type=JSON)
+    assert (huge_refused.status_code, huge_refused.json()) == (400, {"detail": message})
+    huge_row.refresh_from_db()
+    assert (huge_row.price_low, str(huge_row.currency_id), huge_row.rev) == (10**13, vnd, huge_rev)
+
+    # Clearing price empties currency too.
+    cleared = owner.patch(detail, {"price": ""}, content_type=JSON)
+    assert cleared.status_code == 200
+    assert (cleared.json()["price"], cleared.json()["currency"]) == ("", None)
