@@ -13,7 +13,7 @@
   - "Mở thư": `https://mail.google.com/mail/#all/<message id>`, new tab, `rel="noopener noreferrer"` (tried in the owner's Gmail on 2026-12-29: it opens the right conversation, two mails in one included). Its help text: "Không thấy thư? Tìm trong Gmail theo ngày và nơi nhận."
 - **Ledger**: change page "Nguồn: thư MB ngày 25/12/2026" (read only) and "Lần sau tự ghi" for an entry with a mail; the filter needs nothing (it lists `LedgerSource`); the button and the home box count repeats and mails together.
 - **Wallet**: `mail_tails` in the form with its help text; list and "Đối chiếu" show "3 thư của ví này đang chờ xem lại." with a link.
-- **`ledgerentry/mail/`** "Thư ngân hàng" (button in the ledger): the mails of the last 90 days without a transaction and skipped, with "Đưa lại" (then back to "Cần xem lại"); "Thư khác", the newest 50, day and subject. Empty: "Chưa có thư nào." `finance-6` puts the connection above.
+- **`ledgerentry/mail/`** "Thư ngân hàng" (button in the ledger): every mail settled without a transaction, 100 on a page, with "Đưa lại" (then back to "Cần xem lại"); "Thư khác", the newest 50, day and subject. Empty: "Chưa có thư nào." `finance-6` puts the connection above.
 - **API** (`api.py`, `schemas.py`): `GET /api/bank-mail` (waiting rows, skipped, other), `POST /api/bank-mail/{id}` `{action: record|skip|reopen, state, wallet, category, to_wallet, amount, occurred_on, note, remember}`; refusals 400 with the service's text, unknown id 404.
 
 ## Tests first
