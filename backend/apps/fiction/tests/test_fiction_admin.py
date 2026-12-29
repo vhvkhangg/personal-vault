@@ -89,6 +89,7 @@ def test_admin_form_keeps_story_fields_and_progress_after_status(admin_client: C
         "credits",
         "adaptations",
         "pv_state",
+        "entry_box",  # "Nằm trong bộ sưu tập" (`vault.entry_boxes`)
         "nsfw",
     ]
 

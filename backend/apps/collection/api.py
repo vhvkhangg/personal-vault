@@ -15,6 +15,7 @@ from apps.collection.schemas import (
     CollectionItemOut,
     CollectionOut,
     CollectionPatch,
+    HeldInOut,
     ItemIn,
     ItemPatch,
 )
@@ -24,6 +25,7 @@ from shared.privacy import nsfw_only, request_mode
 
 router = Router(tags=["collections"])
 items_router = Router(tags=["collections"])
+held_in_router = Router(tags=["collections"])  # under `/entries`: `vault` imports no module
 
 
 @router.get("", response=list[CollectionOut], summary="Collections visible in this mode")
@@ -94,6 +96,15 @@ def add_item(request: HttpRequest, entry_id: UUID, payload: ItemIn) -> Status[se
         position=payload.position,
     )
     return Status(201, selectors.view_item(item.pk, mode=mode))
+
+
+@held_in_router.get(
+    "/{entry_id}/collections",
+    response={200: list[HeldInOut], 404: ErrorOut},
+    summary="The collections that hold an entry",
+)
+def list_collections_holding(request: HttpRequest, entry_id: UUID) -> list[selectors.HeldIn]:
+    return selectors.collections_holding(entry_id, mode=request_mode(request))
 
 
 @items_router.patch(

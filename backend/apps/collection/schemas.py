@@ -31,6 +31,12 @@ class CollectionOut(EntryOut):
     item_count: int
 
 
+class HeldInOut(Schema):
+    id: UUID
+    name: str
+    filled: bool
+
+
 class ItemIn(Schema):
     entry: UUID
     note: SkipValidation[str] = ""

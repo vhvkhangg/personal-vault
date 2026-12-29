@@ -21,6 +21,7 @@ from django.test import RequestFactory
 from django.utils import translation
 
 from apps.users.models import User
+from apps.vault import entry_boxes
 from shared.privacy import REQUEST_MODE_ATTR, PrivacyMode
 from tests.helpers import make_owner_client, unlock
 from tests.test_outbox_complete import RECORD, SYNC_TABLE
@@ -721,6 +722,12 @@ def test_owner_text_never_mentions_passphrase_sync_setup_or_pv_sync_dir() -> Non
         f"{where}: {text}" for where, text in _owner_texts() if FORBIDDEN_OWNER_TERMS.search(text)
     ]
     assert offenders == []
+
+
+def test_the_boxes_on_every_entry_page_have_a_vietnamese_title() -> None:
+    titles = [box.title for box in entry_boxes.boxes()]
+    assert "Nằm trong bộ sưu tập" in titles
+    assert all(DIACRITIC.search(title) and title[0].isupper() for title in titles)
 
 
 @pytest.mark.django_db

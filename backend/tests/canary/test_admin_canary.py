@@ -34,6 +34,7 @@ from django.utils import timezone
 
 from apps.assistant.models import Chunk
 from apps.collection.models import Collection, CollectionItem
+from apps.collection.services import add_item
 from apps.fiction.models import Chapter, Fiction
 from apps.fiction.services import update_fiction
 from apps.film.models import Episode, Film
@@ -960,7 +961,7 @@ def test_with_the_pin_the_lists_show_the_canary(fixtures: Fixtures, owner: Clien
     [shown] = page.context["inline_admin_formsets"][0].formset.initial_forms
     assert CANARY in shown.initial["note"]
     # The mixed ones stay out of it, and out of the normal collection, with the PIN too.
-    assert CollectionItem.objects.filter(collection=shelf).count() == 2
+    assert CollectionItem.objects.filter(collection=shelf).count() == 3
     normal = owner.get(f"{_list_url(Collection)}{fixtures.public_collection}/change/")
     assert f"synthetic item note {CANARY}" not in normal.content.decode()
     assert f"Chú thích {CANARY}" in _send(owner, (_list_url(Media), None))[1]
@@ -971,6 +972,31 @@ def test_with_the_pin_the_lists_show_the_canary(fixtures: Fixtures, owner: Clien
         f"Chú thích {CANARY}"
         in _send(owner, (f"{_list_url(Media)}{hidden_pic.pk}/change/", None))[1]
     )
+
+
+@pytest.mark.django_db
+def test_an_entry_page_names_an_nsfw_collection_only_on_an_nsfw_entry_with_the_pin(
+    fixtures: Fixtures, owner: Client
+) -> None:
+    """Positive control of the box "Nằm trong bộ sưu tập" on the edit pages. The normal person
+    is in the NSFW collection too, in a mixed item (`factory._collections`)."""
+    [shelf] = Collection.objects.filter(nsfw=True, deleted_at__isnull=True)
+    story = Fiction.objects.filter(nsfw=True, deleted_at__isnull=True).earliest("id")
+    add_item(shelf.pk, mode=PrivacyMode.PRIVATE, entry_id=story.pk)
+    assert CollectionItem.objects.filter(collection=shelf, entry=fixtures.public_person).exists()
+    nsfw_page = f"{_list_url(Fiction)}{story.pk}/change/"
+    normal_page = f"{_list_url(Person)}{fixtures.public_person}/change/"
+    nsfw_link, normal_link = (
+        f"{_list_url(Collection)}{pk}/change/" for pk in (shelf.pk, fixtures.public_collection)
+    )
+    for with_pin in (False, True):
+        if with_pin:
+            unlock(owner)
+        status, text = _send(owner, (normal_page, None))
+        assert (status, normal_link in text, nsfw_link in text) == (200, True, False)
+        status, text = _send(owner, (nsfw_page, None))
+        named = f"Synthetic third winter collection {CANARY}" in text
+        assert (status, named, nsfw_link in text) == (200 if with_pin else 302, with_pin, with_pin)
 
 
 @pytest.mark.django_db

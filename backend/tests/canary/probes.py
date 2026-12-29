@@ -1693,6 +1693,12 @@ PROBES = [
         returns_data=True,  # its name
         mutates=True,
     ),
+    # The other way round: an entry names the collections that show it.
+    Probe(
+        endpoint=("GET", "/api/entries/{entry_id}/collections"),
+        path=f"/api/entries/{ID}/collections",
+        returns_data=True,
+    ),
     # An item shows when both ends do and have the same mark.
     Probe(
         endpoint=("GET", "/api/collections/{entry_id}/items"),
@@ -1939,8 +1945,8 @@ ENTRY_ROUTES = (
     "/api/entries/{entry_id}", "/api/entries/{entry_id}/names", "/api/entries/{entry_id}/tags",
     "/api/entries/{entry_id}/tags/{tag_id}", "/api/entries/{entry_id}/trash",
     "/api/entries/{entry_id}/rating", "/api/entries/{entry_id}/favorite",
-    "/api/entries/{entry_id}/nsfw", "/api/trash/{entry_id}",
-    "/api/trash/{entry_id}/restore",
+    "/api/entries/{entry_id}/nsfw", "/api/entries/{entry_id}/collections",
+    "/api/trash/{entry_id}", "/api/trash/{entry_id}/restore",
 )  # fmt: skip
 ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {
     **dict.fromkeys(ENTRY_ROUTES, (Entry,)),

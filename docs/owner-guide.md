@@ -243,7 +243,8 @@ Muốn thôi hẳn trên cả hai máy thì gỡ quyền của app ở trang tà
   B, C. Để trống Thứ tự thì mục mới đứng cuối. Tick **Xóa** để bỏ mục khỏi bộ sưu tập
   (truyện hay phim đó vẫn còn).
 - Một mục chỉ có một lần trong mỗi bộ sưu tập, nhưng có thể nằm trong nhiều bộ sưu tập.
-  Bộ sưu tập không chứa bộ sưu tập khác.
+  Bộ sưu tập không chứa bộ sưu tập khác. Trang của từng truyện, phim, địa điểm… có dòng **Nằm trong bộ sưu tập**,
+  bấm vào tên để mở bộ sưu tập đó.
 - Bộ sưu tập thường và NSFW tách riêng: bộ thường chỉ chứa mục thường, bộ NSFW chỉ chứa mục NSFW. Muốn tạo bộ
   NSFW thì bấm **Mở NSFW**, thêm bộ sưu tập và tick **NSFW**. Đổi dấu NSFW của một mục thì app tự lấy nó ra khỏi bộ
   sưu tập khác loại và báo cho bạn. Mục bỏ vào thùng rác cũng biến khỏi bộ sưu tập; khôi phục thì nó trở lại gần chỗ

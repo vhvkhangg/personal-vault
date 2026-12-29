@@ -8,7 +8,7 @@ The architecture test lists the shared pieces other apps may import (ADR-0005).
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlencode
 from uuid import UUID
@@ -27,7 +27,7 @@ from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.utils.translation import gettext_lazy
 
-from apps.vault import delete_guards, selectors, services
+from apps.vault import delete_guards, entry_boxes, selectors, services
 from apps.vault.kinds import can_be_nsfw
 from apps.vault.models import NAME_MAX_LENGTH, Entry
 from apps.vault.selectors import PRIMARY_NAME
@@ -442,6 +442,32 @@ class FormModeMixin(_EntryAdminBase):
         return form
 
 
+def _box_line(title: str, content: str) -> Callable[[Entry], str]:
+    """A read-only field for Django's form page, whose content is already read."""
+
+    @admin.display(description=title)
+    def entry_box(obj: Entry) -> str:
+        return content
+
+    return entry_box
+
+
+def _add_entry_boxes(page: Any, entry: Entry, *, mode: PrivacyMode) -> None:
+    """The boxes of `entry_boxes` after the module's own fields, before the NSFW box. Only the
+    page (Django's `AdminForm`) gets them, never the form: a save neither reads nor checks them."""
+    lines = [
+        _box_line(box.title, content)
+        for box in entry_boxes.boxes()
+        if (content := box.read(entry, mode)) is not None
+    ]
+    *before, (title, options) = page.fieldsets
+    fields = list(options["fields"])
+    at = fields.index(NSFW_FIELD) if NSFW_FIELD in fields else len(fields)
+    fields[at:at] = lines
+    page.fieldsets = [*before, (title, {**options, "fields": fields})]
+    page.readonly_fields = [*page.readonly_fields, *lines]
+
+
 class EntryAdminMixin(StaleFormMixin, FormModeMixin):
     """Mixed into a module's `ModelAdmin` before it (`class X(EntryAdminMixin, Base)`)."""
 
@@ -476,9 +502,11 @@ class EntryAdminMixin(StaleFormMixin, FormModeMixin):
         self, request: HttpRequest, context: dict[str, Any], add: bool = False,
         change: bool = False, form_url: str = "", obj: Any = None,
     ) -> Any:  # fmt: skip
-        """The button "Bản cũ" (`admin/change_form.html`): the backups to compare the entry with."""
+        """The button "Bản cũ" (`admin/change_form.html`): the backups to compare the entry with;
+        and the boxes other modules add (`entry_boxes`)."""
         if obj is not None:
             context["old_versions_url"] = reverse("admin:sync_old_entry", args=[obj.pk])
+            _add_entry_boxes(context["adminform"], obj, mode=request_mode(request))
         return super().render_change_form(request, context, add, change, form_url, obj)
 
     # Pattern: Template Method — the module writes its own fields, then the kit writes the extras.

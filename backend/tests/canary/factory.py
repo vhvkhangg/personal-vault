@@ -409,6 +409,7 @@ def _collections(fixtures: Fixtures, *, hidden_entry: UUID, trashed_entry: UUID)
         (second, hidden_entry),  # mixed
         (hidden, hidden_entry),
         (hidden, visible),  # mixed
+        (hidden, fixtures.public_person),  # mixed, on an entry that has an admin page
         (trashed, hidden_entry),
     ):
         entry = Entry.objects.get(pk=entry_id)

@@ -140,6 +140,8 @@ order typed; rows with no number go last, in the order typed. The result is numb
   each with its rank (1, 2, 3… among those this mode sees), the entry's id, primary name,
   kind and kind label, and the note. `get_item(item_id, *, mode)`: hidden end, trashed
   end or missing → not found.
+- `collections_holding(entry_id, *, mode)`: the collections whose page shows this entry, by name; the box
+  "Nằm trong bộ sưu tập" of every entry's page ([small-gaps.md](small-gaps.md) → 3).
 - `addable_entries(*, mode, nsfw)`: what the admin's Mục list offers (live entries this mode
   sees with that mark, `None` for both, collections excluded, Vietnamese name order).
 - Search: module search `module="collection"`; the search source adds the description,

@@ -13,6 +13,7 @@ from ninja.security import django_auth
 
 from apps.assistant import answers
 from apps.assistant.api import assistant_router
+from apps.collection.api import held_in_router
 from apps.collection.api import items_router as collection_items_router
 from apps.collection.api import router as collections_router
 from apps.feed.api import feed_router
@@ -108,6 +109,7 @@ api.add_router("/bank-mail", bank_mail_router)
 api.add_router("/notes", notes_router)
 api.add_router("/collections", collections_router)
 api.add_router("/collection-items", collection_items_router)
+api.add_router("/entries", held_in_router)
 api.add_router("/media", media_router)
 api.add_router("/places", places_router)
 api.add_router("/provinces", provinces_router)

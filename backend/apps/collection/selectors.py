@@ -13,6 +13,7 @@ from apps.collection.models import Collection, CollectionItem
 from apps.vault import selectors as vault
 from apps.vault.models import Entry
 from shared.privacy import PrivacyMode
+from shared.text import vietnamese_sort_key
 
 ITEM_ENDS = ("collection", "entry")
 ITEM_COUNT = "item_count"
@@ -45,6 +46,15 @@ class ItemView:
     rank: int
     note: str
     entry: EntryRef
+
+
+@dataclass(frozen=True)
+class HeldIn:
+    """A collection that holds the entry asked about."""
+
+    id: UUID
+    name: str
+    filled: bool  # it fills itself by conditions
 
 
 def item_rows(*, mode: PrivacyMode) -> QuerySet[CollectionItem]:
@@ -132,6 +142,18 @@ def view_item(item_id: UUID, *, mode: PrivacyMode) -> ItemView:
         if view.id == item_id:
             return view
     raise CollectionItemNotFound
+
+
+def collections_holding(entry_id: UUID, *, mode: PrivacyMode) -> list[HeldIn]:
+    """The collections whose page shows this entry, by name; a hidden or trashed entry is
+    not found."""
+    vault.get_entry(entry_id, mode=mode)
+    holding = item_rows(mode=mode).filter(entry_id=entry_id).order_by().values("collection_id")
+    rows = vault.entry_rows(Collection.objects.filter(pk__in=holding), mode=mode)
+    held = [
+        HeldIn(row.pk, getattr(row, vault.PRIMARY_NAME, None) or "", filled=False) for row in rows
+    ]
+    return sorted(held, key=lambda one: (vietnamese_sort_key(one.name), one.id))
 
 
 def addable_entries(*, mode: PrivacyMode, nsfw: bool | None) -> list[Entry]:

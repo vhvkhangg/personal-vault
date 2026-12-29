@@ -91,6 +91,7 @@ ALLOWED_NAMES = {
         "register_restore",
     },  # a module guards its entries against deletion or restore
     "apps.vault.mark_hooks": {"register"},  # a module follows a change of the NSFW mark
+    "apps.vault.entry_boxes": {"register"},  # a module adds a box to every entry's page
     "apps.vault.name_keepers": {"register"},  # a module keeps the old name of a renamed entry
     "apps.vault.received_records": {"register"},  # sync reports whether an id was ever received
     "apps.vault.search_sources": {"register"},  # a module adds its text to search
@@ -1136,7 +1137,7 @@ def test_vault_imports_no_other_app() -> None:
 # dependency only runs work app -> people and film -> fiction (docs/modules/people.md →
 # Slice 5): a cycle would make every work app need every other.
 FORBIDDEN_APP_IMPORTS = {
-    "media": {"location"},
+    "media": {"location", "knowledge"},  # both show their pictures through `media`
     "finance": {"fiction", "film", "people"},
     "people": {"fiction", "film"},
     "fiction": {"film"},

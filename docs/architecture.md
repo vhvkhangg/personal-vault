@@ -73,14 +73,15 @@ flowchart BT
   The exceptions are named, each with its reason, in `ALLOWED_NAMES` of
   `backend/tests/test_architecture.py`: the shared base records and enums of
   `vault.models`, the shared schemas and admin kit, the registries (`vault.kinds`,
-  `vault.index_hooks`, `vault.record_checks`, `sync.hooks`,
+  `vault.index_hooks`, `vault.record_checks`, `vault.mark_hooks`, `vault.name_keepers`,
+  `vault.entry_boxes`, `sync.hooks`,
   `assistant.entry_sources`, the portability exporters and importers) and
   `people.imports` (the credit columns of the CSV/JSON import,
   [modules/portability.md](modules/portability.md)).
 - `vault` and `shared` never import feature apps.
 - Feature apps may depend on each other in one direction only, never in a cycle: today
   `fiction` and `film` → `people` (credits), `film` → `fiction` (adapted from), and
-  `location` → `media` (a place's photos).
+  `location` and `knowledge` → `media` (the photos of a place, the pictures of a note).
   `backend/tests/test_architecture.py` forbids the reverse.
 - Cross-cutting apps never import feature apps. Feature apps register their handlers
   (exporter, RAG source) into the cross-cutting app's registry in `AppConfig.ready()`

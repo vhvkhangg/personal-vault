@@ -99,7 +99,8 @@ def test_source_add_and_new_address_fetch_after_save_and_keep_failure_warning(
     change = f"{SOURCES}{feed.pk}/change/"
     change_page = owner.get(change)
     editor = change_page.context["adminform"]
-    assert set(editor.readonly_fields) == {"checked", "result", "item_count"}
+    read_only = {getattr(field, "__name__", field) for field in editor.readonly_fields}
+    assert read_only == {"checked", "result", "item_count", "entry_box"}  # `vault.entry_boxes`
     renamed = owner.post(
         change, {**form_token(change_page), "name": "Nguồn đổi tên", "url": f" {FEED_URL} "}
     )
