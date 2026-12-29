@@ -86,7 +86,7 @@ Highlights, tasks and footnotes are new in the shared renderer, so the Reader sh
 **Links.** `[[Tiêu đề]]`, `[[Tiêu đề|chữ hiện ra]]`, `[[Tiêu đề#Mục nhỏ]]`, as in Obsidian. Only to notes. Not inside code.
 - Matched as names are compared (case and punctuation do not count, accents do): first the titles, then the other names of notes. A trashed note is not found.
 - Shown with the note's title of now when no text is given. None found: grey, "Chưa có ghi chú này". Several with that title: the most recently updated one, and the note's page says so.
-- **A changed title breaks no link**: when another note links to the old title, it stays as another name of the note ("Tên khác"), and the owner reads "Giữ tên cũ làm tên khác vì có {n} ghi chú đang liên kết tới." No text of another note is rewritten (it would make conflicts between the two machines). A new note given that old title takes the links over.
+- **A changed title breaks no link**: when a note links to the old title (the note itself too), it stays as another name of the note ("Tên khác"), and the owner reads "Giữ tên cũ làm tên khác vì có {n} ghi chú đang liên kết tới." No text of another note is rewritten (it would make conflicts between the two machines). A new note given that old title takes the links over, and so does one that already has it. Known limit: a link written on one machine and the rename made on the other before they synced: the old title is gone, and the link shows "Chưa có ghi chú này".
 - `knowledge.NoteLink` (note, normalised target, order) is worked out from the body at every write and received record; local, not synced.
 
 **Pictures in the text.** `![chú thích](anh:<last 12 characters of the picture's id>)`; only pictures of the same note; the text in brackets is shown under it, empty: the picture's own caption.
@@ -170,7 +170,7 @@ Places take and answer `price` (text) and `currency`. Collections take `rule` wh
 |:---|:---|
 | Giá | Cho một người, một vé hoặc một đêm. Ví dụ: 45.000 hoặc 50.000 - 80.000. |
 | Tọa độ | (as now, then) Dán cả link dài của Google Maps cũng được. |
-| Nội dung (note) | (as now, then) Dùng được cú pháp Obsidian: [[Tiêu đề]] để liên kết sang ghi chú khác, ==tô sáng==, - [ ] việc cần làm, > [!note] khung ghi chú. Chèn ảnh: thêm ảnh trước, rồi bấm “Chép mã chèn”. |
+| Nội dung (note) | Viết bằng markdown, ví dụ: ## Tiêu đề nhỏ, - gạch đầu dòng, **chữ đậm**. Để trống được. Lưu xong, bấm “Xem trình bày” để xem bản đã trình bày. Dùng được cú pháp Obsidian: [[Tiêu đề]] để liên kết sang ghi chú khác, ==tô sáng==, - [ ] việc cần làm, > [!note] khung ghi chú. Chèn ảnh: thêm ảnh trước, rồi bấm “Chép mã chèn”. |
 | Cách xếp mục | Tạo xong không đổi được. Tự đầy: app tự đưa vào mọi mục hợp điều kiện. |
 | Chú thích | Ví dụ: Bàn cạnh cửa sổ. Tối đa 300 ký tự. (add page: Dùng cho mọi ảnh lần này; sửa từng ảnh sau.) |
 

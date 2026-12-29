@@ -1,0 +1,24 @@
+{% extends "admin/base_site.html" %}
+{% load i18n static %}
+{% block title %}Ghi chú{% endblock %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'vault/markdown.css' %}">{% endblock %}
+
+{% block breadcrumbs %}
+  <ol class="breadcrumbs">
+    <li><a href="{% url 'admin:index' %}">{% translate 'Home' %}</a></li>
+    <li><a href="{% url 'admin:app_list' app_label='knowledge' %}">Ghi chú</a></li>
+    <li><a href="{% url 'admin:knowledge_note_changelist' %}">Ghi chú</a></li>
+    <li aria-current="page">Xem trình bày</li>
+  </ol>
+{% endblock %}
+
+{% block content %}
+<article class="reader-page" style="max-width: 760px;">
+  <h1>{{ note_title }}</h1>
+  <p><a href="{% url 'admin:knowledge_note_change' note_id %}">Sửa ghi chú</a></p>
+  <div class="reader-html">
+    {% if html %}{{ html|safe }}{% else %}<p>Ghi chú này chưa có nội dung.</p>{% endif %}
+  </div>
+</article>
+{% include "knowledge/_links.html" %}
+{% endblock %}

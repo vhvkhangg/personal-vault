@@ -25,6 +25,7 @@ NOT_SYNCED = frozenset(
         "feed.fetchstate",
         "feed.item",
         "finance.mailreading",
+        "knowledge.notelink",
         "location.province",
         "location.ward",
         "reader.page",

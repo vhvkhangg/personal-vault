@@ -1639,6 +1639,8 @@ PROBES = [
         differential_ignore=("id",),  # new on every call
     ),
     shown(endpoint=("GET", "/api/notes/{entry_id}"), path=f"/api/notes/{ID}"),
+    # One of them links to the name of a hidden story (`factory._knowledge_notes`).
+    shown(endpoint=("GET", "/api/notes/{entry_id}/page"), path=f"/api/notes/{ID}/page"),
     shown(
         endpoint=("PATCH", "/api/notes/{entry_id}"),
         path=f"/api/notes/{ID}",
@@ -1968,6 +1970,7 @@ ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {
     "/api/ledger/{entry_id}": (LedgerEntry,),
     "/api/categories/{category_id}": (Category,),
     "/api/notes/{entry_id}": (Note,),
+    "/api/notes/{entry_id}/page": (Note,),
     "/api/places/{entry_id}": (Place,),
     "/api/places/nearby": (Place,),
     "/api/feed/sources/{entry_id}": (Source,),

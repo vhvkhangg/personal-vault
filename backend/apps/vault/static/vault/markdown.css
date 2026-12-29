@@ -1,0 +1,31 @@
+/* Laid-out Markdown (shared/markdown/render.py): the Reader's pages and the notes. */
+.reader-page { min-width: 0; overflow-wrap: anywhere; }
+.reader-page .reader-html { margin-top: 1.5rem; line-height: 1.6; }
+.reader-html pre, .reader-html table { max-width: 100%; overflow: auto; }
+.reader-html table { display: block; }
+.reader-html .missing-link, .reader-html .missing-heading { text-decoration: underline dotted; }
+.reader-html .missing-link, .reader-html .file-link, .reader-html .file-embed, .reader-html .remote-image { color: var(--body-quiet-color); }
+.reader-html .embed-link { font-style: italic; }
+.reader-html .math, .reader-html .mermaid { font-family: monospace; background: var(--darkened-bg); }
+.reader-html .math-inline { padding: .1rem .25rem; }
+.reader-html .math-block { display: block; }
+.reader-html .math-block, .reader-html .mermaid { padding: .75rem; white-space: pre-wrap; }
+/* The renderer's <hr> is the line above the footnotes. */
+.reader-html .footnotes { margin-top: .75rem; font-size: .85em; }
+.reader-html .callout {
+  --callout-color: #4a8ad0;
+  margin: .8rem 0;
+  padding: .6rem .85rem;
+  border-inline-start: .25rem solid var(--callout-color);
+  border-radius: .25rem;
+  background: color-mix(in srgb, var(--callout-color) 12%, var(--body-bg));
+}
+.reader-html .callout:is([data-callout="abstract"], [data-callout="summary"], [data-callout="tldr"]) { --callout-color: #19a9c5; }
+.reader-html .callout:is([data-callout="tip"], [data-callout="hint"], [data-callout="important"]) { --callout-color: #1b9e8a; }
+.reader-html .callout:is([data-callout="success"], [data-callout="check"], [data-callout="done"]) { --callout-color: #3a9d55; }
+.reader-html .callout:is([data-callout="question"], [data-callout="help"], [data-callout="faq"], [data-callout="warning"], [data-callout="caution"], [data-callout="attention"]) { --callout-color: #d18526; }
+.reader-html .callout:is([data-callout="failure"], [data-callout="fail"], [data-callout="missing"], [data-callout="danger"], [data-callout="error"], [data-callout="bug"]) { --callout-color: #ca5458; }
+.reader-html .callout[data-callout="example"] { --callout-color: #9563ce; }
+.reader-html .callout:is([data-callout="quote"], [data-callout="cite"]) { --callout-color: #858991; }
+.reader-html .callout-title { font-weight: bold; }
+.reader-html summary.callout-title { cursor: pointer; }

@@ -10,7 +10,7 @@ from uuid import UUID
 
 from django.db import IntegrityError, transaction
 
-from apps.vault import adapters
+from apps.vault import adapters, name_keepers
 from apps.vault.models import (
     DUPLICATE_NAME_MESSAGE,
     NAME_MAX_LENGTH,
@@ -103,7 +103,8 @@ def add_name(
 
 @transaction.atomic
 def rename_entry(entry_id: UUID, *, mode: PrivacyMode, now: datetime, text: str) -> EntryName:
-    """Replace the primary name, promoting an existing alias when it matches."""
+    """Replace the primary name, promoting an existing alias when it matches. The old name
+    goes, unless the entry's module still needs it (`name_keepers`)."""
     entry = get_entry(entry_id, mode=mode)
     cleaned, normalized = _checked_name(text)
     names = list_names(entry_id, mode=mode)
@@ -121,7 +122,7 @@ def rename_entry(entry_id: UUID, *, mode: PrivacyMode, now: datetime, text: str)
 
     if not name.is_primary:
         _make_primary(name)
-        if primary is not None:
+        if primary is not None and not name_keepers.keeps(entry.kind, entry.pk, primary.normalized):
             primary.delete()  # the deletion trigger drops the old name's index rows
     save_with_stamp(entry, now=now, fields=[])
     return name

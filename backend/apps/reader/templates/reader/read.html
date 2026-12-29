@@ -1,7 +1,7 @@
 {% extends "admin/base_site.html" %}
 {% load static vault_search %}
 {% block title %}Đọc vault{% endblock %}
-{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'reader/reader.css' %}">{% endblock %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'vault/markdown.css' %}"><link rel="stylesheet" href="{% static 'reader/reader.css' %}">{% endblock %}
 {% block extrahead %}{{ block.super }}<script src="{% static 'reader/preview.js' %}" defer></script>{% endblock %}
 {% block breadcrumbs %}
 <div class="breadcrumbs">

@@ -1,0 +1,9 @@
+{% for shared in shared_titles %}
+  <p>Có {{ shared.count }} ghi chú cùng tên “{{ shared.name }}”; liên kết mở ghi chú sửa gần nhất.</p>
+{% endfor %}
+{% if links %}
+  <p>Liên kết tới: {% for note in links %}<a href="{% url 'admin:knowledge_note_read' note.id %}">{{ note.title|default:"—" }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}</p>
+{% endif %}
+{% if backlinks %}
+  <p>Được nhắc tới trong: {% for note in backlinks %}<a href="{% url 'admin:knowledge_note_read' note.id %}">{{ note.title|default:"—" }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}</p>
+{% endif %}

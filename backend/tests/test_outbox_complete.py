@@ -84,6 +84,7 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "finance.bankmail": RECORD,
     "finance.mailreading": (NOT_SYNCED, "this machine's Gmail reading state and last error"),
     "knowledge.note": ENTRY,
+    "knowledge.notelink": (NOT_SYNCED, "worked out from the note's text on each machine"),
     "feed.source": ENTRY,
     "feed.article": ENTRY,
     "feed.item": (

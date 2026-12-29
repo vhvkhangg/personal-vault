@@ -32,6 +32,22 @@ class RenderLink:
     state: LinkState
     page_id: str | None = None
     heading: int | None = None
+    title: str | None = None  # stands in place of the typed target when the link has no alias
+
+
+@dataclass(frozen=True)
+class RenderTexts:
+    """The words around links and files. The defaults are the Reader's."""
+
+    missing_page: str = "Không có trang này"
+    missing_heading: str = "Trang có, heading không có"
+    other_file: str = "Tệp không phải trang; mở trong Obsidian để xem."
+    remote_image: str = "Ảnh ngoài vault, app không tải."
+    file_embed: str = "Tệp {name}: mở trong Obsidian để xem."
+    embed_mark: str = ""  # after the link to an embedded page
+
+
+READER_TEXTS = RenderTexts()
 
 
 class _DisplayMarkdown(MarkdownIt):
@@ -45,18 +61,17 @@ _DISPLAY = configure_markdown(_DisplayMarkdown("commonmark", {"html": True}))
 _BLOCKED_SCHEME = re.compile(r"\b(?:javascript|vbscript|file|data):", re.IGNORECASE)
 
 
-def _file_embed(target: str) -> str:
-    return f'<span class="file-embed">Tệp {escape(target)}: mở trong Obsidian để xem.</span>'
+def _file_embed(target: str, texts: RenderTexts) -> str:
+    return f'<span class="file-embed">{escape(texts.file_embed.format(name=target))}</span>'
 
 
-def _vault_link(link: RenderLink, page_id: str, *, embed: bool) -> tuple[str, str]:
+def _vault_link(
+    link: RenderLink, page_id: str, texts: RenderTexts, *, embed: bool
+) -> tuple[str, str]:
     if link.state == LinkState.MISSING_PAGE:
-        return '<span class="missing-link" title="Không có trang này">', "</span>"
+        return f'<span class="missing-link" title="{escape(texts.missing_page)}">', "</span>"
     if link.state == LinkState.OTHER_FILE:
-        return (
-            '<span class="file-link" title="Tệp không phải trang; mở trong Obsidian để xem.">',
-            "</span>",
-        )
+        return f'<span class="file-link" title="{escape(texts.other_file)}">', "</span>"
     if link.page_id is None:
         raise ValueError("A link to an indexed page requires its id")
     href = link.page_id
@@ -64,10 +79,11 @@ def _vault_link(link: RenderLink, page_id: str, *, embed: bool) -> tuple[str, st
     title = ""
     if link.state == LinkState.MISSING_HEADING:
         css += " missing-heading"
-        title = ' title="Trang có, heading không có"'
+        title = f' title="{escape(texts.missing_heading)}"'
     elif link.heading is not None:
         href = f"{'' if href == page_id else href}#h-{link.heading}"
-    return f'<a href="{escape(href)}" class="{css}"{title}>', "</a>"
+    mark = escape(texts.embed_mark) if embed else ""
+    return f'<a href="{escape(href)}" class="{css}"{title}>', f"</a>{mark}"
 
 
 def link_text(target: str, heading: str, alias: str) -> str:
@@ -80,9 +96,9 @@ def _wiki(
     token = tokens[idx]
     parsed, link = token.meta["render_link"]
     if parsed.embed and link.state == LinkState.OTHER_FILE:
-        return _file_embed(parsed.target)
-    text = link_text(parsed.target, parsed.heading, token.meta["alias"])
-    opening, closing = _vault_link(link, env["page_id"], embed=parsed.embed)
+        return _file_embed(parsed.target, env["texts"])
+    text = link_text(link.title or parsed.target, parsed.heading, token.meta["alias"])
+    opening, closing = _vault_link(link, env["page_id"], env["texts"], embed=parsed.embed)
     return f"{opening}{escape(text)}{closing}"
 
 
@@ -98,11 +114,10 @@ def _image(
 ) -> str:
     token = tokens[idx]
     if indexed := token.meta.get("render_link"):
-        return _file_embed(indexed[0].target)
+        return _file_embed(indexed[0].target, env["texts"])
     alt = renderer.renderInlineAsText(token.children or [], options, env)
-    return (
-        f'<span class="remote-image" title="Ảnh ngoài vault, app không tải.">{escape(alt)}</span>'
-    )
+    title = escape(env["texts"].remote_image)
+    return f'<span class="remote-image" title="{title}">{escape(alt)}</span>'
 
 
 def _literal(
@@ -124,20 +139,20 @@ def _literal(
     return f"<pre><code{css}>{content}</code></pre>\n"
 
 
-def _link_markup(token: Token, page_id: str) -> tuple[str, str]:
+def _link_markup(token: Token, page_id: str, texts: RenderTexts) -> tuple[str, str]:
     if indexed := token.meta.get("render_link"):
-        return _vault_link(indexed[1], page_id, embed=False)
+        return _vault_link(indexed[1], page_id, texts, embed=False)
     address = str(token.attrGet("href") or "")
     if _scheme(address) in WEB_SCHEMES:
         return f'<a href="{escape(address)}" class="external-link" target="_blank">', "</a>"
     return "", ""
 
 
-def _render_links(children: list[Token], page_id: str) -> None:
+def _render_links(children: list[Token], page_id: str, texts: RenderTexts) -> None:
     closings: list[str] = []
     for child in children:
         if child.type == "link_open":
-            opening, closing = _link_markup(child, page_id)
+            opening, closing = _link_markup(child, page_id, texts)
             child.type, child.content = "html_inline", opening
             closings.append(closing)
         elif child.type == "link_close":
@@ -167,7 +182,9 @@ def _footnotes(tokens: list[Token]) -> list[tuple[str, list[int] | None, str]]:
     return [(token.type, token.map, token.content) for token in notes]
 
 
-def render_page(text: str, *, page_id: str, links: Sequence[RenderLink]) -> str:
+def render_page(
+    text: str, *, page_id: str, links: Sequence[RenderLink], texts: RenderTexts = READER_TEXTS
+) -> str:
     tokens, indexed = _render_tokens(normalize("NFC", text.removeprefix("\ufeff")))
     if len(indexed) != len(links):
         raise ValueError(f"Expected {len(indexed)} indexed links, received {len(links)}")
@@ -179,9 +196,10 @@ def render_page(text: str, *, page_id: str, links: Sequence[RenderLink]) -> str:
             heading += 1
             token.attrSet("id", f"h-{heading}")
         elif token.type == "inline" and token.children:
-            _render_links(token.children, page_id)
+            _render_links(token.children, page_id, texts)
     display = transform([token for token in tokens if token.type != "front_matter"])
-    html = MARKDOWN.renderer.render(display, MARKDOWN.options, {"page_id": page_id})
+    env = {"page_id": page_id, "texts": texts}
+    html = MARKDOWN.renderer.render(display, MARKDOWN.options, env)
     return sanitize_html(html).strip()
 
 

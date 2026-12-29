@@ -42,9 +42,8 @@ Vietnamese, one message per rule, the same text in the API.
   - **Tiêu đề** (the primary name, prefilled when editing): help "Ví dụ: Cách pha cà
     phê phin. Hai ghi chú trùng tiêu đề vẫn lưu được." Empty or invalid → the vault's
     name message (`InvalidName`).
-  - **Nội dung** (a large text box, 20 lines): help "Viết bằng markdown, ví dụ: ## Tiêu
-    đề nhỏ, - gạch đầu dòng, **chữ đậm**. Để trống được. Admin hiện nguyên văn; bản
-    trình bày đẹp có ở giao diện sau." Too long → "Nội dung dài quá 200 000 ký tự. Hãy
+  - **Nội dung** (a large text box, 20 lines): help: [small-gaps.md](small-gaps.md) → Texts.
+    Too long → "Nội dung dài quá 200 000 ký tự. Hãy
     tách thành nhiều ghi chú."
   - **Tag**: check boxes grouped under each tag group name, groups and tags in their
     usual order; only tags this mode sees. Help "Thêm tag mới ở Dữ liệu chung → Tag.
@@ -105,10 +104,10 @@ the trash keep their existing vault endpoints and services.
 | POST | `/api/notes` | Create `{names, body}`; refused under `/api/nsfw/` |
 | GET | `/api/notes/{id}` | Detail: the entry fields and `body` (raw markdown; names and tags via `/api/entries/{id}/…`) |
 | PATCH | `/api/notes/{id}` | Change `{body}` |
+| GET | `/api/notes/{id}/page` | The note laid out, its links and backlinks ([small-gaps.md](small-gaps.md) → 2) |
 
-The API returns the body as written; whoever renders it (the UI, Phase 9) sanitises it
-with nh3 (brief §12). Nothing renders markdown in this slice; the admin shows the text in
-a text box, which escapes it.
+`body` is the text as written. "Xem trình bày" and `/page` lay it out with the Reader's renderer,
+which sanitises with nh3 (brief §12); links between notes: [small-gaps.md](small-gaps.md) → 2.
 
 ## Export
 `notes.md`, title "Ghi chú": Tiêu đề · Tên khác · Tag · Yêu thích · Cập nhật
@@ -150,7 +149,7 @@ canary over every endpoint; `SYNC_TABLE` and the owner-text checks cover the new
   ready.
 
 Decisions (owner, 2026-12-13): the Phase 7 order in the roadmap; a title is required;
-the admin shows raw markdown until the UI; no rating on notes, ★ Yêu thích instead; seed
+the admin's box shows raw markdown; no rating on notes, ★ Yêu thích instead; seed
 the tag group "Chủ đề". Claude (2026-12-13): title, tags and Yêu thích editable in the
 note admin through two new vault services, since a tagged note module the owner cannot
 tag in admin would be a dead end. Settled in the build: `Note.entry_ptr` has

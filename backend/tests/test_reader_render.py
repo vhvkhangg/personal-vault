@@ -1,5 +1,6 @@
 import re
 import time
+from typing import Any
 
 import pytest
 from hypothesis import given
@@ -68,6 +69,76 @@ def test_render_represents_each_vault_link_state(
     assert expected in result
     if state in {"missing_page", "other_file"}:
         assert "href=" not in result
+
+
+EVERY_WORDING = (
+    "[[Lost]] [[Page#Gone]] [x](a.pdf) ![x](https://example.com/a.png) ![[a.png]] "
+    "![[Page]] ![[Page#Gone]] ![[Lost]]"
+)
+
+
+def _every_wording(**more: Any) -> str:
+    missing = markdown.RenderLink(markdown.LinkState.MISSING_PAGE)
+    no_heading = markdown.RenderLink(markdown.LinkState.MISSING_HEADING, TARGET)
+    other = markdown.RenderLink(markdown.LinkState.OTHER_FILE)
+    page = markdown.RenderLink(markdown.LinkState.RESOLVED, TARGET)
+    links = [missing, no_heading, other, other, page, no_heading, missing]
+    return markdown.render_page(EVERY_WORDING, page_id=PAGE, links=links, **more)
+
+
+def _expected_wordings(texts: tuple[str, str, str, str, str, str]) -> str:
+    missing, heading, other, image, file, mark = texts
+    gone = f'missing-heading" title="{heading}" rel="noopener noreferrer">Page &gt; Gone</a>'
+    lost = f'<span class="missing-link" title="{missing}">Lost</span>'
+    return (
+        f'<p>{lost} <a href="{TARGET}" class="internal-link {gone} '
+        f'<span class="file-link" title="{other}">x</span> '
+        f'<span class="remote-image" title="{image}">x</span> '
+        f'<span class="file-embed">{file}</span> '
+        f'<a href="{TARGET}" class="internal-link embed-link" rel="noopener noreferrer">Page</a>'
+        f'{mark} <a href="{TARGET}" class="internal-link embed-link {gone}{mark} {lost}</p>'
+    )
+
+
+def test_render_uses_the_words_of_the_reader_unless_told_others() -> None:
+    assert _every_wording() == _expected_wordings(
+        (
+            "Không có trang này",
+            "Trang có, heading không có",
+            "Tệp không phải trang; mở trong Obsidian để xem.",
+            "Ảnh ngoài vault, app không tải.",
+            "Tệp a.png: mở trong Obsidian để xem.",
+            "",
+        )
+    )
+    others = markdown.RenderTexts(
+        missing_page="Một",
+        missing_heading="Hai",
+        other_file="Ba",
+        remote_image="Bốn",
+        file_embed="Năm {name}",
+        embed_mark=" (sáu)",
+    )
+    assert _every_wording(texts=others) == _expected_wordings(
+        ("Một", "Hai", "Ba", "Bốn", "Năm a.png", " (sáu)")
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("[[Old]]", "New &lt;1&gt;"),
+        ("[[Old#Part]]", "New &lt;1&gt; &gt; Part"),
+        ("[[Old|word]]", "word"),
+        ("![[Old]]", "New &lt;1&gt;"),
+        ("[word](Old.md)", "word"),
+    ],
+)
+def test_render_puts_the_title_of_a_link_in_place_of_the_typed_target(
+    source: str, expected: str
+) -> None:
+    link = markdown.RenderLink(markdown.LinkState.RESOLVED, TARGET, title="New <1>")
+    assert f">{expected}</a>" in markdown.render_page(source, page_id=PAGE, links=[link])
 
 
 @pytest.mark.parametrize("url", ["https://example.com/a", "data:image/png;base64,aaaa"])

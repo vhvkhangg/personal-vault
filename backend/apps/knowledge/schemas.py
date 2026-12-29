@@ -1,6 +1,9 @@
+from uuid import UUID
+
 from ninja import Schema
 from pydantic import ConfigDict, Field
 
+from apps.knowledge.selectors import LinkedNote
 from apps.vault.schemas import EntryOut, NameIn
 
 
@@ -19,3 +22,18 @@ class NotePatch(Schema):
 
 class NoteOut(EntryOut):
     body: str
+
+
+class LinkedNoteOut(Schema):
+    id: UUID
+    name: str
+
+    @staticmethod
+    def resolve_name(note: LinkedNote) -> str:
+        return note.title
+
+
+class NotePageOut(Schema):
+    html: str
+    links: list[LinkedNoteOut]
+    backlinks: list[LinkedNoteOut]

@@ -1824,6 +1824,28 @@ def test_dropping_person_height_and_weight_keeps_other_fields_and_drops_columns(
 
 
 @pytest.mark.django_db(transaction=True)
+def test_note_links_migrate_forward_and_backward_and_a_rebuild_fills_them() -> None:
+    from apps.knowledge.models import Note, NoteLink
+    from apps.knowledge.tests.factories import make_note
+
+    note = make_note(body="[[Hạt]] [[Phin]]")
+    try:
+        call_command("migrate", "knowledge", "0001_initial", verbosity=0)
+        assert "knowledge_notelink" not in connection.introspection.table_names()
+
+        call_command("migrate", "knowledge", "0002_note_link", verbosity=0)
+        assert Note.objects.get(pk=note.pk).body == "[[Hạt]] [[Phin]]"
+        assert not NoteLink.objects.exists()  # the migration moves no data
+        services.rebuild_search_index()
+        assert list(NoteLink.objects.order_by("order").values_list("target", flat=True)) == [
+            "hạt",
+            "phin",
+        ]
+    finally:
+        call_command("migrate", "knowledge", verbosity=0)
+
+
+@pytest.mark.django_db(transaction=True)
 def test_place_price_migrates_forward_and_backward() -> None:
     from apps.vault.models import Currency
 

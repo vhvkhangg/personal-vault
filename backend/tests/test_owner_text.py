@@ -208,6 +208,8 @@ def test_app_label_matches_the_spec(app: str, label: str) -> None:
         ("finance.Recurring", "khoản lặp lại"),
         ("finance.RecurringTurn", "lần đến hạn"),
         ("finance.BankMail", "thư ngân hàng"),
+        ("knowledge.Note", "ghi chú"),
+        ("knowledge.NoteLink", "liên kết của ghi chú"),
         ("feed.Source", "nguồn tin"),
         ("feed.Item", "bài mới"),
         ("feed.Article", "bài đã lưu"),
@@ -869,6 +871,21 @@ def test_nearby_owner_texts_match_the_spec() -> None:
         "Link này không chứa tọa độ. Mở nó trên máy tính, nhấp chuột phải vào đúng điểm rồi "
         "chép dòng số đầu tiên."
     )
+
+
+def test_note_link_owner_texts_match_the_spec() -> None:
+    from apps.knowledge.admin import KEPT_TITLE_MESSAGE
+    from apps.knowledge.page import NOTE_TEXTS
+
+    assert KEPT_TITLE_MESSAGE == "Giữ tên cũ làm tên khác vì có {n} ghi chú đang liên kết tới."
+    assert (NOTE_TEXTS.missing_page, NOTE_TEXTS.missing_heading) == (
+        "Chưa có ghi chú này",
+        "Ghi chú có, mục nhỏ này không có",
+    )
+    assert NOTE_TEXTS.other_file == "Không phải ghi chú, app không mở được."
+    assert NOTE_TEXTS.remote_image == "Ảnh ngoài app, không tải."
+    assert NOTE_TEXTS.file_embed == "Tệp {name}: app không mở được."
+    assert NOTE_TEXTS.embed_mark == " (nhúng)"
 
 
 def test_api_date_owner_texts_match_the_spec() -> None:

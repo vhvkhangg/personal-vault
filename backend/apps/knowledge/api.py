@@ -9,7 +9,8 @@ from ninja.pagination import LimitOffsetPagination, paginate
 
 from apps.knowledge import selectors, services
 from apps.knowledge.models import Note
-from apps.knowledge.schemas import NoteIn, NoteOut, NotePatch
+from apps.knowledge.page import NotePage, note_page
+from apps.knowledge.schemas import NoteIn, NoteOut, NotePageOut, NotePatch
 from apps.vault import services as vault
 from apps.vault.schemas import MAX_TAG_FILTER, ErrorOut
 from shared.privacy import nsfw_only, request_mode
@@ -43,6 +44,15 @@ def create_note(request: HttpRequest, payload: NoteIn) -> Status[Note]:
 @router.get("/{entry_id}", response={200: NoteOut, 404: ErrorOut}, summary="One note")
 def get_note(request: HttpRequest, entry_id: UUID) -> Note:
     return selectors.get_note(entry_id, mode=request_mode(request))
+
+
+@router.get(
+    "/{entry_id}/page",
+    response={200: NotePageOut, 404: ErrorOut},
+    summary="One note laid out, with its links and backlinks",
+)
+def get_note_page(request: HttpRequest, entry_id: UUID) -> NotePage:
+    return note_page(entry_id, mode=request_mode(request))
 
 
 @router.patch(

@@ -214,8 +214,12 @@ Muốn thôi hẳn trên cả hai máy thì gỡ quyền của app ở trang tà
 ### Ghi chú
 
 - Vào **Ghi chú → Thêm**. Nhập **Tiêu đề** (bắt buộc, ví dụ "Cách pha cà phê phin") và
-  **Nội dung** viết bằng markdown, ví dụ `## Dụng cụ` hay `- Phin nhôm`. Admin hiện
-  nguyên văn markdown; bản trình bày đẹp sẽ có ở giao diện sau.
+  **Nội dung** viết bằng markdown, ví dụ `## Dụng cụ` hay `- Phin nhôm`. Lưu xong,
+  bấm **Xem trình bày** để đọc bản đã trình bày.
+- Dùng được cú pháp Obsidian: `==tô sáng==`, `- [ ] việc cần làm`, `> [!note] khung ghi chú`, chú thích `[^1]`.
+- **Liên kết**: gõ `[[Chọn hạt cà phê]]` để dẫn sang ghi chú đó, `[[Chọn hạt cà phê|chữ khác]]` để hiện chữ khác,
+  `[[Chọn hạt cà phê#Rang]]` để tới đúng mục nhỏ. Chữ xám là chưa có ghi chú tên đó. Cuối trang có **Liên kết tới** và
+  **Được nhắc tới trong**. Đổi tiêu đề thì liên kết không hỏng: app giữ tên cũ làm tên khác và báo cho bạn.
 - Tick **Tag** để xếp nhóm ghi chú. Nhóm **Chủ đề** có sẵn nhưng còn trống: thêm tag
   như "Ẩm thực" ở **Dữ liệu chung → Tag** trước (app tự viết hoa chữ đầu mỗi từ: "Ẩm
   Thực"). Nhóm chỉ chọn một (như Kết thúc) chỉ nhận một tag.

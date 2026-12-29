@@ -405,12 +405,21 @@ def _collections(fixtures: Fixtures, *, hidden_entry: UUID, trashed_entry: UUID)
 
 def _knowledge_notes(fixtures: Fixtures) -> list[UUID]:
     mode, now = PrivacyMode.PRIVATE, SystemClock().now()
+    # A hidden story has the words of a link as a name: the link must never find it.
+    words = "Synthetic linked words"
+    story = Entry.objects.filter(pk__in=fixtures.private_ids, kind="fiction.fiction").earliest("id")
+    same_words = add_name(
+        story.pk, mode=mode, text=words, language=NameLanguage.EN, primary=False, now=now
+    )
+    fixtures.private_ids.append(same_words.pk)
     made = []
     for label in ("plain", "aliased", "trashed"):
         names = [NewName(f"Synthetic kitchen note {label}", NameLanguage.EN)]
+        body = "synthetic kitchen guide"
         if label == "aliased":
             names.append(NewName("Sổ pha chế thử", NameLanguage.VI))
-        note = create_note(mode=mode, now=now, names=names, body="synthetic kitchen guide")
+            body += f" after [[Synthetic kitchen note plain]] and [[{words}]]"
+        note = create_note(mode=mode, now=now, names=names, body=body)
         set_favorite(note.pk, mode=mode, now=now, favorite=True)
         fixtures.public_ids.extend([note.pk, *note.names.values_list("pk", flat=True)])
         made.append(note.pk)

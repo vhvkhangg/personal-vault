@@ -91,6 +91,7 @@ ALLOWED_NAMES = {
         "register_restore",
     },  # a module guards its entries against deletion or restore
     "apps.vault.mark_hooks": {"register"},  # a module follows a change of the NSFW mark
+    "apps.vault.name_keepers": {"register"},  # a module keeps the old name of a renamed entry
     "apps.vault.received_records": {"register"},  # sync reports whether an id was ever received
     "apps.vault.search_sources": {"register"},  # a module adds its text to search
     "apps.vault.trash_kinds": {
