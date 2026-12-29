@@ -17,5 +17,5 @@
 Every state of the page with its buttons and texts; wrong file, "web" file, 65 KB; the way back logged out, without the right, with `error=access_denied`, with an exception; `localhost`; a day in the future and one 13 months back; mails left; read-only staff see the state and no button; the home box in each case; the API answers above. Canary values of code, verifier, token and client values are searched in every page, our addresses and the log lines of a callback that fails. The Gmail address is on this page only.
 
 ## Done when
-As in `finance-5`; the guide (`docs/owner-guide.md`) and `docs/tong-quan.html` say how; and tried with the owner's Gmail in the try run: connect, "Xem thử" reads the 20 newest right (it saves nothing), "Ngắt kết nối". A first real read waits for real use (owner's rule: no real data before the whole project is done); it is proven with fakes and a local server.
+The gate is green; tried in the app at 1400 px and on a narrow window; the guide (`docs/owner-guide.md`) and `docs/tong-quan.html` say how; and tried with the owner's Gmail in the try run: connect, "Xem thử" reads the 20 newest right (it saves nothing), "Ngắt kết nối". A first real read waits for real use (owner's rule: no real data before the whole project is done); it is proven with fakes and a local server.
 **Approved ask-first items**: as in `finance-6`.
