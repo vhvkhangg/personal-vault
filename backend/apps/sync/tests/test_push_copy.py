@@ -147,7 +147,11 @@ def _snapshot_state() -> dict[str, Any]:
 
 
 def _assert_matches_after_fresh_push(
-    expected: dict[str, Any], *, fresh_seq: int, push_at: datetime
+    expected: dict[str, Any],
+    *,
+    fresh_seq: int,
+    push_at: datetime,
+    delivered_bundle: int | None = None,
 ) -> None:
     after = _snapshot_state()
     fresh_give_ups = [
@@ -162,8 +166,21 @@ def _assert_matches_after_fresh_push(
         and row["resent_in"] is None
     ]
     assert len(fresh_give_ups) == 1
+    outbox = after["outbox"]
+    if delivered_bundle is not None:
+        expected_sent_at = {row["id"]: row["sent_at"] for row in expected["outbox"]}
+        for row in outbox:
+            if row["bundle"] == delivered_bundle:
+                assert row["sent_at"] == push_at
+        outbox = [
+            {**row, "sent_at": expected_sent_at[row["id"]]}
+            if row["bundle"] == delivered_bundle
+            else row
+            for row in outbox
+        ]
     normalized = {
         **after,
+        "outbox": outbox,
         "give_ups": [row for row in after["give_ups"] if row != fresh_give_ups[0]],
         "sequence": expected["sequence"],
         "fresh_from": expected["fresh_from"],
@@ -452,7 +469,10 @@ def test_restore_from_newest_push_backup_matches_live_database(
     )
     assert (fresh_bundle.gives_up, fresh_bundle.changes) == (expected["sequence"] + 1, [])
     _assert_matches_after_fresh_push(
-        expected, fresh_seq=fresh_seq, push_at=t + timedelta(minutes=1)
+        expected,
+        fresh_seq=fresh_seq,
+        push_at=t + timedelta(minutes=1),
+        delivered_bundle=waiting.sequence,
     )
     assert services.sync_now(now=t + timedelta(minutes=1)).sent is None
 

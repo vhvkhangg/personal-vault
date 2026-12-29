@@ -803,7 +803,8 @@ def test_every_admin_form_label_starts_with_a_capital() -> None:
 
 
 def test_trash_page_owner_texts_match_the_spec() -> None:
-    from apps.vault import admin_trash
+    from apps.media.admin_trash import MEDIA_TRASH_KEY
+    from apps.vault import admin_trash, trash_kinds
 
     assert admin_trash.PAGE_TITLE == "Thùng rác"
     assert admin_trash.EMPTY_MESSAGE == "Thùng rác trống."
@@ -813,12 +814,31 @@ def test_trash_page_owner_texts_match_the_spec() -> None:
     assert admin_trash.TRASH_STALE_MESSAGE == "Thùng rác vừa thay đổi. Xem lại rồi bấm lại."
     assert admin_trash.restored_message("Truyện A") == "Đã khôi phục “Truyện A”."
     assert admin_trash.confirm_delete_message("Truyện A", "Truyện") == (
-        "Xóa hẳn “Truyện A” (Truyện)? Mọi thứ thuộc về nó cũng mất, không lấy lại được."
+        "Xóa hẳn “Truyện A” (Truyện)? Mọi thứ thuộc về nó cũng mất, "
+        "ảnh thì mất cả trên Google Drive và hai máy, không lấy lại được."
+    )
+    assert admin_trash.confirm_delete_message("Ảnh của A", "Ảnh", source=MEDIA_TRASH_KEY) == (
+        "Xóa hẳn ảnh này? Ảnh mất cả trên Google Drive và hai máy, không lấy lại được."
     )
     assert admin_trash.confirm_empty_message(12) == (
-        "Xóa hẳn cả 12 mục đang hiện trong Thùng rác (mọi trang)? Không lấy lại được."
+        "Xóa hẳn cả 12 mục đang hiện trong Thùng rác (mọi trang)? "
+        "Ảnh mất cả trên Google Drive và hai máy, không lấy lại được."
     )
     assert admin_trash.emptied_partial_message(1) == "Đã dọn thùng rác, trừ 1 mục chưa xóa được."
+
+    # Without `media` registered, vault's trash page uses its own texts without Google Drive.
+    saved = dict(trash_kinds._REGISTRY)
+    trash_kinds._REGISTRY.pop(MEDIA_TRASH_KEY, None)
+    try:
+        assert admin_trash.confirm_delete_message("Truyện A", "Truyện") == (
+            "Xóa hẳn “Truyện A” (Truyện)? Mọi thứ thuộc về nó cũng mất, không lấy lại được."
+        )
+        assert admin_trash.confirm_empty_message(12) == (
+            "Xóa hẳn cả 12 mục đang hiện trong Thùng rác (mọi trang)? Không lấy lại được."
+        )
+    finally:
+        trash_kinds._REGISTRY.clear()
+        trash_kinds._REGISTRY.update(saved)
 
 
 def test_media_trash_owner_texts_match_the_spec() -> None:

@@ -171,8 +171,8 @@ def recovery_push(machine: str, *, declare_from: int | None = None) -> RecoveryP
     return RecoveryPush(asks, gives_up, send_backs, resend)
 
 
-def mark_declared(machine: str, *, first: int, bundle: int) -> None:
-    vault.move_sent_changes(first=first, bundle=bundle)
+def mark_declared(machine: str, *, first: int, bundle: int, at: datetime) -> None:
+    vault.move_sent_changes(first=first, bundle=bundle, at=at)
     GiveUp.objects.filter(
         machine=machine, before_sequence__isnull=True, from_sequence__gte=first,
     ).update(declared_in=bundle, before_sequence=bundle)  # fmt: skip
@@ -189,7 +189,7 @@ def drop_superseded_outgoing(machine: str, *, first: int, before: int) -> None:
         declare_give_up(first, asked_at=None)
 
 
-def mark_replayed_declared(machine: str, *, first: int, bundle: int) -> None:
+def mark_replayed_declared(machine: str, *, first: int, bundle: int, at: datetime) -> None:
     if not GiveUp.objects.filter(
         machine=machine, declared_in=bundle, before_sequence=bundle
     ).exists():
@@ -200,7 +200,7 @@ def mark_replayed_declared(machine: str, *, first: int, bundle: int) -> None:
     # An older own bundle may carry stale versions; never close our open give-up.
     if GiveUp.objects.filter(machine=machine, before_sequence__isnull=True).exists():
         return
-    mark_declared(machine, first=first, bundle=bundle)
+    mark_declared(machine, first=first, bundle=bundle, at=at)
 
 
 def mark_asked(asks: dict[str, int], *, bundle: int) -> None:
@@ -215,9 +215,9 @@ def mark_asked(asks: dict[str, int], *, bundle: int) -> None:
         ).update(asked_in=bundle)
 
 
-def mark_pushed(machine: str, recovery: RecoveryPush, *, bundle: int) -> None:
+def mark_pushed(machine: str, recovery: RecoveryPush, *, bundle: int, at: datetime) -> None:
     if recovery.gives_up is not None:
-        mark_declared(machine, first=recovery.gives_up, bundle=bundle)
+        mark_declared(machine, first=recovery.gives_up, bundle=bundle, at=at)
     for ask in recovery.asks:
         # The owner can ask again while the bundle is being sealed.
         GiveUp.objects.filter(

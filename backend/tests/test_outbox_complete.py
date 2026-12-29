@@ -182,6 +182,7 @@ NOT_WRITES = {
     "record_sent_change": "the recorder itself (replayed own bundle: test_restore checks it)",
     "mark_revs_sent": "marks predecessor outbox rows sent when a newer revision settles",
     "mark_sent": "the push marks the outbox itself, never a synced record",
+    "mark_bundle_delivered": "records bundle delivery time in the outbox only",
     "move_sent_changes": "a resend replaces delivery numbers in the outbox only",
     "records_carried_since": "a read of which records were carried by replaced bundles",
     "recoverable_unsent_changes": "a read of unsent outbox rows that are not deliberate resends",
@@ -200,6 +201,7 @@ NOT_WRITES = {
     "is_disk_nearly_full": "a read",
     "needs_restore_page": "a read, after finish_cut_off_restore",
     "push": "sends bundles and marks local outbox rows", "has_to_send": "a read",
+    "deleted_ids": "a read of tombstones in the outbox and received deletes",
     "set_machine_name": "local setup",
     "turn_on": "local sync setup and key store",
     "change_folder": "local sync setup and key store", "rename_machine": "local setup",
@@ -223,6 +225,7 @@ NOT_WRITES = {
     "original_path": "a path builder", "small_path": "a path builder",
     "read_picture": "a read", "picture_problem": "a read",
     "keep_pictures": "this machine's own copies of the pictures",
+    "delete_files_of_deleted": "removes sealed picture files of already-deleted images only",
 }  # fmt: skip
 # These operations apply peer revisions, replay backups, or issue sync resolutions.
 # Their dedicated tests distinguish changes that travel again from ones applied locally.

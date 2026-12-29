@@ -59,7 +59,7 @@ from apps.sync.services.open_backup import (
     open_backup,
     own_backups,
 )
-from apps.sync.services.push import SyncResult, has_to_send, push, sync_now
+from apps.sync.services.push import SyncResult, deleted_ids, has_to_send, push, sync_now
 from apps.sync.services.resolve import (
     CannotTake,
     ConflictNotFound,
@@ -245,6 +245,7 @@ __all__ = [
     "check_folder_passphrase",
     "check_machine_name",
     "current_restore",
+    "deleted_ids",
     "finish_cut_off_restore",
     "fixed_texts",
     "folder_choices",

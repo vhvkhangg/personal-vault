@@ -9,7 +9,9 @@ child process that reads a backup, the comparison with one (PIN only), and sync 
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
+from datetime import datetime, timedelta
+from enum import StrEnum
 from itertools import batched
 from typing import Any
 from uuid import UUID
@@ -19,14 +21,27 @@ from django.db import connection, transaction
 from django.db.models import QuerySet
 from django.views.decorators.debug import sensitive_variables
 
-from apps.sync.models import AppliedChange, Tombstone, serialize_took, took_map
+from apps.sync.models import (
+    AppliedChange,
+    Conflict,
+    GiveUp,
+    Machine,
+    OutgoingBundle,
+    ReceivedBundle,
+    SyncProblem,
+    Tombstone,
+    serialize_took,
+    took_map,
+)
 from apps.vault import services as vault
 from apps.vault.internal import (
     ENTRY_ENTITY,
     TOMBSTONE,
+    OutboxTombstone,
     RecordShapes,
     outbox_history,
     outbox_revs_of,
+    outbox_tombstones,
     read_rows,
     record_models,
     record_of,
@@ -307,3 +322,169 @@ def record_rev(record: dict[str, Any] | None) -> UUID | None:
         return None
     rev: UUID = record["entry"]["rev"] if "entry" in record else record["row"]["rev"]
     return rev
+
+
+OWN_DELETE_WAIT = timedelta(days=30)
+
+
+class _OwnState(StrEnum):
+    WAITING = "waiting"
+    FINAL = "final"
+    REPLACED = "replaced"
+
+
+def _own_tombstone_state(
+    sent_at: datetime | None,
+    bundle: int | None,
+    *,
+    waiting_bundles: Collection[int],
+    waiting_from: int | None,
+    cutoff: datetime,
+) -> _OwnState:
+    if sent_at is None:
+        return _OwnState.WAITING
+    if bundle is None:
+        return _OwnState.REPLACED
+    if (
+        bundle in waiting_bundles
+        or (waiting_from is not None and bundle >= waiting_from)
+        or sent_at > cutoff
+    ):
+        return _OwnState.WAITING
+    return _OwnState.FINAL
+
+
+@sensitive_variables()
+def _record_present(entity: str, entity_id: UUID) -> bool:
+    return current_record(entity, entity_id) is not None
+
+
+def _select_deleted_ids(
+    entity: str,
+    wanted: set[UUID],
+    *,
+    open_conflicts: set[tuple[str, UUID]],
+    own_rows: list[OutboxTombstone],
+    received_rows: list[tuple[str, UUID, UUID, Any]],
+    own_blocked: bool,
+    waiting_bundles: set[int],
+    waiting_from: int | None,
+    cutoff: datetime,
+    is_present: Callable[[str, UUID], bool],
+) -> set[UUID]:
+    """Pure decision for `deleted_ids`: received deletes count at once; own deletes count only
+    when no sync problem or unapplied bundle waits, at least one own delete qualifies as final,
+    and no own tombstone naming the id (or the record whose delete took it) still waits."""
+    candidates = {pk for pk in wanted if (entity, pk) not in open_conflicts}
+    if not candidates:
+        return set()
+    own_triples = {(row.entity, row.entity_id, row.rev) for row in own_rows}
+    found: set[UUID] = set()
+    for owner_entity, owner_id, rev, took in received_rows:
+        if (owner_entity, owner_id, rev) in own_triples:
+            continue
+        if owner_entity == entity and owner_id in candidates:
+            found.add(owner_id)
+        if (owner_entity, owner_id) in open_conflicts:
+            continue
+        hits = [
+            dep_id
+            for dep_entity, dep_id in took_map(took)
+            if dep_entity == entity and dep_id in candidates and dep_id not in found
+        ]
+        if hits and not is_present(owner_entity, owner_id):
+            found.update(hits)
+
+    remaining = candidates - found
+    if not remaining or own_blocked:
+        return found
+
+    own_waiting: set[UUID] = set()
+    own_waiting_owners: set[tuple[str, UUID]] = set()
+    own_final_direct: set[UUID] = set()
+    own_final_took_owners: list[tuple[str, UUID, list[UUID]]] = []
+    for row in own_rows:
+        state = _own_tombstone_state(
+            row.sent_at,
+            row.bundle,
+            waiting_bundles=waiting_bundles,
+            waiting_from=waiting_from,
+            cutoff=cutoff,
+        )
+        if state is _OwnState.REPLACED:
+            continue
+        if state is _OwnState.WAITING:
+            own_waiting_owners.add((row.entity, row.entity_id))
+        direct_hit = row.entity == entity and row.entity_id in remaining
+        took_hits = [
+            dep_id
+            for dep_entity, dep_id in took_map(row.took)
+            if dep_entity == entity and dep_id in remaining
+        ]
+        if not direct_hit and not took_hits:
+            continue
+        if state is _OwnState.WAITING:
+            if direct_hit:
+                own_waiting.add(row.entity_id)
+            own_waiting.update(took_hits)
+        else:
+            if direct_hit:
+                own_final_direct.add(row.entity_id)
+            if took_hits and (row.entity, row.entity_id) not in open_conflicts:
+                own_final_took_owners.append((row.entity, row.entity_id, took_hits))
+
+    found.update(own_final_direct - own_waiting)
+    for owner_entity, owner_id, took_hits in own_final_took_owners:
+        if (owner_entity, owner_id) in own_waiting_owners:
+            continue
+        eligible = [pk for pk in took_hits if pk not in own_waiting and pk not in found]
+        if eligible and not is_present(owner_entity, owner_id):
+            found.update(eligible)
+    return found
+
+
+def deleted_ids(entity: str, ids: Iterable[UUID], *, now: datetime) -> set[UUID]:
+    """Which of `ids` of `entity` have a final delete, either directly or in `took` of an
+    absent record's final delete, with no open conflict on the id or on that record."""
+    wanted = set(ids)
+    if not wanted:
+        return set()
+    with transaction.atomic():
+        open_conflicts = set(
+            Conflict.objects.filter(closed_at__isnull=True).values_list("entity", "entity_id")
+        )
+        own_rows = outbox_tombstones()
+        received_rows = list(Tombstone.objects.values_list("entity", "entity_id", "rev", "took"))
+        own_blocked = (
+            SyncProblem.objects.exists()
+            or ReceivedBundle.objects.filter(applied_at__isnull=True).exists()
+        )
+        waiting_bundles = set(OutgoingBundle.objects.values_list("sequence", flat=True))
+        own_name = Machine.objects.values_list("name", flat=True).first()
+        waiting_from = (
+            None
+            if own_name is None
+            else GiveUp.objects.filter(machine=own_name, before_sequence__isnull=True)
+            .values_list("from_sequence", flat=True)
+            .first()
+        )
+        present_cache: dict[tuple[str, UUID], bool] = {}
+
+        def is_present(owner_entity: str, owner_id: UUID) -> bool:
+            key = (owner_entity, owner_id)
+            if key not in present_cache:
+                present_cache[key] = _record_present(owner_entity, owner_id)
+            return present_cache[key]
+
+        return _select_deleted_ids(
+            entity,
+            wanted,
+            open_conflicts=open_conflicts,
+            own_rows=own_rows,
+            received_rows=received_rows,
+            own_blocked=own_blocked,
+            waiting_bundles=waiting_bundles,
+            waiting_from=waiting_from,
+            cutoff=now - OWN_DELETE_WAIT,
+            is_present=is_present,
+        )

@@ -197,10 +197,7 @@ def test_walkthrough_1_and_2_admin_trash_restore_purge_and_empty(
     q_html = owner.post(
         CONFIRM_DELETE_URL, _row_form(trash_html, action=CONFIRM_DELETE_URL, item_id=pic.pk)
     ).content.decode()
-    assert (
-        "Xóa hẳn “Ảnh của Phở Gió (Địa điểm)” (Ảnh)? Mọi thứ thuộc về nó cũng mất, "
-        "không lấy lại được." in q_html
-    )
+    assert "Xóa hẳn ảnh này? Ảnh mất cả trên Google Drive và hai máy, không lấy lại được." in q_html
     purged = owner.post(
         DELETE_URL, _single_form(q_html, action=DELETE_URL), follow=True
     ).content.decode()
@@ -523,7 +520,10 @@ def test_trash_page_merges_pictures_and_entries_hides_nsfw_and_empties_visible_o
 
     # PUBLIC "Dọn thùng rác": asks for 2 items only, deletes normal ones, keeps NSFW ones.
     q_html = owner.post(CONFIRM_EMPTY_URL, {PAGE_MODE_FIELD: "PUBLIC"}).content.decode()
-    assert "Xóa hẳn cả 2 mục đang hiện trong Thùng rác (mọi trang)? Không lấy lại được." in q_html
+    assert (
+        "Xóa hẳn cả 2 mục đang hiện trong Thùng rác (mọi trang)? "
+        "Ảnh mất cả trên Google Drive và hai máy, không lấy lại được." in q_html
+    )
     done = owner.post(
         EMPTY_URL, _single_form(q_html, action=EMPTY_URL), follow=True
     ).content.decode()

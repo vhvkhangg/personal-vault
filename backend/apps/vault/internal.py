@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from datetime import datetime
 from itertools import batched
 from typing import Any
 from uuid import UUID
@@ -233,6 +234,28 @@ def outbox_revs_of(entity: str, entity_ids: Iterable[UUID]) -> dict[UUID, set[UU
             if base_rev is not None:
                 revs.add(base_rev)
     return found
+
+
+@dataclass(frozen=True, slots=True)
+class OutboxTombstone:
+    """One tombstone row in this machine's outbox, as plain data."""
+
+    entity: str
+    entity_id: UUID
+    rev: UUID
+    sent_at: datetime | None
+    bundle: int | None
+    took: Any
+
+
+def outbox_tombstones() -> list[OutboxTombstone]:
+    """Every tombstone in this machine's outbox (sent or not), as plain rows."""
+    return [
+        OutboxTombstone(entity, entity_id, rev, sent_at, bundle, took)
+        for entity, entity_id, rev, sent_at, bundle, took in SyncChange.objects.filter(
+            operation=SyncOperation.TOMBSTONE
+        ).values_list("entity", "entity_id", "rev", "sent_at", "bundle", "took")
+    ]
 
 
 TOMBSTONE = SyncOperation.TOMBSTONE

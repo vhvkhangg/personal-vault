@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 import shutil
+import stat
 import time
 import warnings
 from dataclasses import dataclass
@@ -10,6 +12,7 @@ from datetime import UTC
 from io import BytesIO
 from pathlib import Path
 from threading import Lock
+from uuid import UUID
 
 from django.conf import settings
 from django.views.decorators.debug import sensitive_variables
@@ -29,6 +32,51 @@ CONTENT_TYPES = {
     "GIF": ContentType.GIF,
 }
 MAX_PIXELS = 64_000_000
+_MONTH_NAME = re.compile(r"\A[0-9]{4}-(?:0[1-9]|1[0-2])\Z")
+_PICTURE_NAME = re.compile(
+    r"\A[0-9]{4}-(?:0[1-9]|1[0-2])/"
+    r"(?P<id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
+    r"(?:\.small)?\.age\Z"
+)
+
+
+def picture_id(rel: str) -> UUID | None:
+    """The image id of a strict `<YYYY-MM>/<uuid>[.small].age` relative path, or None."""
+    match = _PICTURE_NAME.fullmatch(rel)
+    return None if match is None else UUID(match.group("id"))
+
+
+def _picture_names(root: Path) -> set[str]:
+    """Every strict picture file `<YYYY-MM>/<uuid>[.small].age` below `root`; empty if missing."""
+    try:
+        entries = list(root.iterdir())
+    except FileNotFoundError:
+        return set()
+    found: set[str] = set()
+    for month in entries:
+        if not _MONTH_NAME.fullmatch(month.name) or not month.is_dir(follow_symlinks=False):
+            continue
+        for child in month.iterdir():
+            rel = f"{month.name}/{child.name}"
+            if picture_id(rel) is not None and child.is_file(follow_symlinks=False):
+                found.add(rel)
+    return found
+
+
+def _delete_picture(root: Path, rel: str) -> None:
+    """Delete one strict picture file below `root`; missing is done, folders are never removed."""
+    if picture_id(rel) is None:
+        raise ValueError("Not a picture file name.")
+    target = root / rel
+    try:
+        st_mode = target.lstat().st_mode
+    except FileNotFoundError:
+        return
+    if stat.S_ISDIR(st_mode):
+        raise IsADirectoryError("Refusing to remove a folder.")
+    if stat.S_ISLNK(st_mode):
+        raise ValueError("Refusing to remove a symbolic link.")
+    target.unlink(missing_ok=True)
 
 
 class MediaFolder:
@@ -38,9 +86,20 @@ class MediaFolder:
     def read(self, rel: str) -> bytes:
         return (self.path / rel).read_bytes()
 
+    def names(self) -> set[str]:
+        """Every picture file in `PV-Media` as `YYYY-MM/<uuid>[.small].age`."""
+        next(self.path.parent.iterdir(), None)  # raises if the sync folder is gone or unreadable
+        return _picture_names(self.path)
+
     def write_new(self, rel: str, data: bytes) -> None:
         base_dir()  # raises when the sync folder went meanwhile: it is never made again here
         write_new_file(self.path / rel, data, base=self.path.parent)
+
+    def delete(self, rel: str) -> None:
+        if picture_id(rel) is None:
+            raise ValueError("Not a picture file name.")
+        base_dir()  # raises when the sync folder went meanwhile
+        _delete_picture(self.path, rel)
 
 
 def media_folder() -> MediaFolder:
@@ -80,12 +139,11 @@ class LocalPictures:
         return (self.path / rel).read_bytes()
 
     def names(self) -> set[str]:
-        """Every kept file as `2026-12/<file>`; none when there is no folder yet."""
-        try:
-            months = [entry for entry in self.path.iterdir() if entry.is_dir()]
-        except FileNotFoundError:
-            return set()
-        return {f"{month.name}/{file.name}" for month in months for file in month.iterdir()}
+        """Every kept picture file (`YYYY-MM/<uuid>[.small].age`); empty when no folder yet."""
+        return _picture_names(self.path)
+
+    def delete(self, rel: str) -> None:
+        _delete_picture(self.path, rel)
 
     def keep(self, rel: str, data: bytes) -> None:
         """Nothing without room, which is checked with the write, one writer at a time: two

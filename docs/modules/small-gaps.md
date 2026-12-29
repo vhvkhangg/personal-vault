@@ -28,7 +28,9 @@ Places, notes and sites are made up.
 ### Price
 `price_low`, `price_high` (whole minor units, as in finance; the second one null for a single price), `currency` (FK, PROTECT). No price: all three empty. A price: the first and the currency are set.
 - One box "Giá" and "Tiền tệ" (VND chosen). Reads `45.000`, `50.000 - 80.000`, `50k-80k`, `0`. In a currency without small units `.`, `,` and a space group thousands; in others `.` is the decimal mark and `,` groups. Low ≤ high; the same twice is one price.
-- Shown "50.000 – 80.000 VND", `0` as "Miễn phí". It is what the owner writes for a person, a ticket or a night; the app adds nothing up.
+  A group is three digits, so `45.00` is refused, not read as 4.500. `k` (thousand) stands on both numbers or on none: `50-80k` is refused instead of becoming 50 to 80.000. No negative price.
+- Emptying the box empties the currency. Another currency for the same price reads the same text again ("4.50" is no price in VND: refused). The API: a price without a currency is VND.
+- Shown "50.000 – 80.000 VND", "1,250.50 USD", `0` as "Miễn phí", in the column Giá of the list too. It is what the owner writes for a person, a ticket or a night; the app adds nothing up.
 - List filter "giá", for VND, by the lower price: Miễn phí · Dưới 50.000 · 50.000 – dưới 100.000 · 100.000 – dưới 200.000 · 200.000 – dưới 500.000 · Từ 500.000; only those in use.
 
 ### Nearby

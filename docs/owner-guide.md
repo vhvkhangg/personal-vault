@@ -252,8 +252,7 @@ Muốn thôi hẳn trên cả hai máy thì gỡ quyền của app ở trang tà
   ảnh khác, tick Ảnh chính, lưu. Danh sách Ảnh hiện ảnh nhỏ, mục, kích thước, ngày thêm.
 - Mục là NSFW hay vào thùng rác thì mọi ảnh của nó cũng ẩn theo.
 - Mọi ảnh được khóa trong `PV-Media` trên Drive: mở bằng Explorer hay
-  Drive web chỉ thấy tệp `.age`. Xóa hẳn ảnh trong app
-  thì tệp trên Drive vẫn còn.
+  Drive web chỉ thấy tệp `.age`. Đừng tự xóa tệp trong đó: xóa ảnh trong app là đủ.
 - Xóa ảnh là bỏ vào **Thùng rác**, khôi phục được. Thêm lại đúng ảnh đang ở Thùng rác thì app nhắc khôi phục nó.
 - "Ảnh chưa tải về máy này…" ở máy kia: chờ Google Drive tải xong, ảnh tự hiện.
 
@@ -310,6 +309,8 @@ Muốn thôi hẳn trên cả hai máy thì gỡ quyền của app ở trang tà
 - Xóa truyện, phim, người, tài khoản, địa điểm, ghi chú, bộ sưu tập, ví, nguồn tin, bài đã lưu hay một ảnh thì mục đó vào **Thùng rác**, chưa mất.
   Trang chủ có link **Thùng rác**; mục vừa xóa nằm trên cùng.
 - **Khôi phục**: mục trở lại với đủ mọi thứ nó có. **Xóa hẳn**: mất luôn, không lấy lại được; app hỏi lại trước khi xóa.
+- Xóa hẳn thì ảnh cũng mất trên Google Drive và hai máy, app tự làm: trên Drive và máy kia là khi máy kia đồng bộ lần tới, ở máy vừa xóa là sau 30 ngày
+  (chờ như vậy để ảnh không mất khi máy kia chọn giữ lại mục đó). Máy kia không đồng bộ thì tệp trên Drive cũng mất sau 30 ngày.
 - **Dọn thùng rác**: xóa hẳn mọi mục trang đang liệt kê; app nói rõ bao nhiêu mục rồi mới hỏi. Đang lọc một loại thì không
   có nút này, chọn lại "Tất cả" là có.
 - Thùng rác không tự dọn. Giao dịch, chương, tập và giai đoạn không vào thùng rác: xóa là mất hẳn.

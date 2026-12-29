@@ -56,10 +56,20 @@ class TrashPage:
     total_pages: int
 
 
+@dataclass(frozen=True, slots=True)
+class DeleteTexts:
+    """Words a module with external files adds to the trash page's delete questions."""
+
+    item_question: str | None = None
+    entry_clause: str | None = None
+    empty_clause: str | None = None
+
+
 class TrashKind(Protocol):
     """Contract implemented by each kind of record that has a trash."""
 
     key: str
+    delete_texts: DeleteTexts | None
 
     def present_kinds(self, *, mode: PrivacyMode) -> Sequence[tuple[str, str]]: ...
 
@@ -102,6 +112,32 @@ def all_kinds() -> tuple[TrashKind, ...]:
 
 def get_kind(key: str) -> TrashKind | None:
     return _REGISTRY.get(key)
+
+
+def item_delete_question(source: str) -> str | None:
+    """Custom confirmation question for deleting one item of `source`, if any."""
+    kind = get_kind(source)
+    if kind is None or kind.delete_texts is None:
+        return None
+    return kind.delete_texts.item_question
+
+
+def entry_delete_clauses() -> tuple[str, ...]:
+    """Extra clauses registered kinds add to an entry's permanent-delete question."""
+    return tuple(
+        kind.delete_texts.entry_clause
+        for kind in all_kinds()
+        if kind.delete_texts is not None and kind.delete_texts.entry_clause
+    )
+
+
+def empty_delete_clauses() -> tuple[str, ...]:
+    """Extra clauses registered kinds add to the empty-all permanent-delete question."""
+    return tuple(
+        kind.delete_texts.empty_clause
+        for kind in all_kinds()
+        if kind.delete_texts is not None and kind.delete_texts.empty_clause
+    )
 
 
 def present_kinds(*, mode: PrivacyMode) -> list[tuple[str, str]]:
@@ -167,6 +203,7 @@ class EntryTrashKind:
     """Entries in the trash, backed by `vault.selectors` and `vault.services`."""
 
     key = ENTRY_TRASH_KEY
+    delete_texts: DeleteTexts | None = None
 
     def _line(self, entry: Entry) -> TrashLine:
         if entry.deleted_at is None:

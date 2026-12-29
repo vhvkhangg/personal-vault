@@ -1,5 +1,7 @@
 """Live attachments: a picture shows when its entry does."""
 
+from collections.abc import Iterable
+from itertools import batched
 from uuid import UUID
 
 from django.db.models import OuterRef, QuerySet, Subquery
@@ -67,6 +69,17 @@ def every_image(*, mode: PrivacyMode) -> QuerySet[Media]:
     newest first. PUBLIC mode has none."""
     rows = Media.objects.order_by("-created_at", "-id")
     return rows if mode is PrivacyMode.PRIVATE else rows.none()
+
+
+def existing_image_ids(ids: Iterable[UUID], *, mode: PrivacyMode) -> set[UUID]:
+    """Which of `ids` have any Media row (live, trashed, or of an NSFW/trashed entry).
+    Only PRIVATE answers whether a row exists; never decide a deletion on a PUBLIC answer."""
+    if mode is not PrivacyMode.PRIVATE:
+        return set()
+    found: set[UUID] = set()
+    for chunk in batched(ids, 500, strict=False):
+        found.update(Media.objects.filter(pk__in=chunk).values_list("pk", flat=True))
+    return found
 
 
 def picture_note(*, mode: PrivacyMode) -> str:

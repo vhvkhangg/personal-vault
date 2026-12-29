@@ -94,6 +94,7 @@ ALLOWED_NAMES = {
     "apps.vault.received_records": {"register"},  # sync reports whether an id was ever received
     "apps.vault.search_sources": {"register"},  # a module adds its text to search
     "apps.vault.trash_kinds": {
+        "DeleteTexts",
         "TrashKind",
         "TrashLine",
         "TrashSummary",
@@ -108,12 +109,14 @@ ALLOWED_NAMES = {
     # The sync read scope (every row): import-linter lets only `sync.records` use it.
     "apps.vault.internal": {
         "ENTRY_ENTITY",
+        "OutboxTombstone",
         "TOMBSTONE",
         "RecordShapes",
         "entry_link",
         "every_record",  # the child process that reads a backup gives all of them
         "outbox_history",
         "outbox_revs_of",
+        "outbox_tombstones",
         "read_rows",
         "record_models",  # the same child tells which records were there before it migrates
         "record_of",

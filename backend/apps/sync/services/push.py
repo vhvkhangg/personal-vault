@@ -10,10 +10,12 @@ N+1.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
+from uuid import UUID
 
 from django.db import transaction
 from django.views.decorators.debug import sensitive_variables
@@ -65,6 +67,14 @@ def _fresh_state(
     return known, fresh_from > known
 
 
+def deleted_ids(entity: str, ids: Iterable[UUID], *, now: datetime) -> set[UUID]:
+    """Which of `ids` of `entity` have a final delete: received, or own whose bundle reached
+    `PV-Sync` 30 days ago or more with no newer own delete waiting, no open conflict, no sync
+    problem and no unapplied bundle. For background work: its answer never reaches a page or
+    an API answer."""
+    return records.deleted_ids(entity, ids, now=now)
+
+
 def has_to_send() -> bool:
     """Whether the next sync has something to push, reading the database only."""
     machine = Machine.objects.first()
@@ -103,9 +113,15 @@ def _refresh_session(session: transfer.Session) -> transfer.Session:
     )
 
 
+def _finish_delivery(sequence: int, *, now: datetime) -> None:
+    with transaction.atomic():
+        vault.mark_bundle_delivered(sequence, at=now)
+        OutgoingBundle.objects.filter(pk=sequence).delete()
+
+
 @sensitive_variables()
 def _resolve_existing_file(
-    session: transfer.Session, waiting: OutgoingBundle, data: bytes
+    session: transfer.Session, waiting: OutgoingBundle, data: bytes, *, now: datetime
 ) -> _Delivery | None:
     state = transfer.inspect_outgoing_file(
         session.folder,
@@ -117,7 +133,7 @@ def _resolve_existing_file(
     if state is transfer.OutgoingFileState.ABSENT:
         return None
     if state is transfer.OutgoingFileState.SAME:
-        OutgoingBundle.objects.filter(pk=waiting.sequence).delete()
+        _finish_delivery(waiting.sequence, now=now)
         return _Delivery.ALREADY_THERE
     if state is transfer.OutgoingFileState.ANOTHER_BUNDLE:
         raise transfer.SameMachineName
@@ -133,7 +149,7 @@ def _deliver(session: transfer.Session, waiting: OutgoingBundle, *, now: datetim
     SameMachineName."""
     name = bundle.bundle_file_name(session.machine.name, waiting.sequence)
     data = bytes(waiting.data)
-    existing = _resolve_existing_file(session, waiting, data)
+    existing = _resolve_existing_file(session, waiting, data, now=now)
     if existing is not None:
         return existing
     # A failed backup never stops delivery; backup_for_push already kept its problem.
@@ -143,11 +159,11 @@ def _deliver(session: transfer.Session, waiting: OutgoingBundle, *, now: datetim
         try:
             session.folder.write_new(name, data)
         except FileExistsError:
-            race = _resolve_existing_file(session, waiting, data)
+            race = _resolve_existing_file(session, waiting, data, now=now)
             if race is None:
                 raise transfer.SyncFolderFailed from None
             return race
-    OutgoingBundle.objects.filter(pk=waiting.sequence).delete()
+    _finish_delivery(waiting.sequence, now=now)
     return _Delivery.WRITTEN
 
 
@@ -219,7 +235,7 @@ def _push(session: transfer.Session, *, now: datetime) -> int | None:
         if declare_from is not None:
             declare_give_up(declare_from, asked_at=None)
         vault.mark_sent(change_ids, at=now, bundle=sequence if items else None)
-        mark_pushed(machine.name, recovery, bundle=sequence)
+        mark_pushed(machine.name, recovery, bundle=sequence, at=now)
         Machine.objects.filter(pk=machine.pk).update(sequence=sequence, last_push_at=now)
         waiting = OutgoingBundle.objects.create(sequence=sequence, data=data, created_at=now)
     outcome = _deliver(session, waiting, now=now)

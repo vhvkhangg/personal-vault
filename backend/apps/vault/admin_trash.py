@@ -41,11 +41,26 @@ def restored_message(name: str) -> str:
     return f"Đã khôi phục “{name}”."
 
 
-def confirm_delete_message(name: str, kind_label: str) -> str:
-    return f"Xóa hẳn “{name}” ({kind_label})? Mọi thứ thuộc về nó cũng mất, không lấy lại được."
+def confirm_delete_message(
+    name: str, kind_label: str, *, source: str = trash_kinds.ENTRY_TRASH_KEY
+) -> str:
+    custom = trash_kinds.item_delete_question(source)
+    if custom is not None:
+        return custom
+    clauses = trash_kinds.entry_delete_clauses() if source == trash_kinds.ENTRY_TRASH_KEY else ()
+    extra = f", {', '.join(clauses)}" if clauses else ""
+    return (
+        f"Xóa hẳn “{name}” ({kind_label})? Mọi thứ thuộc về nó cũng mất{extra}, không lấy lại được."
+    )
 
 
 def confirm_empty_message(count: int) -> str:
+    clauses = trash_kinds.empty_delete_clauses()
+    if clauses:
+        return (
+            f"Xóa hẳn cả {count} mục đang hiện trong Thùng rác (mọi trang)? "
+            f"{', '.join(clauses)}, không lấy lại được."
+        )
     return f"Xóa hẳn cả {count} mục đang hiện trong Thùng rác (mọi trang)? Không lấy lại được."
 
 
@@ -205,7 +220,7 @@ def confirm_delete_view(request: HttpRequest) -> HttpResponse:
     context = {
         **admin.site.each_context(request),
         "title": PAGE_TITLE,
-        "question": confirm_delete_message(line.name, line.kind_label),
+        "question": confirm_delete_message(line.name, line.kind_label, source=line.source),
         "line": line,
         "delete_token": delete_token,
         "back_url": back_url,

@@ -1884,7 +1884,10 @@ def test_trash_page_questions_and_actions_hide_nsfw_and_show_canary_with_pin(
         ),
     )
     assert qm_status == 200
-    assert CANARY in qm_html
+    assert str(hidden_media.pk) in qm_html
+    assert (
+        "Xóa hẳn ảnh này? Ảnh mất cả trên Google Drive và hai máy, không lấy lại được." in qm_html
+    )
     eq_status, eq_html = _send(owner, ("/admin/trash/empty/confirm/", {"pv_mode": "PRIVATE"}))
     assert eq_status == 200
     assert f"Xóa hẳn cả {total_count} mục đang hiện trong Thùng rác" in eq_html

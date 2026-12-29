@@ -307,27 +307,35 @@ Deleting a picture moves it to the trash; only deleting it there is for good.
 Deleting **in the trash** also deletes the picture files on Google Drive and on both machines. Until then every file stays where it is.
 
 ### What the owner gets
-1. **A story deleted in the trash.** "Truyện A" with two pictures: the four files of the two pictures leave `PV-Media` and this machine
-   within about 15 minutes, by themselves; the laptop's copies go after its next sync.
+1. **A story deleted in the trash.** "Truyện A" with two pictures: when the other machine next syncs and carries the delete out, it removes the four files of the two pictures from `PV-Media`
+   and its own copies. This machine's copies go 30 days after the delete was sent. All by itself.
 2. **One picture**, trashed on its own and then deleted in the trash: the same, for that picture.
 3. **Moved to the trash only**, a picture or an entry: every file stays, on Drive too, so restoring brings the pictures back.
 4. **Google Drive closed at that moment**: the files go once it runs again.
+5. **The other machine never syncs**, or there is none: the files on Drive go after those 30 days.
 
 The questions of the trash page say it. For an entry: "… Mọi thứ thuộc về nó cũng mất, ảnh thì mất cả trên Google Drive và hai máy, không lấy lại được." For a picture: "Xóa hẳn ảnh này? Ảnh mất cả trên Google Drive và hai máy, không lấy lại được." For all: "Xóa hẳn cả 12 mục đang hiện trong Thùng rác (mọi trang)? Ảnh mất cả trên Google Drive và hai máy, không lấy lại được."
 
 ### Rules
-- **Only a file whose image was deleted on purpose**: its id stands in a delete this machine made or received (the record itself, or what a delete took with it), and no row has that id now.
+- **Only a file whose image was deleted on purpose**: its id stands in a **final** delete (the record itself, or what a delete took with it), and no row has that id now.
   A file that merely has no row is never touched: it may be a picture just added on the other machine whose record has not come yet, or one missing from a restored backup.
-- Done in the background after each automatic sync, before pictures are fetched, on whichever machine knows of the delete; both may do it, and a file already gone is fine.
+- **Final** means that nothing can bring the picture back any more:
+  - a delete of the other machine that this machine carried out: at once, as both agree;
+  - a delete made here: 30 days after its bundle reached `PV-Sync`. Until then the other machine may still answer "keep it", or have no copy of its own. One not sent, or whose bundle still waits here, is never final: a restored backup would undo it.
+    The newest one counts: a picture that came back and was deleted again, a delete confirmed in a conflict and a bundle sent again all start the 30 days anew, also for what an earlier delete of the same record took.
+    It also waits while this machine has a sync problem or a received bundle not carried out: the other machine's answer may be in there.
+    A machine's own delete stays its own when its bundles are replayed after a restore.
+  - not while a conflict about the picture, or about the record whose delete took it, is open, nor while that record is here again.
+- Done in the background after each automatic sync, before pictures are fetched; both machines may do it, and a file already gone is fine.
   Drive's two files first, this machine's copies last: a run that stops in between is taken up by the next one.
 - Only `<YYYY-MM>/<id>.age` and `<id>.small.age` in `PV-Media` and `<data dir>/media`. Nothing else in the folders, no folder, ever.
 - Like fetching, it never holds the sync folder: it uses the folder chosen at that moment, and the names there are looked at again at every run, so a file copied meanwhile by "Đổi thư mục" goes too. The folder gone, or sync not on: nothing is deleted.
 - A failure is logged by id and error type, stops nothing else and is tried again at the next run.
-- **Kept on the other machine**: when the laptop had edited the story and the owner chooses to keep it there, its own copies are still there, as it never took the delete. Drive lacks
-  them until "Kiểm tra ảnh" → "Sửa những ảnh sửa được" on that machine ([small-gaps.md](small-gaps.md) → Pictures).
+- **Kept on the other machine**: when the laptop had edited the story and the owner chooses to keep it there, every file is still there: the laptop never carried the delete out, and the desktop waits its 30 days.
 
 ### Limits
 - Google Drive keeps deleted files in its own trash for about 30 days (inference, not tested); emptying that trash is the owner's to do.
+- A choice "keep it" made more than 30 days after the delete was sent, or whose bundle Google Drive has not shown this machine by then, finds only the copies that machine has; "Kiểm tra ảnh" puts them back on Drive ([small-gaps.md](small-gaps.md) → Pictures). The same for a backup older than the delete, restored without its later bundles.
 - Old backups (14 days and 12 months) still hold the text of a deleted entry, sealed, never its pictures.
 
 ## Deferred

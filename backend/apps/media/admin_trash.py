@@ -10,12 +10,17 @@ from apps.media import selectors, services
 from apps.media.models import Media
 from apps.vault import selectors as vault
 from apps.vault.admin_kit import api_address
-from apps.vault.trash_kinds import TrashLine, TrashSummary
+from apps.vault.trash_kinds import DeleteTexts, TrashLine, TrashSummary
 from shared.privacy import PrivacyMode
 
 MEDIA_TRASH_KEY = "media.media"
 MEDIA_KIND_LABEL = "Ảnh"
 NAMELESS_LABEL = "—"
+DELETE_PICTURE_QUESTION = (
+    "Xóa hẳn ảnh này? Ảnh mất cả trên Google Drive và hai máy, không lấy lại được."
+)
+ENTRY_DELETE_CLAUSE = "ảnh thì mất cả trên Google Drive và hai máy"
+EMPTY_TRASH_CLAUSE = "Ảnh mất cả trên Google Drive và hai máy"
 
 
 def entry_label(media: Media) -> str:
@@ -33,6 +38,11 @@ class MediaTrashKind:
     """Trashed pictures of live entries, backed by `media.selectors` and `media.services`."""
 
     key = MEDIA_TRASH_KEY
+    delete_texts: DeleteTexts | None = DeleteTexts(
+        item_question=DELETE_PICTURE_QUESTION,
+        entry_clause=ENTRY_DELETE_CLAUSE,
+        empty_clause=EMPTY_TRASH_CLAUSE,
+    )
 
     def _token(self, media: Media) -> str:
         return vault.state_token((("media.media", media.pk, media.rev, media.entry.nsfw),))

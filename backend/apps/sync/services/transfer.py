@@ -518,7 +518,7 @@ def _record_receipt(
             # A backup taken during a push can have newer edits that did not travel.
             vault.mark_sent(records.recovered_ids(opened.changes), at=now, bundle=sequence)
             if opened.gives_up is not None:
-                mark_replayed_declared(machine, first=opened.gives_up, bundle=sequence)
+                mark_replayed_declared(machine, first=opened.gives_up, bundle=sequence, at=now)
             if opened.asks:
                 mark_asked(opened.asks, bundle=sequence)
         else:

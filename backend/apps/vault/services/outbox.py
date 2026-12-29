@@ -267,9 +267,18 @@ def mark_revs_sent(
         ).update(sent_at=at, bundle=bundle)
 
 
-def move_sent_changes(*, first: int, bundle: int) -> None:
-    """Point the carried changes at the newer bundle that replaces their files."""
-    SyncChange.objects.filter(bundle__gte=first, bundle__lt=bundle).update(bundle=bundle)
+@transaction.atomic
+def mark_bundle_delivered(bundle: int, *, at: datetime) -> None:
+    """Record when `bundle` reached `PV-Sync` on the outbox rows it carried."""
+    SyncChange.objects.filter(bundle=bundle).update(sent_at=at)
+
+
+def move_sent_changes(*, first: int, bundle: int, at: datetime) -> None:
+    """Point the carried changes at the newer bundle that replaces their files, restarting
+    their delivery time from `at`."""
+    SyncChange.objects.filter(bundle__gte=first, bundle__lt=bundle).update(
+        bundle=bundle, sent_at=at
+    )
 
 
 def records_carried_since(first: int) -> set[tuple[str, UUID]]:

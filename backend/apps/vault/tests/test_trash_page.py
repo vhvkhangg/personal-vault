@@ -258,7 +258,8 @@ def test_walkthrough_2_delete_one_for_good_and_back_button(owner: Client) -> Non
     q_html = question.content.decode()
     assert _title(q_html) == "Thùng rác"
     assert (
-        "Xóa hẳn “Truyện A” (Truyện)? Mọi thứ thuộc về nó cũng mất, không lấy lại được." in q_html
+        "Xóa hẳn “Truyện A” (Truyện)? Mọi thứ thuộc về nó cũng mất, "
+        "ảnh thì mất cả trên Google Drive và hai máy, không lấy lại được." in q_html
     )
     assert "Quay lại" in q_html
 
@@ -291,7 +292,10 @@ def test_walkthrough_3_empty_all_word_for_word_and_back_button(owner: Client) ->
     assert question.status_code == 200
     q_html = question.content.decode()
     assert _title(q_html) == "Thùng rác"
-    assert "Xóa hẳn cả 12 mục đang hiện trong Thùng rác (mọi trang)? Không lấy lại được." in q_html
+    assert (
+        "Xóa hẳn cả 12 mục đang hiện trong Thùng rác (mọi trang)? "
+        "Ảnh mất cả trên Google Drive và hai máy, không lấy lại được." in q_html
+    )
     assert "Quay lại" in q_html
 
     # Clicking "Quay lại" changes nothing.
@@ -449,7 +453,10 @@ def test_entry_without_name_reads_as_em_dash(owner: Client) -> None:
 
     ask_form = _row_form(listing, action=CONFIRM_DELETE_URL, item_id=unnamed.pk)
     q_html = owner.post(CONFIRM_DELETE_URL, ask_form).content.decode()
-    assert "Xóa hẳn “—” (Truyện)? Mọi thứ thuộc về nó cũng mất, không lấy lại được." in q_html
+    assert (
+        "Xóa hẳn “—” (Truyện)? Mọi thứ thuộc về nó cũng mất, "
+        "ảnh thì mất cả trên Google Drive và hai máy, không lấy lại được." in q_html
+    )
 
     restore_form = _row_form(listing, action=RESTORE_URL, item_id=unnamed.pk)
     restored = owner.post(RESTORE_URL, restore_form, follow=True).content.decode()
@@ -572,7 +579,10 @@ def test_empty_trash_deletes_entries_across_all_pages(owner: Client) -> None:
 
     listing = owner.get(TRASH_URL).content.decode()
     q_html = owner.post(CONFIRM_EMPTY_URL, _empty_confirm_form(listing)).content.decode()
-    assert "Xóa hẳn cả 101 mục đang hiện trong Thùng rác (mọi trang)? Không lấy lại được." in q_html
+    assert (
+        "Xóa hẳn cả 101 mục đang hiện trong Thùng rác (mọi trang)? "
+        "Ảnh mất cả trên Google Drive và hai máy, không lấy lại được." in q_html
+    )
     done = owner.post(EMPTY_URL, _empty_submit_form(q_html), follow=True).content.decode()
     assert "Đã dọn thùng rác." in done
     assert Entry.objects.filter(deleted_at__isnull=False).count() == 0
@@ -612,7 +622,10 @@ def test_empty_trash_without_pin_ignores_nsfw_entry_trashed_meanwhile(owner: Cli
 
     listing = owner.get(TRASH_URL).content.decode()
     q_html = owner.post(CONFIRM_EMPTY_URL, _empty_confirm_form(listing)).content.decode()
-    assert "Xóa hẳn cả 1 mục đang hiện trong Thùng rác (mọi trang)? Không lấy lại được." in q_html
+    assert (
+        "Xóa hẳn cả 1 mục đang hiện trong Thùng rác (mọi trang)? "
+        "Ảnh mất cả trên Google Drive và hai máy, không lấy lại được." in q_html
+    )
     confirm_form = _empty_submit_form(q_html)
 
     # An NSFW entry is trashed meanwhile (e.g. synced or from another unlocked tab).
@@ -652,7 +665,10 @@ def test_nsfw_entry_hidden_from_list_count_pages_filter_and_empty_without_pin(
 
     # Question counts only the 100 visible entries; emptying keeps the NSFW film.
     q_html = owner.post(CONFIRM_EMPTY_URL, _empty_confirm_form(page1)).content.decode()
-    assert "Xóa hẳn cả 100 mục đang hiện trong Thùng rác (mọi trang)? Không lấy lại được." in q_html
+    assert (
+        "Xóa hẳn cả 100 mục đang hiện trong Thùng rác (mọi trang)? "
+        "Ảnh mất cả trên Google Drive và hai máy, không lấy lại được." in q_html
+    )
     done = owner.post(EMPTY_URL, _empty_submit_form(q_html), follow=True).content.decode()
     assert "Đã dọn thùng rác." in done
     assert EMPTY_TEXT in done
@@ -1037,6 +1053,7 @@ class _FakeTrashKind:
     def __init__(self, key: str, label: str, items: list[_FakeItem] | None = None) -> None:
         self.key = key
         self.label = label
+        self.delete_texts: trash_kinds.DeleteTexts | None = None
         self.items: dict[UUID, _FakeItem] = {item.id: item for item in (items or [])}
         self.restored: list[UUID] = []
         self.purged: list[UUID] = []
@@ -1200,7 +1217,8 @@ def test_second_kind_merged_filtered_restored_deleted_emptied_and_empty_kind(
         html = owner.get(TRASH_URL).content.decode()
         q_html = owner.post(CONFIRM_EMPTY_URL, _empty_confirm_form(html)).content.decode()
         assert (
-            "Xóa hẳn cả 3 mục đang hiện trong Thùng rác (mọi trang)? Không lấy lại được." in q_html
+            "Xóa hẳn cả 3 mục đang hiện trong Thùng rác (mọi trang)? "
+            "Ảnh mất cả trên Google Drive và hai máy, không lấy lại được." in q_html
         )
         confirm_form = _empty_submit_form(q_html)
 
@@ -1299,3 +1317,30 @@ def test_missing_page_mode_fails_closed_and_malformed_or_empty_posts_stay_safe(
     empty_ask = owner.post(CONFIRM_EMPTY_URL, {"pv_mode": "PRIVATE"}, follow=True)
     assert empty_ask.status_code == 200
     assert TRASH_STALE_TEXT in empty_ask.content.decode()
+
+
+def test_without_media_registered_trash_questions_have_no_google_drive_text(owner: Client) -> None:
+    story = make_fiction("Truyện không media")
+    _trash(story, at=T0)
+    saved = dict(trash_kinds._REGISTRY)
+    trash_kinds._REGISTRY.clear()
+    trash_kinds._REGISTRY[trash_kinds.ENTRY_TRASH_KEY] = saved[trash_kinds.ENTRY_TRASH_KEY]
+    try:
+        listing = owner.get(TRASH_URL).content.decode()
+        q_one = owner.post(
+            CONFIRM_DELETE_URL, _row_form(listing, action=CONFIRM_DELETE_URL, item_id=story.pk)
+        ).content.decode()
+        assert (
+            "Xóa hẳn “Truyện không media” (Truyện)? Mọi thứ thuộc về nó cũng mất, "
+            "không lấy lại được." in q_one
+        )
+        assert "Google Drive" not in q_one
+
+        q_all = owner.post(CONFIRM_EMPTY_URL, _empty_confirm_form(listing)).content.decode()
+        assert (
+            "Xóa hẳn cả 1 mục đang hiện trong Thùng rác (mọi trang)? Không lấy lại được." in q_all
+        )
+        assert "Google Drive" not in q_all
+    finally:
+        trash_kinds._REGISTRY.clear()
+        trash_kinds._REGISTRY.update(saved)
