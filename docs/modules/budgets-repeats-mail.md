@@ -148,10 +148,11 @@ What the page shows above the two lists, by state (the problem, if any, always f
 | Not connected, client kept | "Chưa kết nối với Gmail." · "Kết nối lại" · closed below: "Chọn file khác" with the steps |
 | Connected, no day | "Đã kết nối với ten@gmail.com." (without the address while it is not known: "Đã kết nối với Gmail.") · step 5: "Xem thử", "Đọc thư từ ngày", "Bắt đầu đọc" · "Ngắt kết nối" |
 | Connected | the same line · "Đọc thư từ 01/10/2026. Lần đọc gần nhất: 29/12/2026 14:05." (or "Chưa đọc lần nào.") · "Đọc thư ngay", "Xem thử" · closed below: "Đổi ngày bắt đầu đọc" · "Ngắt kết nối" |
-| The key is refused | as above, and "Kết nối lại" |
+| The key is refused, or it is another mailbox | as above, and "Kết nối lại" |
+| Gmail API not enabled | as above, and "Mở trang Gmail API" under the text |
 | Windows does not give the key | only that text |
 
-Messages: "Đã kết nối. Bấm “Xem thử” để kiểm tra, rồi chọn ngày bắt đầu đọc." (a day chosen before: "Đã kết nối lại. App đọc tiếp thư mới.") · "Đã ngắt kết nối. Các giao dịch đã ghi vẫn còn." "Xem thử" shows its table on the page it answers with; Đọc được không: "Đọc được", "Không đọc được", "Không chắc do ngân hàng gửi" or "Thư khác"; above it "Đây chỉ là xem thử, app chưa lưu gì."; no mail: "Không thấy thư nào của ba địa chỉ này trong Gmail."
+Messages: "Đã kết nối. Bấm “Xem thử” để kiểm tra, rồi chọn ngày bắt đầu đọc." (a day chosen before: "Đã kết nối lại. App đọc tiếp thư mới."; with a problem left, such as Gmail API not enabled: only "Đã kết nối.") · "Đã ngắt kết nối. Các giao dịch đã ghi vẫn còn." "Xem thử" shows its table on the page it answers with; Đọc được không: "Đọc được", "Không đọc được", "Không chắc do ngân hàng gửi" or "Thư khác"; above it "Đây chỉ là xem thử, app chưa lưu gì."; no mail: "Không thấy thư nào của ba địa chỉ này trong Gmail." "Xem thử" saves no mail, but what it learns of the connection counts: a refused key, a client that is gone, Gmail API not enabled or another mailbox is kept as the problem, so that its button shows; when it works, a problem of the connection goes (an error nobody foresaw stays: that one is about reading). A page opened by an old address of a button, for example after signing in to the app again, leads to "Thư ngân hàng".
 
 ### Connecting to Gmail: the rules
 - **Connected** means that this machine's key store holds a refresh token; the row in the database never says so. After a restore with the key still here but no day chosen, the page opens at step 5; without the key there is no connection and the home page says nothing, also when Windows does not give the key on a machine that was never connected. Disconnecting leaves no copy of the permission in the key store either, empties the problem and keeps the day and where reading stopped, so connecting again goes on from there.
@@ -240,12 +241,14 @@ Known limits (three or more unusual events each, seen by the owner, nothing lost
 | Connected, no day chosen (after a restore) | Gmail đã kết nối nhưng chưa chọn ngày bắt đầu đọc thư. |
 | Every run has failed for 3 days (counted from the first failed one; a machine that was off after a good run shows nothing) | App chưa đọc được thư từ 22/12/2026. (the last good run, or the day of connecting; then the last reason) |
 | No network, or Google answers with an error | Không kết nối được với Gmail. App tự thử lại sau 15 phút. |
-| No network or no answer while signing in | Không kết nối được với Gmail. Thử lại sau vài phút. |
+| No network, no answer or an unforeseen error while signing in; no network or no answer in "Xem thử" or while no day is chosen (the app does not try again by itself) | Không kết nối được với Gmail. Thử lại sau vài phút. |
+| An error nobody foresaw in "Xem thử" | App gặp lỗi khi đọc thư. Thử lại sau vài phút. |
 | An error nobody foresaw | App gặp lỗi khi đọc thư. App tự thử lại sau 15 phút. |
-| Gmail API not enabled | Chưa bật Gmail API: làm lại bước 3, đợi vài phút rồi bấm “Đọc thư ngay”. |
+| Gmail API not enabled | Chưa bật Gmail API: bấm “Mở trang Gmail API”, bấm Enable, đợi vài phút rồi bấm “Xem thử”. |
 | Wrong file | File này không phải file chìa khóa “Desktop app” tải từ Google. |
-| Permission refused, or the attempt is older than 10 minutes | Chưa kết nối: bạn chưa cho phép hoặc trang đã hết hạn. Bấm “Kết nối với Gmail” lần nữa. |
-| Windows does not give the key | Windows chưa cho đọc chìa khóa Gmail trên máy này. Khởi động lại máy rồi thử lại. |
+| Permission refused, or the attempt is older than 10 minutes | Chưa kết nối: bạn chưa cho phép hoặc trang đã hết hạn. Bấm “Kết nối với Gmail” lần nữa. (a client kept: Bấm “Kết nối lại” lần nữa.) |
+| Google's way back opened a second time while connected | Gmail vẫn đang kết nối, không cần làm lại. |
+| Windows does not give the key now (once it does again, the text goes) | Windows chưa cho đọc chìa khóa Gmail trên máy này. Khởi động lại máy rồi thử lại. |
 | Not connected | Chưa kết nối với Gmail. |
 | Another run is going | Đang đọc thư, đợi một chút. |
 | A day in the future or more than 12 months back | Chọn một ngày trong 12 tháng gần đây, không sau hôm nay. |
