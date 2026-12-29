@@ -8,7 +8,8 @@ session-start hook prints it every time.
 - **The owner's list of 2026-12-27** (`docs/plans/before-ui.md`): everything not tied to the UI, Phase 10's modules included, before
   Phase 9. Every question is answered. Step 1 (what goes from films and people) is done (2026-12-28).
   Step 2, stories and films (`docs/modules/work-parts.md`, approved 2026-12-28), in four plans: chapters and progress (done 2026-12-28),
-  episodes, summaries and stages, summaries with an AI: all done 2026-12-28. Step 3, finance: spec `docs/modules/budgets-repeats-mail.md` approved 2026-12-28; plans `docs/plans/finance-*.md`, one after the other: report periods (done 2026-12-28), budgets (done 2026-12-28), repeats (done 2026-12-29), bank e-mails in four plans (the reader: done 2026-12-29; keep and enter: done 2026-12-29; their pages: done 2026-12-29; reading from Gmail: done 2026-12-29; `finance-7` the page that connects Gmail: built and tried with a made-up Gmail 2026-12-29; the owner tried the real one the same day: one kind of mail, a paid bill, was not read; it is since `finance-8`, done 2026-12-29; left: the owner's "Xem thử" once more, "Ngắt kết nối").
+  episodes, summaries and stages, summaries with an AI: all done 2026-12-28. Step 3, finance (`docs/modules/budgets-repeats-mail.md`, approved 2026-12-28): report periods, budgets, repeats and
+  bank e-mails: all done 2026-12-29; "Xem thử" read the owner's newest mails right, nothing was saved. **Next: step 4, small gaps** (places, notes, collections, pictures, feeds, dates in the API): `/slice`, its spec first.
 - **Codex read the whole code** (sync, privacy, money, harness; 2026-12-27) before its account ended on 2026-12-29. Of its 26 findings outside the harness 17 held and are fixed
   (2026-12-28); the others are known limits in the specs or did not hold.
 - **Backup, sync and restore** (S1–S10) and the ideas to have before real data are done (2026-12-26; specs in `docs/modules/`). Left: sample files (A9) just before real use.
@@ -51,6 +52,8 @@ fetch; answer probes in the canary scan use the canary question only.
       for slice 10.
 - [ ] After updating to slice 8.4 with real data: press "Cập nhật chỉ mục" once on the
       search page (owner guide → Tìm trong vault).
+- [ ] At first real use: connect Gmail on "Thư ngân hàng" with the key file kept until then (Google gives it once), choose the day, "Bắt đầu đọc"
+      (owner guide → Tự ghi từ thư MB và MoMo).
 - [ ] Optional now: first real run (owner guide → 1): create the
       account, set the PIN, open admin with it.
 

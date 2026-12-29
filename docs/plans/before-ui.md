@@ -26,7 +26,7 @@ Every question is answered (2026-12-27), so work may start. An item leaves this 
 ## Order (accepted)
 1. **Remove first**: done (2026-12-28; `film.md`, `people.md` → Slice 1).
 2. **Stories and films**: done (2026-12-28; [work-parts.md](../modules/work-parts.md)).
-3. **Finance**: report periods, budgets, repeats; then bank e-mails ([budgets-repeats-mail.md](../modules/budgets-repeats-mail.md), approved 2026-12-28).
+3. **Finance**: done (2026-12-29; [budgets-repeats-mail.md](../modules/budgets-repeats-mail.md)).
 4. **Small gaps**: places (visits, opening hours, price, nearby, import), notes (links, pictures in the text), collections (which ones hold an
    entry, filled by a filter), pictures (captions, check for missing or damaged ones), feeds (read marks, article pictures), dates only as `YYYY-MM-DD` in the API.
 5. **Search**: field syntax everywhere, exact search in the vault.
