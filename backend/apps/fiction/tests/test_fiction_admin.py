@@ -220,7 +220,7 @@ def test_action_and_delete_confirmation_read_in_vietnamese(admin_client: Client)
     page = admin_client.get("/admin/fiction/fiction/").content.decode()
     assert ">Chạy</button>" in page
     confirmation = admin_client.get(f"/admin/fiction/fiction/{story.pk}/delete/").content.decode()
-    assert "Bạn có chắc" in confirmation
+    assert "Bỏ truyện “Truyện thử” vào Thùng rác?" in confirmation
     assert "Are you sure" not in confirmation
     assert "Yes, I\u2019m sure" not in confirmation
     assert "Take me back" not in confirmation

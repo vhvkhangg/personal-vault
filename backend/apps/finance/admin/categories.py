@@ -119,6 +119,9 @@ class CategoryAdmin(StaleDeleteMixin, StaleFormMixin, CategoryAdminBase):
     def parent_name(self, obj: Category) -> str:
         return obj.parent.name if obj.parent is not None else ""
 
+    def record_name(self, obj: Category) -> str:
+        return obj.name
+
     def save_model(self, request: HttpRequest, obj: Category, form: Any, change: bool) -> None:
         data = form.cleaned_data
         parent_id = data["parent"].pk if data["parent"] is not None else None

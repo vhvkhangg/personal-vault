@@ -43,6 +43,7 @@ from apps.vault import services as vault
 from apps.vault.admin_filters import RecordTypeFilter
 from apps.vault.admin_kit import check_page_mode
 from apps.vault.selectors import record_label
+from shared.admin_names import RecordNameMixin
 from shared.privacy import PrivacyMode, request_mode
 
 _REFUSED = (services.SetupError, services.SyncError)
@@ -384,7 +385,7 @@ def _chosen_there(request: HttpRequest, detail: selectors.ConflictDetail) -> Col
 
 
 @admin.register(Conflict)
-class ConflictAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
+class ConflictAdmin(RecordNameMixin, admin.ModelAdmin):  # type: ignore[type-arg]
     list_display = ["record", "kind", "machine", "sequence", "detected_at", "closed_how"]
     list_filter = [RecordTypeFilter, "kind", ("closed_at", admin.EmptyFieldListFilter)]
     # The other machine's record is shown through the selector below, never as raw JSON.
@@ -397,6 +398,9 @@ class ConflictAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
     @admin.display(description="loại bản ghi", ordering="entity")
     def record(self, conflict: Conflict) -> str:
         return record_label(conflict.entity)
+
+    def record_name(self, obj: Conflict) -> str:
+        return self.record(obj)
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Conflict]:
         return selectors.list_conflicts(mode=request_mode(request))

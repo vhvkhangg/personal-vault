@@ -45,6 +45,7 @@ from apps.vault.selectors import (
     tag_rows,
     used_tags_or_groups,
 )
+from shared.admin_names import RecordNameMixin
 from shared.privacy import PrivacyMode, request_mode
 
 # ModelForm and ModelAdmin are generic only in the type stubs, not at runtime.
@@ -142,6 +143,9 @@ class TagGroupAdmin(StaleDeleteMixin, StaleFormMixin, FormModeMixin, GroupAdminB
     def get_queryset(self, request: HttpRequest) -> QuerySet[TagGroup]:
         return group_rows(mode=request_mode(request))
 
+    def record_name(self, obj: TagGroup) -> str:
+        return obj.name
+
     def save_model(self, request: HttpRequest, obj: TagGroup, form: Any, change: bool) -> None:
         data = form.cleaned_data
         if change:
@@ -214,6 +218,9 @@ class TagAdmin(StaleDeleteMixin, StaleFormMixin, FormModeMixin, TagAdminBase):
     @admin.display(description="nhóm", ordering="group__position")
     def group_name(self, obj: Tag) -> str:
         return obj.group.name
+
+    def record_name(self, obj: Tag) -> str:
+        return obj.name
 
     def get_readonly_fields(self, request: HttpRequest, obj: Tag | None = None) -> list[str]:
         return ["group_name"] if obj is not None else []  # a tag stays in its group
@@ -313,7 +320,7 @@ class CurrencyAdmin(ReferenceAdmin):
 
 
 @admin.register(SyncChange)
-class SyncChangeAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
+class SyncChangeAdmin(RecordNameMixin, admin.ModelAdmin):  # type: ignore[type-arg]
     """Hộp thư đi, read-only: what kind of record, its id, what happened, when, sent.
     Ids only, never a title (the change holds none)."""
 
@@ -328,6 +335,9 @@ class SyncChangeAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
     @admin.display(description="loại bản ghi", ordering="entity")
     def record(self, obj: SyncChange) -> str:
         return record_label(obj.entity)
+
+    def record_name(self, obj: SyncChange) -> str:
+        return self.record(obj)
 
     @admin.display(description="thay đổi", ordering="operation")
     def action(self, obj: SyncChange) -> str:

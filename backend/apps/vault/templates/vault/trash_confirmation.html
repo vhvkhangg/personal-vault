@@ -1,5 +1,6 @@
 {% extends "admin/delete_confirmation.html" %}
 {% load i18n %}
+{# The question of `TrashDeleteMixin` before moving one record to the trash. #}
 
 {% block delete_confirm %}
   <p>{{ trash_question }}</p>
@@ -11,6 +12,8 @@
   <form method="post">{% csrf_token %}
   <div>
   <input type="hidden" name="post" value="yes">
+  {% if is_popup %}<input type="hidden" name="{{ is_popup_var }}" value="1">{% endif %}
+  {% if to_field %}<input type="hidden" name="{{ to_field_var }}" value="{{ to_field }}">{% endif %}
   <input type="submit" value="{% translate 'Yes, I’m sure' %}">
   <a role="button" href="#" class="button cancel-link">{% translate "No, take me back" %}</a>
   </div>

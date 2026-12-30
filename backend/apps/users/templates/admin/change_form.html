@@ -4,7 +4,19 @@ Django's add and change page plus the mode the page was made in (apps.users is l
 django.contrib.admin, so this template is found first and extends the original). The admin
 compares it with the mode at the time of saving: `StaleFormMixin.keep_page_mode`. An entry's page
 also has the button to its old versions (`EntryAdminMixin.render_change_form`).
+The path is Django's own, with the record's name as its last step, where Django writes its id
+(`RecordNameMixin`); a record whose admin says no name keeps its own text.
 {% endcomment %}
+{% load i18n admin_urls %}
+
+{% block breadcrumbs %}
+<ol class="breadcrumbs">
+<li><a href="{% url 'admin:index' %}">{% translate 'Home' %}</a></li>
+<li><a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a></li>
+<li>{% if has_view_permission %}<a href="{% url opts|admin_urlname:'changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>{% else %}{{ opts.verbose_name_plural|capfirst }}{% endif %}</li>
+<li aria-current="page">{% if add %}{% blocktranslate with name=opts.verbose_name %}Add {{ name }}{% endblocktranslate %}{% else %}{{ original.pv_record_name|default:original|truncatewords:"18" }}{% endif %}</li>
+</ol>
+{% endblock %}
 
 {% block object-tools-items %}{% if old_versions_url %}<li><a href="{{ old_versions_url }}">Bản cũ</a></li>{% endif %}{{ block.super }}{% endblock %}
 

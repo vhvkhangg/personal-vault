@@ -277,6 +277,9 @@ class RecurringAdmin(StaleDeleteMixin, StaleFormMixin, RecurringAdminBase):
     def last_on_text(self, obj: Recurring) -> str:
         return f"{obj.last_on:%d/%m/%Y}" if obj.last_on is not None else "—"
 
+    def record_name(self, obj: Recurring) -> str:
+        return obj.name
+
     def save_model(
         self, request: HttpRequest, obj: Recurring, form: RecurringForm, change: bool
     ) -> None:

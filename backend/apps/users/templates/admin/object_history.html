@@ -4,8 +4,20 @@
 Django's history page of a record. Without the PIN a row tells only when, by which account
 and which kind of action: the stored message names the fields and links that changed, and
 those may be NSFW ("Đã thay đổi NSFW", a holder the form shows as empty). The block is
-Django's own, with that one cell changed.
+Django's own, with that one cell changed. So is the path, with the record's name where Django
+writes its id (`RecordNameMixin`).
 {% endcomment %}
+{% load admin_urls %}
+
+{% block breadcrumbs %}
+<ol class="breadcrumbs">
+<li><a href="{% url 'admin:index' %}">{% translate 'Home' %}</a></li>
+<li><a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a></li>
+<li><a href="{% url opts|admin_urlname:'changelist' %}">{{ module_name }}</a></li>
+<li><a href="{% url opts|admin_urlname:'change' object.pk|admin_urlquote %}">{{ object.pv_record_name|default:object|truncatewords:"18" }}</a></li>
+<li aria-current="page">{% translate 'History' %}</li>
+</ol>
+{% endblock %}
 
 {% block content %}
 <div id="content-main">

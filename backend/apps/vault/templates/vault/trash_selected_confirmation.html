@@ -1,7 +1,11 @@
 {% extends "admin/delete_selected_confirmation.html" %}
 {% load i18n l10n %}
+{# The question of `TrashDeleteMixin` before moving several records to the trash. #}
 
 {% block content %}
+{% if perms_lacking or protected %}
+  {{ block.super }}
+{% else %}
   <p>{{ trash_question }}</p>
   <ul id="deleted-objects">
   {% for group in deletable_objects %}{% for item in group %}
@@ -19,4 +23,5 @@
   <a role="button" href="{% querystring p=None %}" class="button">{% translate "No, take me back" %}</a>
   </div>
   </form>
+{% endif %}
 {% endblock %}

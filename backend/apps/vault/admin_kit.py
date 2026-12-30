@@ -19,6 +19,7 @@ from django.contrib import admin, messages
 from django.contrib.admin import helpers as admin_helpers
 from django.contrib.admin.actions import delete_selected as django_delete_selected
 from django.contrib.admin.exceptions import DisallowedModelAdminLookup
+from django.contrib.admin.options import IS_POPUP_VAR
 from django.contrib.admin.utils import flatten_fieldsets, unquote
 from django.contrib.admin.views.main import ChangeList
 from django.contrib.admin.widgets import AdminDateWidget
@@ -27,6 +28,7 @@ from django.db.models import Model, QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.template.response import TemplateResponse
 from django.urls import reverse
+from django.utils.html import format_html
 from django.utils.translation import gettext_lazy
 
 from apps.vault import delete_guards, entry_boxes, selectors, services
@@ -35,6 +37,7 @@ from apps.vault.models import NAME_MAX_LENGTH, Entry
 from apps.vault.selectors import PRIMARY_NAME
 from apps.vault.selectors import api_address as api_address
 from apps.vault.selectors import record_token as record_token
+from shared.admin_names import RecordNameMixin
 from shared.privacy import PrivacyMode, handle_as_public, request_mode
 
 if TYPE_CHECKING:
@@ -286,7 +289,7 @@ class EntryKindChoiceField(EntryChoiceField):
         return f"{name} ({', '.join(parts)})"
 
 
-class StaleFormMixin(_EntryAdminBase):
+class StaleFormMixin(RecordNameMixin):
     """What every page that can be edited needs: a hidden token on change forms, so a stale
     save is refused inside the save transaction; the mode the page was made in, so a page
     opened with the PIN is never half saved without it; no filter but the listed ones; and
@@ -495,6 +498,61 @@ class StaleDeleteMixin(_StaleDeleteBase):
             return response
 
 
+class TrashDeleteMixin(_StaleDeleteBase):
+    """Put before `StaleFormMixin` on every admin of a record with a trash: the questions before
+    deleting one or several, and the sentence after. The admin's `delete_model` and
+    `delete_queryset` do the moving; its `get_deleted_objects` gives the lines and refusals."""
+
+    # A module with actions of its own lists this one too, or Django's takes its place.
+    actions: Sequence[Any] | None = ("delete_selected",)
+    delete_confirmation_template = "vault/trash_confirmation.html"
+    delete_selected_confirmation_template = "vault/trash_selected_confirmation.html"
+
+    def trash_question(self, rows: Sequence[Any]) -> str:
+        kind = self.opts.verbose_name
+        if len(rows) == 1:
+            return f"Bỏ {kind} “{self.record_name(rows[0])}” vào Thùng rác?"
+        return f"Bỏ {len(rows)} {kind} này vào Thùng rác?"
+
+    def trashed_message(self, count: int) -> str:
+        kind = self.opts.verbose_name
+        return f"Đã bỏ {kind if count == 1 else f'{count} {kind}'} vào Thùng rác."
+
+    def render_delete_form(self, request: HttpRequest, context: dict[str, Any]) -> Any:
+        context["trash_question"] = self.trash_question([context["object"]])
+        return super().render_delete_form(request, context)
+
+    def response_delete(self, request: HttpRequest, obj_display: str, obj_id: Any) -> HttpResponse:
+        if IS_POPUP_VAR in request.POST:
+            return super().response_delete(request, obj_display, obj_id)
+        self.message_user(request, self.trashed_message(1), messages.SUCCESS)
+        # Django's way back to the list, with its filters; the record itself is not used.
+        return self.response_post_save_change(request, None)
+
+    @admin.action(
+        permissions=["delete"],
+        description=gettext_lazy("Delete selected %(verbose_name_plural)s"),
+    )
+    @transaction.atomic
+    def delete_selected(self, request: HttpRequest, queryset: QuerySet[Any]) -> HttpResponse | None:
+        if not queryset:  # another tab has just trashed them
+            messages.warning(request, BULK_GONE_MESSAGE)
+            return None
+        if request.POST.get("post"):
+            *_, protected = self.get_deleted_objects(queryset, request)
+            if not protected:
+                count = len(queryset)
+                self.log_deletions(request, queryset)
+                self.delete_queryset(request, queryset)
+                self.message_user(request, self.trashed_message(count), messages.SUCCESS)
+                return None
+        # The question, or the page that says why not: Django's own, which reads the lines itself.
+        response: HttpResponse | None = django_delete_selected(self, request, queryset)
+        if isinstance(response, TemplateResponse) and response.context_data is not None:
+            response.context_data["trash_question"] = self.trash_question(list(queryset))
+        return response
+
+
 class FormModeMixin(_EntryAdminBase):
     def get_form(
         self, request: HttpRequest, obj: Any = None, change: bool = False, **kwargs: Any
@@ -531,7 +589,7 @@ def _add_entry_boxes(page: Any, entry: Entry, *, mode: PrivacyMode) -> None:
     page.readonly_fields = [*page.readonly_fields, *lines]
 
 
-class EntryAdminMixin(StaleFormMixin, FormModeMixin):
+class EntryAdminMixin(TrashDeleteMixin, StaleFormMixin, FormModeMixin):
     """Mixed into a module's `ModelAdmin` before it (`class X(EntryAdminMixin, Base)`)."""
 
     def _shows_nsfw(self, request: HttpRequest) -> bool:
@@ -615,6 +673,9 @@ class EntryAdminMixin(StaleFormMixin, FormModeMixin):
     def primary_name(self, obj: Entry) -> str:
         return getattr(obj, PRIMARY_NAME, None) or "—"
 
+    def record_name(self, obj: Entry) -> str:
+        return self.primary_name(obj)
+
     def save_nsfw(self, request: HttpRequest, obj: Entry, form: Any) -> None:
         """After an edit: the mark changes only through the vault service."""
         if NSFW_FIELD in form.changed_data:
@@ -656,9 +717,12 @@ class EntryAdminMixin(StaleFormMixin, FormModeMixin):
                 delete_guards.check_delete(obj.kind, obj.pk)
             except selectors.VaultError as error:
                 message = self.format_delete_refusal(obj, error)
+                if isinstance(objs, QuerySet):  # chosen in the list: the page names none of them
+                    message = format_html("{}: {}", self.record_name(obj), message)
                 if message not in protected:
                     protected.append(message)
-        return [f"{obj} → Thùng rác" for obj in objects], {}, set(), protected
+        lines = [f"{self.record_name(obj)} → Thùng rác" for obj in objects]
+        return lines, {}, set(), protected
 
     def delete_view(
         self, request: HttpRequest, object_id: str, extra_context: dict[str, Any] | None = None

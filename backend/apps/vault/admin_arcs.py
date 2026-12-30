@@ -236,6 +236,9 @@ class WorkArcAdmin(WorkPartAdminMixin, _WorkArcAdminBase):
     def range_display(self, obj: WorkArc) -> str:
         return selectors.arc_range_text(obj) or "—"
 
+    def record_name(self, obj: WorkArc) -> str:
+        return obj.name
+
     @admin.display(description="tác phẩm")
     def work_link(self, obj: WorkArc) -> SafeString:
         return self.work_link_html(obj)

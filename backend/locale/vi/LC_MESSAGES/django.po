@@ -1,5 +1,6 @@
-# Vietnamese texts missing from Django's catalogue, plus the admin logout button and how a date
-# is written, which Django's own texts do not say.
+# Vietnamese texts missing from Django's catalogue, plus the admin logout button, how a date is
+# written, which Django's own texts do not say, and the sentences where Django writes a record's id
+# (`str(obj)`): they leave it out.
 msgid ""
 msgstr ""
 "Project-Id-Version: Personal Vault\n"
@@ -20,6 +21,9 @@ msgstr "Các quan hệ %(from)s–%(to)s"
 
 msgid "%(model)s instance with %(field)s %(value)r is not a valid choice."
 msgstr "Bản ghi %(model)s với %(field)s %(value)r không phải lựa chọn hợp lệ."
+
+msgid "%(name)s with ID “%(key)s” doesn’t exist. Perhaps it was deleted?"
+msgstr "Không tìm thấy %(name)s này. Có thể mục đó đã bị xóa."
 
 msgid "%(num)d day"
 msgid_plural "%(num)d days"
@@ -54,6 +58,9 @@ msgstr "Đối tượng JSON"
 msgid "Add link"
 msgstr "Liên kết thêm mục"
 
+msgid "Added {name} “{object}”."
+msgstr "Đã thêm {name}."
+
 msgid "Added:"
 msgstr "Đã thêm:"
 
@@ -69,8 +76,15 @@ msgstr "Đường dẫn điều hướng"
 msgid "CSRF verification failed. Request aborted."
 msgstr "Kiểm tra bảo mật (CSRF) không thành công. Yêu cầu đã bị hủy."
 
+# "%.0s" writes nothing: Python refuses a text with no place at all for the id it is given.
+msgid "Change history: %s"
+msgstr "Lịch sử thay đổi%.0s"
+
 msgid "Change or view list link"
 msgstr "Liên kết sửa hoặc xem danh sách"
+
+msgid "Changed {fields} for {name} “{object}”."
+msgstr "Đã thay đổi {fields} cho {name}."
 
 msgid "Changed:"
 msgstr "Đã sửa:"
@@ -80,6 +94,9 @@ msgstr "Vi phạm ràng buộc “%(name)s”."
 
 msgid "Date out of range"
 msgstr "Ngày nằm ngoài khoảng cho phép."
+
+msgid "Deleted {name} “{object}”."
+msgstr "Đã xóa {name}."
 
 msgid "Deleted:"
 msgstr "Đã xóa:"
@@ -235,7 +252,7 @@ msgid "Select all objects on this page for an action"
 msgstr "Chọn tất cả mục trên trang này để thao tác"
 
 msgid "Select this object for an action - {}"
-msgstr "Chọn mục này để thao tác - {}"
+msgstr "Chọn mục này"
 
 msgid "Set password"
 msgstr "Đặt mật khẩu"
@@ -252,6 +269,9 @@ msgstr "Đến nội dung chính"
 msgid "String (unlimited)"
 msgstr "Chuỗi ký tự (không giới hạn)"
 
+msgid "Successfully deleted %(count)d %(items)s."
+msgstr "Đã xóa %(count)d %(items)s."
+
 msgid "That page contains no results"
 msgstr "Trang này không có kết quả."
 
@@ -260,6 +280,24 @@ msgstr "Số trang phải từ 1 trở lên."
 
 msgid "That page number is not an integer"
 msgstr "Số trang phải là số nguyên."
+
+msgid "The %(name)s “%(obj)s” was deleted successfully."
+msgstr "Đã xóa %(name)s."
+
+msgid "The {name} “{obj}” was added successfully."
+msgstr "Đã thêm {name}."
+
+msgid "The {name} “{obj}” was added successfully. You may add another {name} below."
+msgstr "Đã thêm {name}. Bạn có thể thêm {name} khác bên dưới."
+
+msgid "The {name} “{obj}” was changed successfully."
+msgstr "Đã lưu {name}."
+
+msgid "The {name} “{obj}” was changed successfully. You may add another {name} below."
+msgstr "Đã lưu {name}. Bạn có thể thêm {name} khác bên dưới."
+
+msgid "The {name} “{obj}” was changed successfully. You may edit it again below."
+msgstr "Đã lưu {name}. Bạn có thể sửa tiếp bên dưới."
 
 msgid "The app \"%s\" could not be found."
 msgstr "Không tìm thấy ứng dụng \"%s\"."
@@ -296,6 +334,9 @@ msgstr "Giá trị phải là JSON hợp lệ."
 
 msgid "View selected %(model)s"
 msgstr "Xem %(model)s đã chọn"
+
+msgid "You may edit it again below."
+msgstr "Bạn có thể sửa tiếp bên dưới."
 
 msgid "You are seeing this message because this HTTPS site requires a “Referer header” to be sent by your web browser, but none was sent. This header is required for security reasons, to ensure that your browser is not being hijacked by third parties."
 msgstr "Trang HTTPS này cần trình duyệt gửi tiêu đề “Referer” nhưng chưa nhận được. Tiêu đề giúp bảo vệ trình duyệt khỏi hành vi chiếm quyền từ bên thứ ba."

@@ -3,6 +3,8 @@
 import ast
 import inspect
 import re
+import subprocess
+import sys
 from collections.abc import Iterator
 from importlib import import_module
 from pathlib import Path
@@ -867,6 +869,48 @@ def test_media_trash_owner_texts_match_the_spec() -> None:
         == "Ảnh này đang ở trong Thùng rác. Khôi phục nó thay vì thêm lại."
     )
     assert TRASHED_PRIMARY_MESSAGE == "Ảnh trong Thùng rác không thể là ảnh chính."
+
+
+def test_the_sentences_of_the_admin_leave_the_id_out() -> None:
+    """Django's own texts, where it writes `str(obj)` (docs/plans/gaps-14-admin-names.md)."""
+    named = {"name": "truyện", "obj": "ID", "object": "ID", "fields": "Tên"}
+    counted = {"name": "truyện", "obj": "ID", "key": "ID", "count": 3, "items": "truyện"}
+    braces = {
+        "The {name} “{obj}” was added successfully.": "Đã thêm truyện.",
+        "The {name} “{obj}” was added successfully. You may add another {name} below.": (
+            "Đã thêm truyện. Bạn có thể thêm truyện khác bên dưới."
+        ),
+        "You may edit it again below.": "Bạn có thể sửa tiếp bên dưới.",
+        "The {name} “{obj}” was changed successfully.": "Đã lưu truyện.",
+        "The {name} “{obj}” was changed successfully. You may edit it again below.": (
+            "Đã lưu truyện. Bạn có thể sửa tiếp bên dưới."
+        ),
+        "The {name} “{obj}” was changed successfully. You may add another {name} below.": (
+            "Đã lưu truyện. Bạn có thể thêm truyện khác bên dưới."
+        ),
+        "Added {name} “{object}”.": "Đã thêm truyện.",
+        "Changed {fields} for {name} “{object}”.": "Đã thay đổi Tên cho truyện.",
+        "Deleted {name} “{object}”.": "Đã xóa truyện.",
+    }
+    percents = {
+        "The %(name)s “%(obj)s” was deleted successfully.": "Đã xóa truyện.",
+        "Successfully deleted %(count)d %(items)s.": "Đã xóa 3 truyện.",
+        "%(name)s with ID “%(key)s” doesn\u2019t exist. Perhaps it was deleted?": (
+            "Không tìm thấy truyện này. Có thể mục đó đã bị xóa."
+        ),
+    }
+    with translation.override("vi"):
+        said = {text: translation.gettext(text).format(**named) for text in braces}
+        said |= {text: translation.gettext(text) % counted for text in percents}
+        assert said == braces | percents
+        assert translation.gettext("Select this object for an action - {}") == "Chọn mục này"
+        assert translation.gettext("Change history: %s") % "ID" == "Lịch sử thay đổi"
+
+
+def test_the_compiled_texts_match_their_source() -> None:
+    script = Path(__file__).resolve().parents[2] / "scripts/compile_messages.py"
+    checked = subprocess.run([sys.executable, str(script), "--check"], capture_output=True)
+    assert checked.returncode == 0, checked.stderr
 
 
 def test_nearby_owner_texts_match_the_spec() -> None:

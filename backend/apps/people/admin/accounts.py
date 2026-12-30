@@ -424,6 +424,9 @@ class PlatformAdmin(StaleFormMixin, PlatformAdminBase):
         ids = [p.pk for p in selectors.list_platforms(mode=request_mode(request))]
         return Platform.objects.filter(pk__in=ids)
 
+    def record_name(self, obj: Platform) -> str:
+        return obj.name
+
     def has_delete_permission(self, request: HttpRequest, obj: Platform | None = None) -> bool:
         return False  # seeded platforms and platforms with accounts are never deleted
 

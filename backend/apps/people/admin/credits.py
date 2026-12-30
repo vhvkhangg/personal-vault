@@ -155,6 +155,9 @@ class CreditAdmin(StaleDeleteMixin, StaleFormMixin, CreditAdminBase):
     def rank(self, obj: Credit) -> int | None:
         return getattr(obj, selectors.RANK, None)  # as the form and the API show it
 
+    def record_name(self, obj: Credit) -> str:
+        return f"{self.person_name(obj)} · {obj.get_role_display()}"
+
     def save_model(self, request: HttpRequest, obj: Credit, form: Any, change: bool) -> None:
         data, mode = form.cleaned_data, request_mode(request)
         character = data.get("character") or ""

@@ -21,6 +21,7 @@ from django.views.decorators.http import require_POST
 
 from apps.reader import selectors, services, sources
 from apps.reader.models import BROKEN_LINK_STATUSES, LinkStatus, Page, PageHeading, PageLink
+from shared.admin_names import RecordNameMixin
 from shared.clock import SystemClock, local_text
 from shared.markdown.frontmatter import frontmatter_text
 
@@ -121,7 +122,7 @@ def _backlinks(links: QuerySet[PageLink]) -> QuerySet[PageLink]:
 
 
 @admin.register(Page)
-class PageAdmin(_ReadOnly, PageAdminBase):
+class PageAdmin(_ReadOnly, RecordNameMixin, PageAdminBase):
     change_list_template = "reader/page_list.html"
     change_form_template = "reader/page_detail.html"
     list_display = (
@@ -148,16 +149,16 @@ class PageAdmin(_ReadOnly, PageAdminBase):
     )
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Page]:
+        pages: QuerySet[Page] = super().get_queryset(request)
         # Independent counts avoid multiplying rows from the three reverse relations.
-        return (
-            super()
-            .get_queryset(request)
-            .annotate(
-                heading_count=_count_related(PageHeading.objects.all(), "page_id"),
-                outgoing_count=_count_related(PageLink.objects.all(), "page_id"),
-                incoming_count=_count_related(_backlinks(PageLink.objects.all()), "target_page_id"),
-            )
+        return pages.annotate(
+            heading_count=_count_related(PageHeading.objects.all(), "page_id"),
+            outgoing_count=_count_related(PageLink.objects.all(), "page_id"),
+            incoming_count=_count_related(_backlinks(PageLink.objects.all()), "target_page_id"),
         )
+
+    def record_name(self, obj: Page) -> str:
+        return obj.title
 
     @admin.display(description="Heading")
     def headings_count(self, page: IndexedPage) -> int:
@@ -294,7 +295,7 @@ class PageAdmin(_ReadOnly, PageAdminBase):
 
 
 @admin.register(PageLink)
-class PageLinkAdmin(_ReadOnly, PageLinkAdminBase):
+class PageLinkAdmin(_ReadOnly, RecordNameMixin, PageLinkAdminBase):
     list_display = fields = readonly_fields = (
         "from_page",
         "line",
@@ -314,6 +315,9 @@ class PageLinkAdmin(_ReadOnly, PageLinkAdminBase):
     @admin.display(description="Liên kết")
     def link_label(self, link: PageLink) -> str:
         return link.label
+
+    def record_name(self, obj: PageLink) -> str:
+        return obj.label
 
     @admin.display(description="Tới trang", empty_value="")
     def to_page(self, link: PageLink) -> str:

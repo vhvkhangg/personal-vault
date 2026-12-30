@@ -230,6 +230,9 @@ class EpisodeAdmin(WorkPartAdminMixin, EpisodeAdminBase):
     def place_display(self, obj: Episode) -> str:
         return show_episode(obj.season, obj.number)
 
+    def record_name(self, obj: Episode) -> str:
+        return self.place_display(obj)
+
     @admin.display(description="phim")
     def film_link(self, obj: Episode) -> SafeString:
         return self.work_link_html(obj)

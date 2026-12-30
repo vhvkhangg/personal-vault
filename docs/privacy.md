@@ -102,7 +102,7 @@ Special cases:
 - **Media and thumbnails** are served only by a mode-aware view, never by whitenoise or
   a guessable static path, and never written to disk unsealed. With the PIN, a picture opened in a tab of its own leads to its admin page: a bare picture could not hide itself when the PIN ends.
 - **Caches** are keyed by mode.
-- **Model `__str__`** returns the id only, for every Entry and child model and for tags
+- **Model `__str__`** (what the admin's pages say instead: `record_name`, read in the page's mode) returns the id only, for every Entry and child model and for tags
   and tag groups (test-enforced); display names come from selectors. The reference lists show their name.
 - **Logs** carry IDs only; `django.db.backends` stays at WARNING so SQL parameters are never printed.
 

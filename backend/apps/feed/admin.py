@@ -36,6 +36,7 @@ from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.admin_kit import EntryAdminMixin, TagFilter, check_page_mode
 from apps.vault.models import Entry, NameLanguage
+from shared.admin_names import RecordNameMixin
 from shared.clock import local_text
 from shared.privacy import PrivacyMode, request_mode
 
@@ -110,7 +111,7 @@ class SourceAdmin(EntryAdminMixin, SourceAdminBase):
     form = SourceForm
     list_display = ("name", "address", "checked", "result", "item_count", "star")
     list_filter = (TagFilter, "favorite")
-    actions = ("fetch_selected",)
+    actions = ("delete_selected", "fetch_selected")
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Source]:
         return selectors.list_sources(mode=request_mode(request))
@@ -311,9 +312,10 @@ class ItemChangeList(ChangeList):
 
 
 @admin.register(Item)
-class ItemAdmin(ItemAdminBase):
+class ItemAdmin(RecordNameMixin, ItemAdminBase):
     change_list_template = "feed/item_change_list.html"
-    fields = ("title", "source", "summary", "url", "published_at")
+    readonly_fields = ("source_name",)
+    fields = ("title", "source_name", "summary", "url", "published_at")
     list_display = (
         "picture",
         "article_title",
@@ -366,6 +368,9 @@ class ItemAdmin(ItemAdminBase):
     @admin.display(description="Tiêu đề")
     def article_title(self, obj: Item) -> str:
         return _article_link(obj.url, obj.title)
+
+    def record_name(self, obj: Item) -> str:
+        return obj.title
 
     @admin.display(description="Nguồn")
     def source_name(self, obj: Item) -> str:

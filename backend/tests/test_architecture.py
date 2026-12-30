@@ -72,6 +72,7 @@ ALLOWED_NAMES = {
         "TagFilter",
         "TaggedEntryForm",
         "TitledEntryForm",
+        "TrashDeleteMixin",  # pictures go to the trash as entries do
         "api_address",  # pictures and exports: the normal path or the NSFW section
         "check_page_mode",  # a form of its own, outside admin's add and change forms
         "entry_tag_choices",

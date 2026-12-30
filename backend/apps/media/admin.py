@@ -1,13 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
 from django import forms
 from django.apps import apps as django_apps
 from django.contrib import admin, messages
-from django.contrib.admin import helpers as admin_helpers
-from django.contrib.admin.templatetags.admin_urls import add_preserved_filters
 from django.core.exceptions import PermissionDenied
 from django.core.files.uploadedfile import UploadedFile
 from django.db import transaction
@@ -17,14 +16,18 @@ from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html
-from django.utils.translation import gettext, gettext_lazy
 
 from apps.media import errors, selectors, services
 from apps.media.admin_trash import entry_label, picture_label
 from apps.media.models import CAPTION_HELP, Media
 from apps.sync.services import SyncError
 from apps.vault import selectors as vault
-from apps.vault.admin_kit import EntryKindChoiceField, StaleFormMixin, api_address
+from apps.vault.admin_kit import (
+    EntryKindChoiceField,
+    StaleFormMixin,
+    TrashDeleteMixin,
+    api_address,
+)
 from apps.vault.models import Entry
 from shared.clock import local_text
 from shared.privacy import PrivacyMode, request_mode
@@ -133,7 +136,7 @@ class EntryKindFilter(admin.SimpleListFilter):
 
 
 @admin.register(Media)
-class MediaAdmin(StaleFormMixin, AdminBase):
+class MediaAdmin(TrashDeleteMixin, StaleFormMixin, AdminBase):
     form = EditMediaForm
     list_display = (
         "thumbnail",
@@ -148,9 +151,6 @@ class MediaAdmin(StaleFormMixin, AdminBase):
     readonly_fields = ("thumbnail", "entry_display", "dimensions", "added")
     fields = (*readonly_fields, "is_primary", "caption")
     ordering = ("-created_at", "-id")
-    actions = ("delete_selected",)
-    delete_confirmation_template = "media/delete_confirmation.html"
-    delete_selected_confirmation_template = "media/delete_selected_confirmation.html"
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Media]:
         mode = request_mode(request)
@@ -249,21 +249,14 @@ class MediaAdmin(StaleFormMixin, AdminBase):
         in_text = services.pictures_in_text(objs)
         return [_delete_line(obj, in_text=in_text) for obj in objs], {}, set(), []
 
-    def render_delete_form(self, request: HttpRequest, context: dict[str, Any]) -> Any:
-        context["trash_question"] = TRASH_ONE_QUESTION
-        return super().render_delete_form(request, context)
+    def record_name(self, obj: Media) -> str:
+        return picture_label(obj)
 
-    def response_delete(self, request: HttpRequest, obj_display: str, obj_id: Any) -> HttpResponse:
-        self.message_user(request, TRASHED_MESSAGE, messages.SUCCESS)
-        post_url = reverse(
-            f"admin:{self.opts.app_label}_{self.opts.model_name}_changelist",
-            current_app=self.admin_site.name,
-        )
-        post_url = add_preserved_filters(
-            {"preserved_filters": self.get_preserved_filters(request), "opts": self.opts},
-            post_url,
-        )
-        return HttpResponseRedirect(post_url)
+    def trash_question(self, rows: Sequence[Media]) -> str:
+        return TRASH_ONE_QUESTION if len(rows) == 1 else TRASH_MANY_QUESTION
+
+    def trashed_message(self, count: int) -> str:
+        return TRASHED_MESSAGE
 
     def delete_model(self, request: HttpRequest, obj: Media) -> None:
         services.trash_media(obj.pk, mode=request_mode(request))
@@ -273,37 +266,6 @@ class MediaAdmin(StaleFormMixin, AdminBase):
         mode = request_mode(request)
         for row in queryset:
             services.trash_media(row.pk, mode=mode)
-
-    @admin.action(
-        permissions=["delete"],
-        description=gettext_lazy("Delete selected %(verbose_name_plural)s"),
-    )
-    @transaction.atomic
-    def delete_selected(
-        self, request: HttpRequest, queryset: QuerySet[Media]
-    ) -> HttpResponse | None:
-        if request.POST.get("post"):
-            if len(queryset):
-                self.log_deletions(request, queryset)
-                self.delete_queryset(request, queryset)
-                self.message_user(request, TRASHED_MESSAGE, messages.SUCCESS)
-            return None
-        deletable_objects, _, _, _ = self.get_deleted_objects(queryset, request)
-        context = {
-            **self.admin_site.each_context(request),
-            "title": gettext("Are you sure?"),
-            "subtitle": None,
-            "objects_name": str(self.opts.verbose_name_plural),
-            "deletable_objects": [deletable_objects],
-            "delete_confirmation_max_display": self.delete_confirmation_max_display,
-            "queryset": queryset,
-            "opts": self.opts,
-            "action_checkbox_name": admin_helpers.ACTION_CHECKBOX_NAME,
-            "media": self.media,
-            "trash_question": TRASH_MANY_QUESTION,
-        }
-        request.current_app = self.admin_site.name
-        return TemplateResponse(request, self.delete_selected_confirmation_template, context)
 
 
 def _delete_line(picture: Media, *, in_text: set[UUID]) -> str:

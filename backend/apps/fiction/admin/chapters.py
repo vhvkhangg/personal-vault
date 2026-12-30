@@ -171,6 +171,9 @@ class ChapterAdmin(WorkPartAdminMixin, ChapterAdminBase):
     def place_display(self, obj: Chapter) -> str:
         return show_place(obj.place)
 
+    def record_name(self, obj: Chapter) -> str:
+        return self.place_display(obj)
+
     @admin.display(description="truyện")
     def story_link(self, obj: Chapter) -> SafeString:
         return self.work_link_html(obj)

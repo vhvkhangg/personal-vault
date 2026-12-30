@@ -7,6 +7,7 @@ from django.shortcuts import redirect
 
 from apps.users.forms import PasswordChangeForm
 from apps.users.models import User
+from shared.admin_names import RecordNameMixin
 
 # UserAdmin is generic only in the type stubs, not at runtime.
 if TYPE_CHECKING:
@@ -18,7 +19,7 @@ admin.site.password_change_form = PasswordChangeForm  # counts wrong old passwor
 
 
 @admin.register(User)
-class AccountAdmin(BaseUserAdmin):
+class AccountAdmin(RecordNameMixin, BaseUserAdmin):
     """The single account: it can be edited (name) but not added or deleted.
 
     The flags that let it sign in to admin are read-only: unticking one would lock the
@@ -26,6 +27,9 @@ class AccountAdmin(BaseUserAdmin):
     """
 
     readonly_fields = ("is_active", "is_staff", "is_superuser", "last_login", "date_joined")
+
+    def record_name(self, obj: User) -> str:
+        return obj.get_username()
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         return False

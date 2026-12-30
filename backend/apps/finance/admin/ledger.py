@@ -899,6 +899,10 @@ class LedgerEntryAdmin(
     def amount_text(self, obj: LedgerEntry) -> str:
         return displays.amount_text(obj)
 
+    def record_name(self, obj: LedgerEntry) -> str:
+        parts = (f"{obj.occurred_on:%d/%m/%Y}", self.category_text(obj), self.amount_text(obj))
+        return " · ".join(part for part in parts if part)
+
     @admin.display(description="tỷ giá")
     def rate_text(self, obj: LedgerEntry) -> str:
         return ledger_rate(obj)

@@ -83,14 +83,16 @@ class FollowDecisionAdmin(StaleDeleteMixin, StaleFormMixin, DecisionAdminBase):
             obj.pk, mode=request_mode(request), now=vault.clock.now(), changes=changes
         )
 
-    def _describe(self, decision: FollowDecision) -> str:
+    def record_name(self, obj: FollowDecision) -> str:
         parts = (
-            self.account_name(decision),
-            decision.get_status_display(),
-            decision.decided_on.strftime("%d/%m/%Y") if decision.decided_on else "",
-            decision.reason,
-            decision.seen_at,
+            self.account_name(obj),
+            obj.get_status_display(),
+            obj.decided_on.strftime("%d/%m/%Y") if obj.decided_on else "",
         )
+        return " · ".join(part for part in parts if part)
+
+    def _describe(self, decision: FollowDecision) -> str:
+        parts = (self.record_name(decision), decision.reason, decision.seen_at)
         return " · ".join(part for part in parts if part)
 
     def get_deleted_objects(
