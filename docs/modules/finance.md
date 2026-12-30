@@ -218,8 +218,8 @@ English.
    (admin capitalises it); every admin column method has `description` and every list
    filter a `title`. Labels follow [glossary.md](../glossary.md).
 2. **Help texts.** A field where the owner types free text or a number has a help text
-   with an example (the list below); a date (the admin's calendar picker) states only its
-   limit or its empty meaning; a choice or a tick box has one only when its effect is
+   with an example (the list below); a date (`DateBox`, the admin's calendar) starts with
+   "Ví dụ: 29/12/2026.", then its limit or its empty meaning; a choice or a tick box has one only when its effect is
    not obvious.
 3. **Messages.** Every `public_message` and every message an admin view, form or
    command shows is a Vietnamese sentence ending with a full stop, fixed per rule (never

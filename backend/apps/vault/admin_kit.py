@@ -21,6 +21,7 @@ from django.contrib.admin.actions import delete_selected as django_delete_select
 from django.contrib.admin.exceptions import DisallowedModelAdminLookup
 from django.contrib.admin.utils import flatten_fieldsets, unquote
 from django.contrib.admin.views.main import ChangeList
+from django.contrib.admin.widgets import AdminDateWidget
 from django.db import models, transaction
 from django.db.models import Model, QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
@@ -104,6 +105,17 @@ def number_formfield(db_field: models.Field[Any, Any], **kwargs: Any) -> forms.F
     if isinstance(db_field, models.IntegerField) and not db_field.choices:
         kwargs.setdefault("form_class", WholeNumberField)
     return db_field.formfield(**kwargs)
+
+
+class DateBox(AdminDateWidget):
+    """The one box for a date: a click on it opens the calendar of Django's admin, and a date can
+    be typed too. How it is read and shown: `config/formats/vi/formats.py`."""
+
+    def __init__(self, attrs: dict[str, Any] | None = None) -> None:
+        super().__init__({"autocomplete": "off", **(attrs or {})})
+
+    class Media:
+        js = ("vault/date-box.js",)  # beside the calendar's own files
 
 
 def pin_page(request: HttpRequest, *, back_to: str | None = None) -> HttpResponseRedirect:
@@ -278,7 +290,8 @@ class StaleFormMixin(_EntryAdminBase):
     """What every page that can be edited needs: a hidden token on change forms, so a stale
     save is refused inside the save transaction; the mode the page was made in, so a page
     opened with the PIN is never half saved without it; no filter but the listed ones; and
-    `WholeNumberField` for the numbers Django takes from the model, with the admin's classes."""
+    `WholeNumberField` (with the admin's classes) and `DateBox` for the numbers and dates Django
+    takes from the model."""
 
     formfield_overrides: ClassVar[dict[type[models.Field[Any, Any]], dict[str, Any]]] = {
         models.IntegerField: {
@@ -289,6 +302,7 @@ class StaleFormMixin(_EntryAdminBase):
             "form_class": WholeNumberField,
             "widget": NumberBox({"class": "vBigIntegerField"}),
         },
+        models.DateField: {"widget": DateBox},
     }
 
     def stale_token_rows(self, request: HttpRequest, obj: Any) -> Iterable[Model]:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from django import forms
 from django.contrib import admin
@@ -28,6 +28,9 @@ class FollowDecisionForm(DecisionFormBase):
     class Meta:
         model = FollowDecision
         fields = ["status", "decided_on", "reason", "seen_at"]
+        help_texts: ClassVar[dict[str, str]] = {
+            "decided_on": "Ví dụ: 29/12/2026. Không sau hôm nay."
+        }
 
     def clean(self) -> dict[str, Any]:
         data: dict[str, Any] = super().clean() or {}

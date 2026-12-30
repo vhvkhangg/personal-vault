@@ -38,7 +38,13 @@ from apps.location.models import (
 from apps.media import services as media
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
-from apps.vault.admin_kit import EntryAdminMixin, TagFilter, TaggedEntryForm, WholeNumberField
+from apps.vault.admin_kit import (
+    DateBox,
+    EntryAdminMixin,
+    TagFilter,
+    TaggedEntryForm,
+    WholeNumberField,
+)
 from apps.vault.models import RATING_MAX, RATING_MESSAGE, RATING_MIN, Entry, NameLanguage
 from shared import partial_date
 from shared.clock import local_text
@@ -64,7 +70,7 @@ class PlaceForm(TaggedEntryForm):
         label="Ghé gần nhất",
         required=False,
         help_text=LAST_VISITED_HELP,
-        widget=forms.TextInput(attrs={"autocomplete": "off"}),
+        widget=DateBox,  # a month or a year is typed
     )
     street = forms.CharField(label="Số nhà, đường", required=False, help_text=STREET_HELP)
     coordinates = forms.CharField(label="Tọa độ", required=False, help_text=COORDINATES_HELP)

@@ -102,7 +102,8 @@ external system. A file past ~400 lines becomes a package (`people` has
   the owner reads is Vietnamese (`verbose_name`, help texts with an example, messages
   as `public_message` sentences); `backend/tests/test_owner_text.py` checks them.
   A whole number uses `WholeNumberField`, one with decimals `NumberBox`: a browser's own number box loses a mistyped
-  number without a word (`backend/tests/test_number_boxes.py` refuses it).
+  number without a word (`backend/tests/test_number_boxes.py` refuses it). A date uses `DateBox`, the calendar of the admin; dates
+  are read and shown day first (`config/formats/vi/formats.py`, checked by `backend/tests/test_typed_dates.py`).
 - Another app may import only this app's `services` and `selectors`; a dependency
   between feature apps runs one way only (`backend/tests/test_architecture.py`).
 - If the module adds endpoints, make sure its NSFW test data includes

@@ -18,7 +18,7 @@ from apps.finance.admin.wallet_checks import WalletChecksAdminMixin
 from apps.finance.models import DEFAULT_CURRENCY_CODE, Wallet
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
-from apps.vault.admin_kit import EntryAdminMixin, NamedEntryForm
+from apps.vault.admin_kit import DateBox, EntryAdminMixin, NamedEntryForm
 from apps.vault.models import Currency, NameLanguage
 from shared.money import display_amount, format_amount
 from shared.privacy import request_mode
@@ -60,7 +60,8 @@ class WalletForm(NamedEntryForm):
     opened_on = forms.DateField(
         label="Ngày bắt đầu",
         required=False,
-        help_text="Ngày tính số dư đầu. Để trống: hôm nay.",
+        widget=DateBox,
+        help_text="Ví dụ: 29/12/2026. Ngày tính số dư đầu. Để trống: hôm nay.",
         error_messages={"required": WALLET_DATE_REQUIRED},
     )
 
@@ -82,7 +83,7 @@ class WalletForm(NamedEntryForm):
         self._set_name_example("Tiền mặt")
         if not self.instance._state.adding:
             self.fields["opened_on"].required = True
-            self.fields["opened_on"].help_text = "Ngày tính số dư đầu."
+            self.fields["opened_on"].help_text = "Ví dụ: 29/12/2026. Ngày tính số dư đầu."
             self.initial["opening_balance_text"] = format_amount(
                 self.instance.opening_balance, minor_units=self.instance.currency.minor_units
             )

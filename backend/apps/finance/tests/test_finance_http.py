@@ -248,7 +248,9 @@ def test_wallet_admin_add_defaults_and_shows_service_validation() -> None:
     form = client.get(url).context["adminform"].form
     assert str(form["currency"].label).casefold() == "tiền tệ"
     assert str(form["currency"].value()) == str(currency_id("VND"))
-    assert form["opened_on"].help_text == "Ngày tính số dư đầu. Để trống: hôm nay."
+    assert form["opened_on"].help_text == (
+        "Ví dụ: 29/12/2026. Ngày tính số dư đầu. Để trống: hôm nay."
+    )
     assert form["opening_balance_text"].help_text == (
         "Ví dụ: 1500000 (VND), -12.34 (USD); số âm cho thẻ tín dụng hay khoản nợ; "
         "không dùng dấu ngăn hàng nghìn"
@@ -306,7 +308,7 @@ def test_wallet_currency_is_fixed_in_api_and_admin() -> None:
     field = rejected.context["adminform"].form["opened_on"]
     assert field.errors == [WALLET_DATE_REQUIRED]
     assert field.field.required
-    assert field.help_text == "Ngày tính số dư đầu."
+    assert field.help_text == "Ví dụ: 29/12/2026. Ngày tính số dư đầu."
     wallet.refresh_from_db()
     assert (wallet.currency_id, wallet.opening_balance, wallet.opened_on) == (
         usd,

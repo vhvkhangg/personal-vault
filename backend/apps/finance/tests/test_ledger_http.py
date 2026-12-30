@@ -136,7 +136,9 @@ def test_admin_expense_defaults_options_validation_and_wallet_link() -> None:
     )
     assert form["note"].help_text == "Ví dụ: Cà phê với bạn. Tối đa 200 ký tự."
     assert str(form["wallet"].value()) == values["wallet"]
-    assert form["occurred_on"].help_text == "Để trống: hôm nay. Không sau hôm nay."
+    assert form["occurred_on"].help_text == (
+        "Ví dụ: 29/12/2026. Để trống: hôm nay. Không sau hôm nay."
+    )
     assert form["category"].help_text == "Không biết chọn gì thì chọn Khác."
     html = client.get(add).content.decode()
     assert f"Tiền mặt {MARK} · VND" in html
@@ -179,7 +181,7 @@ def test_admin_expense_defaults_options_validation_and_wallet_link() -> None:
     wrong = client.post(change, change_token(client, change) | values | {"occurred_on": ""})
     date_field = wrong.context["adminform"].form["occurred_on"]
     assert date_field.errors == ["Cần ngày giao dịch."]
-    assert date_field.help_text == "Không sau hôm nay."
+    assert date_field.help_text == "Ví dụ: 29/12/2026. Không sau hôm nay."
 
 
 def test_admin_income_transfer_rate_and_service_deletes() -> None:

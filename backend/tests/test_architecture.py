@@ -57,6 +57,7 @@ ALLOWED_NAMES = {
     "apps.vault.kinds": {"register"},
     # A module's entry admin reuses the shared admin pieces (trash on delete, names).
     "apps.vault.admin_kit": {
+        "DateBox",  # the one box for a date, with the calendar
         "EntryAdminMixin",
         "EntryChoiceField",
         "EntryKindChoiceField",

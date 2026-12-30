@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from django import forms
 
@@ -77,3 +77,12 @@ class ArticleForm(TaggedEntryForm):
     class Meta:
         model = Article
         fields = ARTICLE_FIELDS
+        help_texts: ClassVar[dict[str, str]] = {
+            "published_at": "Ví dụ: 29/12/2026, giờ 09:30. Để trống cả hai được."
+        }
+        error_messages: ClassVar[dict[str, dict[str, str]]] = {
+            "published_at": {"invalid_time": "Cần cả giờ, ví dụ 09:30."}
+        }
+
+    class Media:
+        js = ("vault/date-box.js",)  # Django's own box for a date and a time has only its calendar

@@ -24,6 +24,7 @@ from apps.people.models import (
 )
 from apps.vault import services as vault
 from apps.vault.admin_kit import (
+    DateBox,
     EntryAdminMixin,
     EntryChoiceField,
     NamedEntryForm,
@@ -75,7 +76,10 @@ class AccountForm(NamedEntryForm):
         choices=[("", "---------"), *FollowStatus.choices], required=False,
         label="Quyết định mới",
     )  # fmt: skip
-    new_decided_on = forms.DateField(required=False, label="Ngày", help_text="Trống: hôm nay.")
+    new_decided_on = forms.DateField(
+        required=False, label="Ngày", widget=DateBox,
+        help_text="Ví dụ: 29/12/2026. Trống: hôm nay.",
+    )  # fmt: skip
     new_reason = forms.CharField(max_length=FOLLOW_TEXT_MAX_LENGTH, required=False, label="Lý do")
     new_seen_at = forms.CharField(
         max_length=FOLLOW_TEXT_MAX_LENGTH, required=False, label="Nơi thấy"

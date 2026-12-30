@@ -408,7 +408,7 @@ def test_walkthrough_3_missing_expense_prefilled_and_returns_to_matched_check(
     assert form.initial["flow"] == LedgerFlow.EXPENSE
     assert str(form.initial["wallet"]) == str(cash.pk)
     assert form.initial["amount"] == "37000"
-    assert form.initial["occurred_on"] == "2026-12-25"
+    assert form.initial["occurred_on"] == date(2026, 12, 25)
     assert "category" not in form.initial
     assert "note" not in form.initial
     assert not LedgerEntry.objects.exists()
@@ -901,7 +901,11 @@ def test_check_form_errors_show_on_fields_and_hide_result_when_checks_exist(
             "checked_on",
             services.CheckBeforeWalletStart.public_message,
         ),
-        ({"checked_on": "not-a-date", "balance": "0"}, "checked_on", "Nhập một ngày hợp lệ."),
+        (
+            {"checked_on": "not-a-date", "balance": "0"},
+            "checked_on",
+            "Ngày viết như 29/12/2026 (ngày/tháng/năm).",
+        ),
     )
     for payload, field, expected_msg in bad_cases:
         resp = owner.post(_checks_url(wallet.pk), payload)
@@ -1326,7 +1330,7 @@ def test_entered_after_has_no_button_fills_wallet_date_and_flow_and_saves(
     assert add_page.status_code == 200
     form = add_page.context["adminform"].form
     assert str(form.initial["wallet"]) == str(wallet.pk)
-    assert form.initial["occurred_on"] == "2026-12-25"
+    assert form.initial["occurred_on"] == date(2026, 12, 25)
     assert form.initial["flow"] == LedgerFlow.EXPENSE
     assert "amount" not in form.initial
     diff_field = _difference_field(add_page.content.decode())
@@ -1385,7 +1389,7 @@ def test_entered_after_has_no_button_fills_wallet_date_and_flow_and_saves(
         next_page = owner.get(same_url)
         next_form = next_page.context["adminform"].form
         assert str(next_form.initial["wallet"]) == str(same_wallet.pk)
-        assert next_form.initial["occurred_on"] == day.isoformat()
+        assert next_form.initial["occurred_on"] == day
         assert next_form.initial["flow"] == expected_flow
         assert "amount" not in next_form.initial
         next_diff = _difference_field(next_page.content.decode())
@@ -1427,7 +1431,7 @@ def test_prefill_directions_and_way_back_add_change_delete_addanother_and_bad_id
     assert form_pos.initial["flow"] == LedgerFlow.INCOME
     assert str(form_pos.initial["wallet"]) == str(usd.pk)
     assert form_pos.initial["amount"] == "12.34"
-    assert form_pos.initial["occurred_on"] == "2026-12-20"
+    assert form_pos.initial["occurred_on"] == date(2026, 12, 20)
 
     # d < 0 (-5.05 USD) -> prefilled as EXPENSE 5.05.
     chk_neg = _make_later_day_check(usd, checked_on=date(2026, 12, 21), balance=94_95, seq=2)
@@ -1435,7 +1439,7 @@ def test_prefill_directions_and_way_back_add_change_delete_addanother_and_bad_id
     assert form_neg.initial["flow"] == LedgerFlow.EXPENSE
     assert str(form_neg.initial["wallet"]) == str(usd.pk)
     assert form_neg.initial["amount"] == "5.05"
-    assert form_neg.initial["occurred_on"] == "2026-12-21"
+    assert form_neg.initial["occurred_on"] == date(2026, 12, 21)
 
     # Matched check -> NOT prefilled.
     chk_ok = _make_later_day_check(usd, checked_on=date(2026, 12, 22), balance=100_00, seq=3)

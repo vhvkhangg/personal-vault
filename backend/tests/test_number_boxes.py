@@ -7,7 +7,7 @@ number. So no box of the app is one, and the edit pages are sent here as a brows
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -86,15 +86,12 @@ def test_no_form_class_of_the_app_has_a_number_box() -> None:
     assert not found, f"Number boxes: {found}; {USE_SHARED}."
 
 
-@pytest.mark.django_db
-def test_no_add_or_edit_page_of_the_admin_has_a_number_box(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def _admin_forms(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[str, forms.BaseForm]]:
+    """Every form of the add and edit pages of the admin, a row of each inline too."""
     request = RequestFactory().get("/admin/")
     request.user = User(is_staff=True, is_superuser=True)
     setattr(request, REQUEST_MODE_ATTR, PRIVATE)
 
-    found: list[str] = []
     for model, model_admin in admin.site._registry.items():
         if not model._meta.app_config.name.startswith("apps."):
             continue
@@ -106,12 +103,22 @@ def test_no_add_or_edit_page_of_the_admin_has_a_number_box(
             pages.append((None, False))
         for obj, change in pages:
             where = f"{type(model_admin).__name__} ({'edit' if change else 'add'} page)"
-            form = model_admin.get_form(request, obj, change=change)
-            found += _number_boxes(where, form.base_fields)
+            yield where, model_admin.get_form(request, obj, change=change)()
             # Django's own helper for the change page, absent from django-stubs.
             formsets, _ = cast(Any, model_admin)._create_formsets(request, obj or model(), change)
             for formset in formsets:
-                found += _number_boxes(f"{where} {formset.prefix}", formset.empty_form.fields)
+                yield f"{where} {formset.prefix}", formset.empty_form
+
+
+@pytest.mark.django_db
+def test_no_add_or_edit_page_of_the_admin_has_a_number_box(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    found = [
+        box
+        for where, form in _admin_forms(monkeypatch)
+        for box in _number_boxes(where, form.fields)
+    ]
 
     assert not found, f"Number boxes: {found}; {USE_SHARED}."
 

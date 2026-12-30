@@ -35,6 +35,8 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 - **Mở app**: chạy `scripts\start.cmd`. Đăng nhập là dùng được mọi thứ bình thường, không cần PIN.
   Muốn xem hay thêm mục NSFW thì bấm **Mở NSFW** ở đầu trang rồi nhập PIN; bấm **Đóng NSFW** để giấu lại ngay, để yên 10 phút cũng tự đóng.
 - **Ô số** (điểm, số chương, năm…): gõ `1000` hay `1.000` đều được. Gõ sai thì app báo ngay tại ô và giữ số cũ; muốn xóa số thì để trống ô rồi lưu.
+- **Ô ngày**: bấm vào ô là lịch mở ra, chọn một ngày; nút **Hôm nay** ở ngay bên cạnh. Ngày cách đây nhiều năm thì gõ nhanh hơn: đóng lịch (phím Esc)
+  rồi gõ ngày trước, tháng sau, ví dụ `29/12/2026`. Ghé gần nhất của địa điểm còn gõ được `12/2026` hoặc `2026`.
 - **NSFW** là dấu duy nhất để giấu một mục. Đánh dấu được cho truyện, phim, người, tài khoản và bộ sưu tập; ảnh ẩn
   theo mục chứa nó. Mọi thứ khác, kể cả tài chính và người quen, hiện bình thường. Riêng tag mới tạo ở máy kia mà chưa mục
   thường nào dùng thì phải mở NSFW mới thấy.

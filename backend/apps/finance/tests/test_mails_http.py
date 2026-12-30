@@ -1163,7 +1163,7 @@ def test_sua_roi_ghi_normal_check_failed_not_read_and_ambiguous_queries(owner: C
     assert add_nr.status_code == 200
     nr_html = add_nr.content.decode()
     assert 'name="remember"' not in nr_html
-    assert _input_value(nr_html, "occurred_on") == DEC_25.isoformat()
+    assert _input_value(nr_html, "occurred_on") == "25/12/2026"
     assert _input_value(nr_html, "amount") == ""
     assert _input_value(nr_html, "note") == ""
     h_nr = _hidden_fields(nr_html)

@@ -156,12 +156,11 @@ def test_walkthrough_6_7_and_8_home_box_and_budget_lines(
     assert form["every"].value() == 1
     assert form["every"].help_text == "1: kỳ nào cũng có. 3 với Mỗi tháng: ba tháng một lần."
     assert form["first_on"].help_text == (
-        "Các lần sau tính từ ngày này. Ngày 31 thì tháng ngắn dùng ngày cuối tháng. "
-        "Ngày đã qua cũng được: app chỉ nhắc từ hôm nay."
+        "Ví dụ: 29/12/2026. Các lần sau tính từ ngày này. Ngày 31 thì tháng ngắn dùng ngày cuối "
+        "tháng. Ngày đã qua cũng được: app chỉ nhắc từ hôm nay."
     )
-    assert (
-        form["last_on"].help_text
-        == "Để trống nếu chưa biết khi nào hết. Ví dụ trả góp: ngày của lần cuối."
+    assert form["last_on"].help_text == (
+        "Ví dụ: 29/12/2026. Để trống nếu chưa biết khi nào hết. Ví dụ trả góp: ngày của lần cuối."
     )
 
     created = owner.post(
@@ -789,14 +788,14 @@ def test_recurring_admin_list_turns_reopen_stale_delete_category_guard_and_sourc
     assert f"/admin/finance/ledgerentry/{recorded_turn.entry.pk}/change/" in change_html
     assert "giao dịch đã xóa" in change_html
     assert "Bỏ qua" in change_html
-    assert "05/11/2025" not in change_html
+    assert ">05/11/2025</td>" not in change_html  # only in the box of the first day
     all_link = _link_with_text(change_html, "Xem tất cả")
     assert "turns=all" in all_link
 
     # With ?turns=all, GET writes nothing, oldest day (05/11/2025) shows and can be reopened.
     all_html = owner.get(f"{change_url}{all_link}").content.decode()
     assert SyncChange.objects.count() == changes_before
-    assert "05/11/2025" in all_html
+    assert ">05/11/2025</td>" in all_html
     reopen_form = next(f for f in _forms(all_html) if 'value="2025-11-05"' in f and "/reopen/" in f)
     reopened = owner.post(_form_action(reopen_form), _hidden_fields(reopen_form), follow=True)
     assert reopened.status_code == 200

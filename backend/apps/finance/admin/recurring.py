@@ -38,6 +38,7 @@ from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.admin_kit import (
     STALE_CHECK_FIELD,
+    DateBox,
     StaleDeleteMixin,
     StaleFormMixin,
     WholeNumberField,
@@ -106,20 +107,21 @@ class RecurringForm(RecurringFormBase):
     )
     first_on = forms.DateField(
         label="Ngày đầu tiên",
+        widget=DateBox,
         help_text=(
-            "Các lần sau tính từ ngày này. Ngày 31 thì tháng ngắn dùng ngày cuối tháng. "
-            "Ngày đã qua cũng được: app chỉ nhắc từ hôm nay."
+            "Ví dụ: 29/12/2026. Các lần sau tính từ ngày này. Ngày 31 thì tháng ngắn dùng ngày "
+            "cuối tháng. Ngày đã qua cũng được: app chỉ nhắc từ hôm nay."
         ),
-        error_messages={
-            "required": "Cần ngày đầu tiên.",
-            "invalid": services.InvalidRecurringDateRange.public_message,
-        },
+        error_messages={"required": "Cần ngày đầu tiên."},
     )
     last_on = forms.DateField(
         label="Ngày cuối",
         required=False,
-        help_text="Để trống nếu chưa biết khi nào hết. Ví dụ trả góp: ngày của lần cuối.",
-        error_messages={"invalid": services.InvalidRecurringDateRange.public_message},
+        widget=DateBox,
+        help_text=(
+            "Ví dụ: 29/12/2026. Để trống nếu chưa biết khi nào hết. "
+            "Ví dụ trả góp: ngày của lần cuối."
+        ),
     )
 
     class Meta:

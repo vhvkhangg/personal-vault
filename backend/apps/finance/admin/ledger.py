@@ -50,7 +50,7 @@ from apps.finance.models import (
 )
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
-from apps.vault.admin_kit import StaleDeleteMixin, StaleFormMixin
+from apps.vault.admin_kit import DateBox, StaleDeleteMixin, StaleFormMixin
 from shared.money import AmountOutOfRange, InvalidAmount, format_amount, parse_amount
 from shared.privacy import PrivacyMode, request_mode
 
@@ -80,7 +80,7 @@ CHECK_DELETED_MESSAGE = (
     "Vẫn muốn ghi thì vào Giao dịch → Thêm."
 )
 LEDGER_DATE_REQUIRED = "Cần ngày giao dịch."
-LEDGER_ADD_DATE_HELP = "Để trống: hôm nay. Không sau hôm nay."
+LEDGER_ADD_DATE_HELP = "Ví dụ: 29/12/2026. Để trống: hôm nay. Không sau hôm nay."
 
 if TYPE_CHECKING:
     LedgerFormBase = forms.ModelForm[LedgerEntry]
@@ -129,7 +129,7 @@ class LedgerForm(LedgerFormBase):
         ),
     )  # fmt: skip
     occurred_on = forms.DateField(
-        label="Ngày", required=False, help_text=LEDGER_ADD_DATE_HELP,
+        label="Ngày", required=False, widget=DateBox, help_text=LEDGER_ADD_DATE_HELP,
         error_messages={"required": LEDGER_DATE_REQUIRED},
     )  # fmt: skip
     note = forms.CharField(
@@ -165,7 +165,7 @@ class LedgerForm(LedgerFormBase):
                 Q(closed=False) | Q(pk__in=[entry.wallet_id, entry.to_wallet_id])
             )
             self.fields["occurred_on"].required = True
-            self.fields["occurred_on"].help_text = "Không sau hôm nay."
+            self.fields["occurred_on"].help_text = "Ví dụ: 29/12/2026. Không sau hôm nay."
             self.initial["amount"] = format_amount(
                 entry.amount, minor_units=entry.wallet.currency.minor_units
             )
@@ -642,8 +642,8 @@ class LedgerEntryAdmin(
                 messages.warning(request, error.public_message)
                 return HttpResponseRedirect(review_url)
 
-    def get_changeform_initial_data(self, request: HttpRequest) -> dict[str, str | list[str]]:
-        initial = super().get_changeform_initial_data(request)
+    def get_changeform_initial_data(self, request: HttpRequest) -> dict[str, Any]:
+        initial: dict[str, Any] = super().get_changeform_initial_data(request)
         for key in ("check", "repeat", "due", "mail", "state"):
             initial.pop(key, None)
         review_ctx = self._review_add_context(request)
@@ -661,7 +661,7 @@ class LedgerEntryAdmin(
                     )
                 if repeat.category_id is not None:
                     initial["category"] = str(repeat.category_id)
-                initial["occurred_on"] = review_ctx.due_on.isoformat()
+                initial["occurred_on"] = review_ctx.due_on
                 initial["note"] = repeat.name
                 return initial
             if review_ctx.mail_row is not None:
@@ -676,7 +676,7 @@ class LedgerEntryAdmin(
                     initial["category"] = str(row.target.category_id)
                 if row.target is not None and row.target.to_wallet_id is not None:
                     initial["to_wallet"] = str(row.target.to_wallet_id)
-                initial["occurred_on"] = row.day.isoformat()
+                initial["occurred_on"] = row.day
                 initial["note"] = row.note
                 return initial
         detail = self._check_detail(request)
@@ -687,7 +687,7 @@ class LedgerEntryAdmin(
         if wallet.closed:
             return initial
         initial["wallet"] = str(wallet.pk)
-        initial["occurred_on"] = check.checked_on.isoformat()
+        initial["occurred_on"] = check.checked_on
         diff = detail.result.difference
         if diff is not None:
             initial["flow"] = LedgerFlow.INCOME if diff > 0 else LedgerFlow.EXPENSE
