@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from uuid import UUID
 
 from django.apps import apps
 from django.db.models import QuerySet
 
+from apps.vault import entry_statuses
+from apps.vault.kinds import REGISTRY
 from apps.vault.models import Entry
 from apps.vault.selectors.outbox import ENTRY_ENTITY, deleted_dependents
+from apps.vault.selectors.tags import _with_and_without_tags
 from apps.vault.selectors.tokens import state_token
 from apps.vault.selectors.visibility import (
     PRIMARY_NAME,
@@ -44,6 +47,42 @@ def list_entries(
     """Entries visible in `mode`, newest first; with `tag_ids`, only entries having all."""
     entries = Entry.objects.order_by("-created_at", "-id")
     return entry_rows(entries, mode=mode, tag_ids=tag_ids, only_nsfw=only_nsfw)
+
+
+def entries_that_fit(
+    *,
+    mode: PrivacyMode,
+    kinds: Collection[str] = (),
+    exclude_kinds: Collection[str] = (),
+    tag_ids: Collection[UUID] = (),
+    without_tag_ids: Collection[UUID] = (),
+    rating_from: int | None = None,
+    favorite: bool = False,
+    statuses: Collection[str] = (),
+) -> QuerySet[Entry]:
+    """The live entries this mode sees that meet every condition given; an empty one asks
+    nothing. No entry when the mode does not see one of the tags, wanted or not."""
+    entries = Entry.objects.exclude(kind__in=exclude_kinds).order_by("pk")
+    if kinds:
+        entries = entries.filter(kind__in=kinds)
+    if rating_from is not None:
+        entries = entries.filter(rating__gte=rating_from)
+    if favorite:
+        entries = entries.filter(favorite=True)
+    if statuses:
+        entries = entries.filter(entry_statuses.has_one_of(statuses))
+    entries = _with_and_without_tags(entries, wanted=tag_ids, unwanted=without_tag_ids, mode=mode)
+    return entry_rows(entries, mode=mode)
+
+
+def entry_kinds() -> list[str]:
+    """Every kind a module registered."""
+    return sorted(REGISTRY)
+
+
+def entry_status_choices() -> dict[str, str]:
+    """Every status an entry of some kind can have, value → label."""
+    return entry_statuses.choices()
 
 
 def list_trash(

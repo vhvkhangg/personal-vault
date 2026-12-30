@@ -62,6 +62,7 @@ from tests.canary.probes import (
     PRIVATE_COLLECTION,
     PUBLIC_COLLECTION,
     PUBLIC_ENTRY,
+    PUBLIC_FILLED,
     PUBLIC_PERSON,
     PUBLIC_RECURRING,
     PUBLIC_REOPEN_STATE,
@@ -238,6 +239,7 @@ def requests(
     public_skipped_mail_state: str = "",
     public_collection: UUID | None = None,
     private_collection: UUID | None = None,
+    public_filled: UUID | None = None,
 ) -> list[Request]:
     """One request per id when the path or body takes one, one per name when the body
     takes one (a probe takes ids or names, never both). `{public_entry}` is one fixed
@@ -290,6 +292,9 @@ def requests(
     if PRIVATE_COLLECTION in probe.path:
         assert private_collection is not None
         probe = replace(probe, path=probe.path.replace(PRIVATE_COLLECTION, str(private_collection)))
+    if PUBLIC_FILLED in probe.path:
+        assert public_filled is not None
+        probe = replace(probe, path=probe.path.replace(PUBLIC_FILLED, str(public_filled)))
     takes_id, takes_name = _takes_id(probe), probe.body is not None and NAME in probe.body
     if takes_id and takes_name:
         raise ValueError(f"probe {probe.endpoint} takes both an id and a name")
@@ -364,6 +369,7 @@ def all_requests(probe: Probe, fixtures: Fixtures) -> list[Request]:
         public_skipped_mail_state=fixtures.public_skipped_mail_state,
         public_collection=fixtures.public_collection,
         private_collection=fixtures.private_collection,
+        public_filled=fixtures.public_filled,
     )
 
 
@@ -384,6 +390,7 @@ def sampled_requests(probe: Probe, fixtures: Fixtures) -> list[Request]:
         public_skipped_mail_state=fixtures.public_skipped_mail_state,
         public_collection=fixtures.public_collection,
         private_collection=fixtures.private_collection,
+        public_filled=fixtures.public_filled,
     )
 
 

@@ -47,6 +47,7 @@ type Records = Mapping[Key, Record]
 _NAMES = EntryName._meta.label_lower
 _EN_DASH = " \u2013 "
 _EVERY_DELETE = Q()
+LINKS_LEFT_EMPTY = "Những gì ghi “(đã mất)” không lấy lại được: chỗ đó sẽ để trống."
 
 
 class State(StrEnum):
@@ -93,11 +94,15 @@ class OldVersion:
     can_take_back: bool
     why_not: WhyNot | None
     conflict_id: UUID | None
-    has_lost_links: bool
+    lost_texts: tuple[str, ...]  # what taking it back does where a row says "(đã mất)"
     lost_links: frozenset[UUID]
     rev: UUID | None
     is_nsfw: bool
     is_in_trash: bool
+
+    @property
+    def has_lost_links(self) -> bool:
+        return bool(self.lost_texts)
 
 
 @sensitive_variables()
@@ -151,6 +156,7 @@ def old_version(
         state = _state(then, now)
         now_shown = comparison.shown(now, links=links)
         links.lost.clear()
+        links.lost_in_fields.clear()
         then_shown = comparison.shown(then, links=links)
         rows = comparison.backup_rows(now_shown, then_shown)
         why_not, conflict_id = comparison.take_back_check(
@@ -173,7 +179,7 @@ def old_version(
             can_take_back=then is not None and now is not None and why_not is None,
             why_not=why_not,
             conflict_id=conflict_id,
-            has_lost_links=bool(links.lost) and then is not None and now is not None,
+            lost_texts=() if then is None or now is None else links.lost_texts(then),
             lost_links=comparison.lost_links(then),
             rev=records.record_rev(current),
             is_nsfw=is_nsfw_entry(now),
@@ -360,7 +366,9 @@ class _LinksThenAndNow:
     mode: PrivacyMode
     names: dict[Key, str] = field(repr=False)  # of the linked records that are here
     then: Records = field(repr=False)
+    # Shown as "(đã mất)": as a link, and by a field that names records (`hooks.register_named`).
     lost: set[Key] = field(default_factory=set, repr=False)
+    lost_in_fields: set[Key] = field(default_factory=set, repr=False)
 
     @classmethod
     @sensitive_variables()
@@ -387,14 +395,28 @@ class _LinksThenAndNow:
         kind, found = comparison.linked_kind(column), comparison.record_id(value)
         if kind is None or found is None:
             return str(value)
-        name = self.names.get((kind, found))
+        return self._name_or_lost((kind, found), self.lost)
+
+    @sensitive_variables()
+    def name_of_record(self, kind: str, record_id: UUID, /) -> str:
+        return self._name_or_lost((kind, record_id), self.lost_in_fields)
+
+    @sensitive_variables()
+    def _name_or_lost(self, key: Key, lost: set[Key]) -> str:
+        name = self.names.get(key)
         if name is not None:
             return name
-        gone = self.then.get((kind, found))
+        gone = self.then.get(key)
         if gone is None:
-            return str(value)
-        self.lost.add((kind, found))
+            return str(key[1])
+        lost.add(key)
         return f"{_name(gone, _names_in(self.then))} (đã mất)"
+
+    @sensitive_variables()
+    def lost_texts(self, then: Record | None) -> tuple[str, ...]:
+        """What the page says of those shown as lost: a link is emptied, a field says it itself."""
+        links = (LINKS_LEFT_EMPTY,) if self.lost else ()
+        return (*links, *comparison.texts_when_lost(then, self.lost_in_fields))
 
     @sensitive_variables()
     def row_of(self, column: Field[Any, Any], value: object) -> Mapping[str, Any] | None:

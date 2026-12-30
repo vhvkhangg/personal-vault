@@ -68,6 +68,7 @@ PUBLIC_PERSON = "{public_person}"  # one fixed PUBLIC person (path or body)
 PUBLIC_WORK = "{public_work}"  # one fixed PUBLIC story (path or body)
 PUBLIC_COLLECTION = "{public_collection}"  # one fixed PUBLIC collection (path)
 PRIVATE_COLLECTION = "{private_collection}"  # one fixed live NSFW collection (path)
+PUBLIC_FILLED = "{public_filled}"  # one fixed PUBLIC collection that fills itself (path)
 PUBLIC_WALLET = "{public_wallet}"  # one fixed source wallet in a ledger POST
 PUBLIC_RECURRING = "{public_recurring}"  # one waiting repeat for turn POST
 PUBLIC_REVIEW_STATE = "{public_review_state}"  # row token for PUBLIC_RECURRING today
@@ -1681,17 +1682,62 @@ PROBES = [
         mutates=True,
         differential_ignore=("id",),  # new on every call
     ),
+    # One that fills itself: its count says nothing of the NSFW entries that meet the conditions.
+    shown(
+        endpoint=("POST", "/api/collections"),
+        path="/api/collections",
+        body=json.dumps(
+            {
+                "names": [{"text": "Synthetic new filled collection", "language": "en"}],
+                "rule": {"kinds": ["fiction.fiction", "film.film"]},
+            }
+        ),
+        mutates=True,
+        differential_ignore=("id",),  # new on every call
+    ),
+    *(  # a tag of NSFW entries only is refused like a missing one, wanted or not
+        shown(
+            endpoint=("POST", "/api/collections"),
+            path="/api/collections",
+            body=json.dumps(
+                {
+                    "names": [{"text": "Synthetic new filled collection", "language": "en"}],
+                    "rule": {"kinds": ["fiction.fiction"], key: [ID]},
+                }
+            ),
+            targets=(Tag,),
+            mutates=True,
+            differential_ignore=("id",),  # new on every call
+        )
+        for key in ("tags", "without_tags")
+    ),
     Probe(
         endpoint=("GET", "/api/collections/{entry_id}"),
         path=f"/api/collections/{ID}",
         returns_data=True,
     ),
-    Probe(
-        endpoint=("PATCH", "/api/collections/{entry_id}"),
-        path=f"/api/collections/{ID}",
-        body='{"description": "synthetic changed description"}',
-        returns_data=True,  # its name
-        mutates=True,
+    *(
+        Probe(
+            endpoint=("PATCH", "/api/collections/{entry_id}"),
+            path=f"/api/collections/{ID}",
+            body=body,
+            returns_data=True,  # its name
+            mutates=True,
+        )
+        for body in (
+            '{"description": "synthetic changed description"}',
+            '{"rule": {"kinds": ["fiction.fiction"]}}',  # refused for one filled by hand
+        )
+    ),
+    *(  # as on create: a tag of NSFW entries only is refused like a missing one
+        shown(
+            endpoint=("PATCH", "/api/collections/{entry_id}"),
+            path=f"/api/collections/{PUBLIC_FILLED}",
+            body=json.dumps({"rule": {"kinds": ["fiction.fiction"], key: [ID]}}),
+            targets=(Tag,),
+            mutates=True,
+        )
+        for key in ("tags", "without_tags")
     ),
     # The other way round: an entry names the collections that show it.
     Probe(

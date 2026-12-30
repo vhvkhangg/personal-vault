@@ -8,7 +8,9 @@ from apps.portability.exporters import Exporter, ExportRow
 from apps.vault import selectors as vault
 from shared.privacy import PrivacyMode
 
-COLUMNS = ("Tên", "Tên khác", "Tag", "Yêu thích", "Cập nhật", "Số mục", "Các mục", "Mô tả")
+COLUMNS = (
+    "Tên", "Tên khác", "Tag", "Yêu thích", "Cập nhật", "Điều kiện", "Số mục", "Các mục", "Mô tả",
+)  # fmt: skip
 
 
 def _item_line(item: selectors.ItemView) -> str:
@@ -29,6 +31,7 @@ def collection_rows(*, mode: PrivacyMode, only_nsfw: bool = False) -> Iterator[E
                 ", ".join(tags.get(row.pk, [])),
                 "★" if row.favorite else "",
                 timezone.localtime(row.updated_at).strftime("%d/%m/%Y"),
+                selectors.rule_text(row.rule, mode=mode),
                 str(len(items)),
                 "; ".join(_item_line(item) for item in items),
                 row.description,

@@ -68,7 +68,7 @@ def test_update_refuses_fields_other_than_description() -> None:
         services.update_collection(
             row.pk, mode=PRIVATE, now=T0, changes={"name": "Mới", "description": "Mô tả mới"}
         )
-    assert error.value.public_message == "Bộ sưu tập chỉ đổi được mô tả."
+    assert error.value.public_message == "Bộ sưu tập chỉ đổi được mô tả và điều kiện."
     assert selectors.get_collection(row.pk, mode=PRIVATE).description == "Giới thiệu"
     assert SyncChange.objects.count() == before
 

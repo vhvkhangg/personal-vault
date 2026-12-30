@@ -1,9 +1,13 @@
+from typing import Any
 from uuid import UUID
 
 from ninja import Schema
 from pydantic import BaseModel, ConfigDict, Field, SkipValidation
 
+from apps.collection import selectors
+from apps.collection.models import Collection
 from apps.vault.schemas import MAX_TAG_FILTER, EntryOut, NameIn
+from shared.privacy import request_mode
 
 
 class CollectionFilters(Schema):
@@ -18,17 +22,25 @@ class CollectionIn(Schema):
 
     names: list[NameIn] = Field(max_length=20)
     description: SkipValidation[str] = ""
+    # The conditions of one that fills itself; null: by hand. The service checks them.
+    rule: SkipValidation[dict[str, Any] | None] = None
 
 
 class CollectionPatch(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     description: SkipValidation[str] = ""
+    rule: SkipValidation[dict[str, Any] | None] = None
 
 
 class CollectionOut(EntryOut):
     description: str
     item_count: int
+
+    @staticmethod
+    def resolve_item_count(row: Collection, context: Any) -> int:
+        # Here, so that only the rows of the page answered are counted.
+        return selectors.count_items(row, mode=request_mode(context["request"]))
 
 
 class HeldInOut(Schema):
@@ -59,7 +71,7 @@ class EntryRefOut(Schema):
 
 
 class CollectionItemOut(Schema):
-    id: UUID
+    id: UUID | None  # null in a collection that fills itself
     rank: int
     note: str
     entry: EntryRefOut

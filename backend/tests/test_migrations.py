@@ -1846,6 +1846,24 @@ def test_note_links_migrate_forward_and_backward_and_a_rebuild_fills_them() -> N
 
 
 @pytest.mark.django_db(transaction=True)
+def test_the_rule_of_a_collection_migrates_forward_and_backward() -> None:
+    from apps.collection.models import Collection
+    from apps.collection.tests.factories import make_collection
+
+    row = make_collection("Bằng tay", description="Mô tả thử")
+    try:
+        call_command("migrate", "collection", "0001_initial", verbosity=0)
+        assert "rule" not in _columns("collection_collection")
+
+        call_command("migrate", "collection", "0002_collection_rule", verbosity=0)
+        kept = Collection.objects.get(pk=row.pk)
+        assert (kept.description, kept.rule) == ("Mô tả thử", None)
+        assert Collection.objects.filter(rule__isnull=True).exists()  # by hand, as before
+    finally:
+        call_command("migrate", "collection", verbosity=0)
+
+
+@pytest.mark.django_db(transaction=True)
 def test_place_price_migrates_forward_and_backward() -> None:
     from apps.vault.models import Currency
 

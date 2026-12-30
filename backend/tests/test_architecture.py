@@ -92,6 +92,7 @@ ALLOWED_NAMES = {
     },  # a module guards its entries against deletion or restore
     "apps.vault.mark_hooks": {"register"},  # a module follows a change of the NSFW mark
     "apps.vault.entry_boxes": {"register"},  # a module adds a box to every entry's page
+    "apps.vault.entry_statuses": {"register"},  # a module says which statuses its entries have
     "apps.vault.name_keepers": {"register"},  # a module keeps the old name of a renamed entry
     "apps.vault.received_records": {"register"},  # sync reports whether an id was ever received
     "apps.vault.search_sources": {"register"},  # a module adds its text to search
@@ -102,9 +103,16 @@ ALLOWED_NAMES = {
         "TrashSummary",
         "register",
     },  # a module adds its own trashed record kind to "Thùng rác"
-    # A module acts around backup and sync, adds page lines, and says which fields hold money and
-    # which say something only together.
-    "apps.sync.hooks": {"register", "register_amounts", "register_names", "register_together"},
+    # A module acts around backup and sync, adds page lines, and says which fields hold money,
+    # say something only together, have words of their own or name records.
+    "apps.sync.hooks": {
+        "register",
+        "register_amounts",
+        "register_named",
+        "register_names",
+        "register_together",
+        "register_words",
+    },
     "apps.reader.scan_hooks": {"ScannedText", "register"},  # assistant receives each scan
     "apps.reader.schemas": {"ErrorOut"},  # Reader and assistant return the same 404
     "apps.reader.sources": {"IDEAVERSE_KEY", "label_of", "location_of"},
@@ -483,6 +491,8 @@ PURE_SELECTOR_HELPERS = {
     ("vault/selectors/arcs.py", "arc_style_of"),
     ("vault/selectors/arcs.py", "work_model_of"),
     ("vault/selectors/arcs.py", "work_sections"),
+    ("vault/selectors/entries.py", "entry_kinds"),
+    ("vault/selectors/entries.py", "entry_status_choices"),
     ("vault/selectors/entries.py", "kind_label"),
     ("vault/selectors/outbox.py", "record_label"),
     ("vault/selectors/tokens.py", "record_token"),
@@ -1218,7 +1228,10 @@ _SHIPPED = (
 )
 # Kinds of record a mixed version of which no rule of the module has to look at.
 NO_EDIT_CHECK = {
-    "collection.collection": "one free text; its mark has `mark_hooks`",
+    "collection.collection": (
+        "a free text and its conditions, one value, with no rule between them; "
+        "its mark has `mark_hooks`"
+    ),
     "collection.collectionitem": "its two ends never change",
     "feed.article": "its link and site are one choice",
     "fiction.chapter": (

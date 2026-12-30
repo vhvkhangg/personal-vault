@@ -21,7 +21,10 @@ from apps.vault.selectors.arcs import (
 )
 from apps.vault.selectors.entries import (
     count_trash,
+    entries_that_fit,
+    entry_kinds,
     entry_purge_token,
+    entry_status_choices,
     get_entry_or_trashed,
     get_trashed_entry,
     kind_label,
@@ -145,8 +148,11 @@ __all__ = [
     "dedup_primary_names",
     "deleted_dependents",
     "dependents",
+    "entries_that_fit",
+    "entry_kinds",
     "entry_purge_token",
     "entry_rows",
+    "entry_status_choices",
     "find_duplicates",
     "find_live_entries",
     "find_reference",

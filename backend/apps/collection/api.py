@@ -49,6 +49,7 @@ def create_collection(request: HttpRequest, payload: CollectionIn) -> Status[Col
         names=[vault.NewName(name.text, name.language) for name in payload.names],
         description=payload.description,
         nsfw=nsfw_only(request),
+        rule=payload.rule,
     )
     return Status(201, row)
 
@@ -61,7 +62,7 @@ def get_collection(request: HttpRequest, entry_id: UUID) -> Collection:
 @router.patch(
     "/{entry_id}",
     response={200: CollectionOut, 400: ErrorOut, 404: ErrorOut},
-    summary="Edit the description",
+    summary="Edit the description or the conditions",
 )
 def update_collection(request: HttpRequest, entry_id: UUID, payload: CollectionPatch) -> Collection:
     return services.update_collection(

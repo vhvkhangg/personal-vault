@@ -99,7 +99,7 @@ Highlights, tasks and footnotes are new in the shared renderer, so the Reader sh
 **Held in.** Every entry's page shows "Nằm trong bộ sưu tập" with links, by name; a self-filling one with "(tự đầy)"; none: "—". `collection` registers it with the admin kit (Pattern: Registry); `vault` imports nothing.
 
 **Filled by conditions.** "Cách xếp mục" is chosen when the collection is made and then stays: "Tự chọn từng mục" (default) or "Tự đầy theo điều kiện".
-- `Collection.rule`: one JSON value, null = by hand; one choice in a conflict, shown there in words. Only the rule is stored and synced; the members are worked out at every look.
+- `Collection.rule`: one JSON value, null = by hand; one choice in a conflict, shown there in words. Only the rule is stored and synced; the members are worked out at every look. Its tags count as links of the collection on the conflict and "Bản cũ" pages: a hidden one hides the conflict, one that is gone reads "Tên (đã mất)" ([sync.md](sync.md) → S9a, S9b).
 
 | Condition | An entry fits when |
 |:---|:---|
@@ -112,7 +112,7 @@ Highlights, tasks and footnotes are new in the shared renderer, so the Reader sh
 
 - All conditions together; at least one is needed. "Xếp theo": **Tên**, Điểm cao trước, Mới thêm trước; ties by name.
 - No item is added, removed, numbered or given a note by hand; the table is a read-only list (the page shows the first 200, then "Còn {n} mục nữa."). Trashed entries are left out by themselves.
-- A tag that is gone, or that this mode may not see: the list is empty and the page says "Không thấy một tag của điều kiện nên bộ này đang trống. Sửa điều kiện để chọn lại." Never a wider list than asked. Saving the form without a new choice keeps the condition as it was.
+- A tag that is gone, or that this mode may not see: the list is empty and the page says "Không thấy một tag của điều kiện nên bộ này đang trống. Mở NSFW để xem có lại không, hoặc sửa điều kiện." Never a wider list than asked; the same words for a deleted tag and a hidden one. It also happens without the PIN with a tag made on the other machine that no normal entry has here ([privacy.md](../privacy.md) → which tags show). Saving the form without a new choice keeps the condition as it was; a new choice leaves such a tag out, and the page says so above the conditions: "Lưu điều kiện mới thì tag không thấy bị bỏ ra, danh sách có thể rộng hơn."
 - NSFW: a normal one holds normal entries only, an NSFW one NSFW entries only, whatever the conditions; its mark can be changed at any time, as it holds no item.
 - Counted, exported and answered like any other. Export: a new column "Điều kiện" ("Truyện · HE · từ 8 điểm").
 
@@ -184,6 +184,8 @@ Places take and answer `price` (text) and `currency`. Collections take `rule` wh
 | Row: ward in several provinces | Phường/xã: “{v}” có ở {names}. Ghi thêm Tỉnh/thành. |
 | Row: province unknown | Tỉnh/thành: không có “{v}” trong 34 tỉnh, thành. |
 | No condition | Chọn ít nhất một điều kiện. |
+| A condition the app does not know, or a tag not seen | Điều kiện không hợp lệ. Hãy tải lại trang rồi chọn lại. |
+| More than 50 of one condition | Mỗi điều kiện chọn được tối đa 50 mục. |
 | Item into a self-filling one | Bộ này tự đầy theo điều kiện. Sửa điều kiện thay vì thêm mục. |
 | By hand to self-filling, or back (API) | Cách xếp mục chọn lúc tạo nên không đổi được. |
 | Conditions with “Tự chọn từng mục” | Chọn “Tự đầy theo điều kiện” để dùng các điều kiện này. |

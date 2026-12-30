@@ -12,7 +12,9 @@ DUPLICATE_ITEM_MESSAGE = "Mục này đã có trong bộ sưu tập."
 
 class Collection(Entry):
     if TYPE_CHECKING:
-        item_count: int  # annotated by the collection selectors
+        # Annotated by the collection selectors: the items put in by hand. For any collection
+        # ask `selectors.count_items`.
+        item_count: int
 
     entry_ptr = models.OneToOneField(
         Entry,
@@ -23,6 +25,9 @@ class Collection(Entry):
         editable=False,
     )
     description = models.TextField("mô tả", blank=True)
+    # Null: filled by hand. Else the collection fills itself, and has no `CollectionItem`; the
+    # form is that of `rules.Rule`. Never both, and never changed from one to the other.
+    rule = models.JSONField("điều kiện", null=True, blank=True, default=None, editable=False)
 
     class Meta:
         verbose_name = "bộ sưu tập"

@@ -22,6 +22,15 @@ def make_collection(
     )
 
 
+def make_filled(
+    rule: dict[str, object], title: str = "Bộ tự đầy", *, nsfw: bool = False
+) -> Collection:
+    """A collection that fills itself, made with the PIN entered: any tag may stand in it."""
+    return create_collection(
+        mode=PRIVATE, now=T0, names=[NewName(title, NameLanguage.VI)], nsfw=nsfw, rule=rule
+    )
+
+
 def leftover_item(
     collection: Collection, entry: Entry, *, position: int = 1, note: str = ""
 ) -> CollectionItem:

@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from itertools import batched
 from uuid import UUID
 
-from django.db.models import Count, Exists, OuterRef, Q, QuerySet
+from django.db.models import Count, Exists, Func, IntegerField, OuterRef, Q, QuerySet, Subquery
+from django.db.models.lookups import Exact
 
 from apps.vault.models import (
     TAG_ENTITY,
@@ -207,4 +208,43 @@ def _having_tags[M: Entry](
         return entries.none()
     for tag_id in wanted:
         entries = entries.filter(tag_links__tag_id=tag_id)
+    return entries
+
+
+def _with_and_without_tags[M: Entry](
+    entries: QuerySet[M],
+    *,
+    wanted: Collection[UUID],
+    unwanted: Collection[UUID],
+    mode: PrivacyMode,
+) -> QuerySet[M]:
+    """Entries that have every wanted tag and no unwanted one. A tag the mode may not see, on
+    either side, leaves no entry: to pass over an unwanted one would show more than was asked.
+
+    Asks nothing by itself: a list that counts many of these pays one query for each. Private to
+    the package for the reason of `_having_tags`."""
+    wanted, asked = set(wanted), {*wanted, *unwanted}
+    if not asked:
+        return entries
+    seen = (
+        _visible_tags(mode=mode)
+        .filter(pk__in=asked)
+        .order_by()
+        # A plain function, not `Count`: one row for all of them, no GROUP BY.
+        .annotate(seen=Func("pk", function="COUNT", output_field=IntegerField()))
+        .values("seen")
+    )
+    entries = entries.filter(Exact(Subquery(seen), len(asked)))
+    if wanted:
+        having = (
+            EntryTag.objects.filter(tag_id__in=wanted)
+            .order_by()
+            .values("entry_id")
+            .annotate(found=Count("pk"))
+            .filter(found=len(wanted))
+        )
+        entries = entries.filter(pk__in=having.values("entry_id"))
+    if unwanted:
+        links = EntryTag.objects.filter(tag_id__in=unwanted).order_by()
+        entries = entries.exclude(pk__in=links.values("entry_id"))
     return entries

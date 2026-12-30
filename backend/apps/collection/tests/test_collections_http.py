@@ -48,7 +48,7 @@ def test_create_list_detail_patch_and_filters(owner: Client) -> None:
     refused = owner.patch(url, {"name": "x"}, content_type=JSON)
     assert (refused.status_code, refused.json()) == (
         400,
-        {"detail": "Bộ sưu tập chỉ đổi được mô tả."},
+        {"detail": "Bộ sưu tập chỉ đổi được mô tả và điều kiện."},
     )
     make_collection("Bộ khác")
     tag = Tag.objects.get(name="HE").pk
@@ -160,12 +160,15 @@ def test_export_formats_items_and_never_names_an_nsfw_one(owner: Client) -> None
     assert response["Content-Disposition"] == 'attachment; filename="collections.md"'
     public = response.content.decode()
     assert public.startswith("# Bộ sưu tập\n")
-    assert "| Tên | Tên khác | Tag | Yêu thích | Cập nhật | Số mục | Các mục | Mô tả |" in public
     assert (
-        "| Bản thử | Draft | HE | ★ | 13/12/2026 | 1 | "
+        "| Tên | Tên khác | Tag | Yêu thích | Cập nhật | Điều kiện | Số mục | Các mục | Mô tả |"
+        in public
+    )
+    assert (
+        "| Bản thử | Draft | HE | ★ | 13/12/2026 |  | 1 | "
         "1. Mục A (Ghi chú) — Nhớ đọc lại | Dòng một Dòng hai |" in public
     )
-    assert "| Bộ khác |  |  |  | 13/12/2026 | 1 | 1. Mục A (Ghi chú) |  |" in public
+    assert "| Bộ khác |  |  |  | 13/12/2026 |  | 1 | 1. Mục A (Ghi chú) |  |" in public
     assert "CANARY-PRIVATE" not in public
     unlock(owner)
     with_pin = owner.get("/api/export/collections").content.decode()

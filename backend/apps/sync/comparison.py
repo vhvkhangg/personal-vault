@@ -20,7 +20,7 @@ from uuid import UUID
 
 from django.apps import apps as django_apps
 from django.core.exceptions import ValidationError
-from django.db.models import Field, ForeignKey, Model
+from django.db.models import Field, ForeignKey, JSONField, Model
 from django.utils import timezone
 from django.utils.text import capfirst
 from django.views.decorators.debug import sensitive_variables
@@ -51,6 +51,10 @@ class LinkNames(Protocol):
     """What the rows ask about the records a version names."""
 
     def name_of(self, column: Field[Any, Any], value: object) -> str: ...
+
+    def name_of_record(self, kind: str, record_id: UUID, /) -> str:
+        """For a field that names records without a foreign key (`hooks.register_named`)."""
+        ...
 
     def row_of(self, column: Field[Any, Any], value: object) -> Mapping[str, Any] | None:
         """The linked record's row in its own table; None when it cannot be found."""
@@ -116,7 +120,8 @@ def record_id(value: object) -> UUID | None:
 
 @sensitive_variables()
 def links_of(record: dict[str, Any] | None) -> Links:
-    """The other records a version names, by kind."""
+    """The other records a version names, by kind: by a foreign key, or in a field whose module
+    says which (`hooks.register_named`)."""
     children = record.get("children", {}) if record is not None else {}
     links: Links = {}
     for label, rows in rows_of(record).items():
@@ -129,7 +134,35 @@ def links_of(record: dict[str, Any] | None) -> Links:
             ids = {found for row in rows if (found := record_id(row.get(column.attname)))}
             if ids:
                 links.setdefault(kind, set()).update(ids)
+    for _, named in _named_by_fields(record):
+        for kind, named_ids in named.items():
+            links.setdefault(kind, set()).update(named_ids)
     return links
+
+
+@sensitive_variables()
+def _named_by_fields(
+    record: Record | None,
+) -> list[tuple[hooks.NamingField, Mapping[str, Collection[UUID]]]]:
+    """Each field of a version that names records without a foreign key, with those it names."""
+    return [
+        (field, field.records(row.get(name)))
+        for label, rows in rows_of(record).items()
+        for name, field in hooks.naming_fields(label).items()
+        for row in rows
+    ]
+
+
+@sensitive_variables()
+def texts_when_lost(record: Record | None, lost: Collection[tuple[str, UUID]]) -> list[str]:
+    """What the fields that name one of `lost` say of it, each text once."""
+    return list(
+        dict.fromkeys(
+            field.when_lost
+            for field, named in _named_by_fields(record)
+            if any((kind, pk) in lost for kind, ids in named.items() for pk in ids)
+        )
+    )
 
 
 def name_fields(model: type[Model]) -> list[str]:
@@ -225,11 +258,17 @@ def _shown_value(
         identity = value.astimezone(UTC).isoformat()
     elif isinstance(value, Decimal):
         identity = format_decimal(value)
+    elif isinstance(column, JSONField):  # the order of its keys says nothing
+        identity = json.dumps(value, sort_keys=True, ensure_ascii=False)
     else:
         identity = str(value)
-    path = hooks.path_to_currency(column.model._meta.label_lower, column.name)
+    label = column.model._meta.label_lower
+    path = hooks.path_to_currency(label, column.name)
     if path is not None and isinstance(value, int):
         return ShownValue(_amount_text(value, path, column.model, row, links=links), identity)
+    words = hooks.words_for(label, column.name)
+    if words is not None:
+        return ShownValue(words(value, name_of=links.name_of_record) or EMPTY, identity)
     return ShownValue(_text(column, value, links=links), identity)
 
 
@@ -385,6 +424,9 @@ class _IdsOnly:
 
     def name_of(self, column: Field[Any, Any], value: object) -> str:
         return str(value)
+
+    def name_of_record(self, kind: str, record_id: UUID, /) -> str:
+        return str(record_id)
 
     def row_of(self, column: Field[Any, Any], value: object) -> Mapping[str, Any] | None:
         return None

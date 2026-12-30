@@ -39,6 +39,7 @@ from apps.sync.models import (
     took_map,
 )
 from apps.sync.records import current_record as _current_record
+from apps.sync.records import record_reader as _record_reader
 from apps.sync.records import record_rev as _record_rev
 from apps.vault import selectors as vault
 from shared.privacy import PrivacyMode
@@ -413,19 +414,21 @@ def _apart_from_nsfw(conflicts: Iterable[Conflict], *, mode: PrivacyMode) -> set
     mode sees has here, or of a group without such a tag: the name it brings may be for an
     NSFW entry. Fail closed: a record that names an entry unknown here, that is on neither
     machine any more or that this app cannot read is not among them."""
-    readable: list[tuple[Conflict, dict[str, Any] | None, Links]] = []
+    readable: list[tuple[Conflict, dict[str, Any] | None, Links, Links]] = []
     by_entity: dict[str, set[UUID]] = {}
     named: Links = {}
+    record_here = _record_reader()
     for conflict in conflicts:
         with suppress(LookupError, TypeError, ValueError, ValidationError):
             vault.records_apart_from_nsfw(conflict.entity, mode=mode)  # a kind this app knows
             record = conflict.incoming_item()["record"]
             links = links_of(record)
+            own_links = links_of(record_here(conflict.entity, conflict.entity_id))
             if _has_key_of_a_hidden_one(conflict, record, mode=mode):
                 continue
-            readable.append((conflict, record, links))
+            readable.append((conflict, record, links, own_links))
             by_entity.setdefault(conflict.entity, set()).add(conflict.entity_id)
-            for entity, ids in links.items():
+            for entity, ids in (*links.items(), *own_links.items()):
                 named.setdefault(entity, set()).update(ids)
     allowed: set[UUID] = set()  # entries here without the mark, in the trash or not
     for chunk in batched(named.pop(vault.ENTRY_ENTITY, set()), 500, strict=False):
@@ -438,10 +441,15 @@ def _apart_from_nsfw(conflicts: Iterable[Conflict], *, mode: PrivacyMode) -> set
         for key in (vault.TAG_ENTITY, vault.TAG_GROUP_ENTITY)
     }
 
+    def names_a_hidden_one(links: Links) -> bool:
+        return any(ids & hidden.get(kind, set()) for kind, ids in links.items())
+
     shown: set[UUID] = set()
-    for conflict, record, links in readable:
+    for conflict, record, links, own_links in readable:
         entity, is_here = conflict.entity, conflict.entity_id in here[conflict.entity]
         if is_here and conflict.entity_id not in apart[entity]:
+            continue
+        if names_a_hidden_one(own_links):  # the conditions of a normal collection may
             continue
         if record is None:
             if not is_here or _delete_touches_a_hidden_one(conflict, mode=mode):
@@ -450,7 +458,7 @@ def _apart_from_nsfw(conflicts: Iterable[Conflict], *, mode: PrivacyMode) -> set
             is_nsfw_entry(record)
             or (entity in used and conflict.entity_id not in used[entity])
             or not links.get(vault.ENTRY_ENTITY, set()) <= allowed
-            or any(ids & hidden.get(kind, set()) for kind, ids in links.items())
+            or names_a_hidden_one(links)
         ):
             continue
         shown.add(conflict.pk)
@@ -525,6 +533,9 @@ def incoming_conflict_links(entity: str, column: str) -> set[UUID]:
     return found
 
 
+_NOT_HERE = "(chưa có ở máy này)"
+
+
 @dataclass(frozen=True)
 class _ConflictLinks:
     """`comparison.LinkNames` for a conflict: only what this machine and the mode know."""
@@ -535,13 +546,22 @@ class _ConflictLinks:
     @sensitive_variables()
     def name_of(self, column: Field[Any, Any], value: object) -> str:
         """The name of the linked record. One not here or hidden from the mode: an entry
-        reads "(chưa có ở máy này)", any other record its id."""
+        reads "(chưa có ở máy này)", so does a tag or group without the PIN (it may be one of
+        NSFW entries on the other machine), any other record its id."""
         kind, found = comparison.linked_kind(column), comparison.record_id(value)
-        if kind is None or found is None:
-            return str(value)
+        return str(value) if kind is None or found is None else self.name_of_record(kind, found)
+
+    @sensitive_variables()
+    def name_of_record(self, kind: str, record_id: UUID, /) -> str:
         if kind == vault.ENTRY_ENTITY:
-            return self.primary_names.get(found, "(chưa có ở máy này)")
-        return comparison.names_here(kind, [found], mode=self.mode).get(found, str(value))
+            return self.primary_names.get(record_id, _NOT_HERE)
+        name = comparison.names_here(kind, [record_id], mode=self.mode).get(record_id)
+        if name is not None:
+            return name
+        may_be_hidden = kind in (vault.TAG_ENTITY, vault.TAG_GROUP_ENTITY)
+        if may_be_hidden and self.mode is not PrivacyMode.PRIVATE:
+            return _NOT_HERE
+        return str(record_id)
 
     def row_of(self, column: Field[Any, Any], value: object) -> dict[str, Any] | None:
         return comparison.row_here(column, value, mode=self.mode)

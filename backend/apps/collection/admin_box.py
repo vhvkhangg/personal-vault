@@ -15,8 +15,12 @@ def held_in_box(entry: Entry, mode: PrivacyMode) -> str | None:
     if entry.kind == Collection.entry_kind():
         return None  # a collection holds no collection
     links = (
-        (reverse("admin:collection_collection_change", args=[held.id]), held.name or "—")
+        (
+            reverse("admin:collection_collection_change", args=[held.id]),
+            held.name or "—",
+            " (tự đầy)" if held.filled else "",
+        )
         for held in selectors.collections_holding(entry.pk, mode=mode)
     )
     # Not a comma: a name may hold one.
-    return format_html_join(" · ", '<a href="{}">{}</a>', links) or "—"
+    return format_html_join(" · ", '<a href="{}">{}</a>{}', links) or "—"

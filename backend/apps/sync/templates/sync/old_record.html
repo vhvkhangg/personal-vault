@@ -18,9 +18,9 @@
 {% if version.is_in_trash %}
 <p>Lấy lại thì mục này ra khỏi thùng rác.</p>
 {% endif %}
-{% if version.has_lost_links %}
-<p>Những gì ghi “(đã mất)” không lấy lại được: chỗ đó sẽ để trống.</p>
-{% endif %}
+{% for text in version.lost_texts %}
+<p>{{ text }}</p>
+{% endfor %}
 {% if has_choices %}
 <p>Dòng nào chọn “Bây giờ” thì giữ như đang có.</p>
 {% endif %}

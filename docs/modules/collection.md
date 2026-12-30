@@ -91,7 +91,7 @@ order typed; rows with no number go last, in the order typed. The result is numb
 ## Models
 | Model | Inherits | Fields | Notes |
 |:---|:---|:---|:---|
-| `Collection` (bộ sưu tập) | `Entry` | `description` (text "mô tả", may be empty, ≤ 2 000 characters) | Title = the primary name; aliases, tags, favourite, trash from the vault |
+| `Collection` (bộ sưu tập) | `Entry` | `description` (text "mô tả", may be empty, ≤ 2 000 characters) | Title = the primary name; aliases, tags, favourite, trash from the vault. `rule` (JSON, null = filled by hand): the conditions of one that fills itself ([small-gaps.md](small-gaps.md) → 3) |
 | `CollectionItem` (mục trong bộ sưu tập) | — (links a collection and an entry) | `collection` (FK `Collection`, CASCADE), `entry` (FK `vault.Entry`, CASCADE), `note` (text "ghi chú" ≤ 1 000, may be empty), `position` (positive integer: the stored order, not a rank; ranks stay 1–32 767), `rev` | Unique (collection, entry), message "Mục này đã có trong bộ sưu tập."; ordered by `position`, then id |
 
 - `description` and `note` are stored NFC, LF line ends, trimmed (the note body rule).
@@ -105,8 +105,8 @@ order typed; rows with no number go last, in the order typed. The result is numb
 ## Use cases (services)
 `collection`:
 - `create_collection(*, mode, now, names, description, nsfw)` and
-  `update_collection(entry_id, *, mode, now, changes)` (only `description`; any other
-  key → `InvalidCollectionChange`, "Bộ sưu tập chỉ đổi được mô tả."): as `create_note` / `update_note` (`InvalidCollection`
+  `update_collection(entry_id, *, mode, now, changes)` (only `description`, and `rule` of one made with a rule; any other
+  key → `InvalidCollectionChange`, "Bộ sưu tập chỉ đổi được mô tả và điều kiện."): as `create_note` / `update_note` (`InvalidCollection`
   "Mô tả dài quá 2 000 ký tự."; the PUBLIC-mode refusals; an empty or same change writes
   nothing).
 - `check_item_entry(entry, *, nsfw)`: a collection → `NestedCollection` ("Bộ sưu tập không chứa
@@ -115,6 +115,7 @@ order typed; rows with no number go last, in the order typed. The result is numb
   `InvalidItemNote` ("Ghi chú của mục dài quá 1 000 ký tự."). `check_rank(value)`: an int
   1–32 767, else `InvalidItemPosition` ("Thứ tự từ 1 đến 32 767."). The admin form calls
   these, so its messages are the services'.
+- One that fills itself: `clean_rule(rule, *, mode)` checks the conditions; making it takes `rule`, and `FillingIsFixed` / `FillsItself` refuse a change of the way it is filled and an item put in by hand. Its reads are `members`, `count_items`, `rule_problem`, `rule_text`; the texts: [small-gaps.md](small-gaps.md) → Texts.
 - `add_item(collection_id, *, mode, entry_id, note="", position=None) -> CollectionItem`:
   both ends resolve by mode (hidden, trashed or missing → not found, 404); the three
   checks; a duplicate → `DuplicateCollectionItem` (the constraint message). Goes after the
@@ -152,9 +153,9 @@ order typed; rows with no number go last, in the order typed. The result is numb
 | Method | Path | Purpose |
 |:---|:---|:---|
 | GET | `/api/collections` | List (query `tags`, `favorite`), paged, with `item_count` |
-| POST | `/api/collections` | Create `{names, description}`; under `/api/nsfw/` it is NSFW |
+| POST | `/api/collections` | Create `{names, description, rule}`; under `/api/nsfw/` it is NSFW |
 | GET | `/api/collections/{id}` | Detail: the entry fields, `description`, `item_count` |
-| PATCH | `/api/collections/{id}` | Change `{description}` |
+| PATCH | `/api/collections/{id}` | Change `{description, rule}`; `rule` is taken, not answered (that comes with the UI) |
 | GET | `/api/collections/{id}/items` | The visible items in order (answers whole): `{id, rank, note, entry: {id, name, kind, kind_label}}` |
 | POST | `/api/collections/{id}/items` | Add `{entry, note, position}` |
 | PATCH | `/api/collection-items/{id}` | Change `note`, `position` |
@@ -165,7 +166,7 @@ trashed or missing id.
 
 ## Export
 `collections.md`, title "Bộ sưu tập": Tên · Tên khác · Tag · Yêu thích · Cập nhật
-(dd/mm/yyyy) · Số mục · Các mục · Mô tả (one line). Các mục lists the visible items in
+(dd/mm/yyyy) · Điều kiện (in words, empty for one filled by hand) · Số mục · Các mục · Mô tả (one line). Các mục lists the visible items in
 order on one line: "1. Truyện A (Truyện) — Hay nhất, đọc lại ba lần; 2. Phim B (Phim)"
 (the note after " — " when there is one; line breaks become spaces). Claude (2026-12-13): the
 notes are exported now that they hold a paragraph.

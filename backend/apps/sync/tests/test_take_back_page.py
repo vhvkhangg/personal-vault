@@ -25,8 +25,9 @@ from django.test import Client
 from django.views.debug import ExceptionReporter
 from pytest_django.fixtures import Settings
 
+from apps.collection import selectors as collection_reads
 from apps.collection import services as collection
-from apps.collection.tests.factories import make_collection
+from apps.collection.tests.factories import make_collection, make_filled
 from apps.fiction.services import update_fiction
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.film import selectors as film_reads
@@ -641,6 +642,44 @@ def test_after_stale_page_choices_start_again_and_purged_shows_gone_page(
     gone = _body(owner, url, fresh)
     assert "Mục này không còn trên máy này." in _words(gone)
     assert TAKE_BUTTON not in gone
+
+
+@pytest.mark.parametrize(
+    ("of_rule", "of_entry"), [(True, False), (False, True), (True, True), (False, False)]
+)
+def test_the_page_says_what_becomes_of_a_lost_tag_of_a_rule_and_of_an_entry(
+    desktop: Desktop, owner: Client, of_rule: bool, of_entry: bool
+) -> None:
+    """One tag, in the conditions of a collection, on the collection itself, or both: the entry
+    goes without it, the conditions keep it and the collection is empty."""
+    group = vault.create_group(mode=PRIVATE, name="Nhóm")
+    tag = vault.create_tag(group.pk, mode=PRIVATE, name="Buồn")
+    make_fiction("Truyện")
+    unwanted = [str(tag.pk)] if of_rule else []
+    row = make_filled({"kinds": ["fiction.fiction"], "without_tags": unwanted})
+    if of_entry:
+        vault.tag_entry(row.pk, tag.pk, mode=PRIVATE, now=T0)
+    desktop.back_up()
+    vault.delete_tag(tag.pk, mode=PRIVATE)
+    collection.update_collection(
+        row.pk, mode=PRIVATE, now=LATER, changes={"rule": {"favorite": True}}
+    )
+
+    url = _record(row.pk)
+    page = _body(owner, url)
+    words = _words(page)
+    assert ("Tag: Buồn (đã mất)" in words) is of_entry
+    assert ("không có: Buồn (đã mất)" in words) is of_rule
+    left_empty = "Những gì ghi “(đã mất)” không lấy lại được: chỗ đó sẽ để trống."
+    assert (left_empty in words) is of_entry
+    rule_needs_it = (
+        "Điều kiện cũ cần một tag đã mất: "
+        "lấy lại thì bộ này trống cho tới khi bạn sửa điều kiện."
+    )  # fmt: skip
+    assert (rule_needs_it in words) is of_rule
+
+    assert owner.post(url, _sent(page)).status_code == 302
+    assert len(collection_reads.list_items(row.pk, mode=PRIVATE)) == (0 if of_rule else 1)
 
 
 def test_holder_purged_after_page_opened_shows_stale_then_lost_link_notice(

@@ -17,6 +17,7 @@ from apps.collection.models import (
     Collection,
     CollectionItem,
 )
+from apps.collection.rules import InvalidRule, Rule
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.models import Entry
@@ -31,7 +32,17 @@ class InvalidCollection(vault_reads.VaultError):
 
 
 class InvalidCollectionChange(vault_reads.VaultError):
-    public_message = "Bộ sưu tập chỉ đổi được mô tả."
+    public_message = "Bộ sưu tập chỉ đổi được mô tả và điều kiện."
+
+
+class FillingIsFixed(vault_reads.VaultError):
+    """From by hand to by conditions, or back."""
+
+    public_message = "Cách xếp mục chọn lúc tạo nên không đổi được."
+
+
+class FillsItself(vault_reads.VaultError):
+    public_message = "Bộ này tự đầy theo điều kiện. Sửa điều kiện thay vì thêm mục."
 
 
 class InvalidItemNote(vault_reads.VaultError):
@@ -76,6 +87,18 @@ def clean_description(text: object) -> str:
     cleaned = clean_multiline(text)
     if len(cleaned) > DESCRIPTION_MAX:
         raise InvalidCollection
+    return cleaned
+
+
+def clean_rule(rule: object, *, mode: PrivacyMode) -> Rule:
+    """The conditions as typed: a key left out asks nothing. A tag this mode does not see is
+    refused like a missing one."""
+    if not isinstance(rule, Mapping):
+        raise InvalidRule
+    cleaned = Rule.from_json({**Rule().to_json(), **rule})
+    seen = vault_reads.tag_rows(mode=mode).filter(pk__in=cleaned.every_tag).count()
+    if seen < len(cleaned.every_tag):
+        raise InvalidRule
     return cleaned
 
 
@@ -134,7 +157,10 @@ def create_collection(
     names: Sequence[vault.NewName],
     description: str = "",
     nsfw: bool = False,
+    rule: object = None,
 ) -> Collection:
+    """Filled by hand, or with a `rule` (`clean_rule`) by itself: that never changes later."""
+    vault.check_nsfw(Collection.entry_kind(), mode=mode, nsfw=nsfw)  # before a tag is looked up
     entry_id = vault.create_named_entry(
         Collection,
         mode=mode,
@@ -142,6 +168,7 @@ def create_collection(
         names=names,
         nsfw=nsfw,
         description=clean_description(description),
+        rule=None if rule is None else clean_rule(rule, mode=mode).to_json(),
     )
     return selectors.get_collection(entry_id, mode=mode)
 
@@ -151,14 +178,22 @@ def update_collection(
     entry_id: UUID, *, mode: PrivacyMode, now: datetime, changes: Mapping[str, object]
 ) -> Collection:
     row = selectors.get_collection(entry_id, mode=mode)
-    if changes.keys() - {"description"}:
+    if changes.keys() - {"description", "rule"}:
         raise InvalidCollectionChange
-    if "description" not in changes:
-        return row
-    description = clean_description(changes["description"])
-    if row.description != description:
-        row.description = description
-        vault.save_with_stamp(row, now=now, fields=["description"])
+    cleaned: dict[str, object] = {}
+    if "description" in changes:
+        cleaned["description"] = clean_description(changes["description"])
+    if "rule" in changes:
+        rule = changes["rule"]
+        if (rule is None) != (row.rule is None):
+            raise FillingIsFixed
+        if rule is not None:
+            cleaned["rule"] = clean_rule(rule, mode=mode).to_json()
+    changed = [field for field, value in cleaned.items() if getattr(row, field) != value]
+    for field in changed:
+        setattr(row, field, cleaned[field])
+    if changed:
+        vault.save_with_stamp(row, now=now, fields=changed)
     return row
 
 
@@ -187,6 +222,8 @@ def add_item(
     position: int | None = None,
 ) -> CollectionItem:
     collection = selectors.get_collection(collection_id, mode=mode)
+    if collection.rule is not None:
+        raise FillsItself
     entry = vault_reads.get_entry(entry_id, mode=mode)
     check_item_entry(entry, nsfw=collection.nsfw)
     cleaned = clean_item_note(note)
@@ -251,7 +288,8 @@ def remove_item(item_id: UUID, *, mode: PrivacyMode) -> None:
 
 @transaction.atomic
 def reorder_items(collection_id: UUID, *, mode: PrivacyMode, item_ids: Sequence[UUID]) -> None:
-    selectors.get_collection(collection_id, mode=mode)
+    if selectors.get_collection(collection_id, mode=mode).rule is not None:
+        raise FillsItself
     items = {item.pk: item for item in selectors.items_in_order(collection_id, mode=mode)}
     if len(item_ids) != len(items) or set(item_ids) != items.keys():
         raise ItemsChanged

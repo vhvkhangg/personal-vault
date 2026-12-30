@@ -16,7 +16,8 @@ from uuid import UUID, uuid4
 import pytest
 from django.test import Client
 
-from apps.collection.tests.factories import leftover_item, make_collection
+from apps.collection.models import Collection
+from apps.collection.tests.factories import leftover_item, make_collection, make_filled
 from apps.fiction.services import add_chapter
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.film.services import add_episodes, update_episode, update_film
@@ -303,6 +304,18 @@ def _names_a_tag_hidden_here() -> Conflict:
     return _hold(ENTRY_ENTITY, story.pk, record)
 
 
+def _own_rule_names_a_tag_hidden_here() -> Conflict:
+    """The conditions of a normal collection here name such a tag; the laptop's do not."""
+    held = _tag_only_on_nsfw_entries()
+    held.delete()
+    row = make_filled({"favorite": True}, "Bộ CANARY")
+    record = _record(ENTRY_ENTITY, row.pk)
+    assert isinstance(row.rule, dict)
+    named = {**row.rule, "without_tags": [str(held.entity_id)]}
+    Collection.objects.filter(pk=row.pk).update(rule=named)
+    return _hold(ENTRY_ENTITY, row.pk, record)
+
+
 def _names_a_group_hidden_here() -> Conflict:
     held = _tag_only_on_nsfw_entries()
     record = held.incoming_item()["record"]
@@ -389,7 +402,8 @@ HIDDEN: list[Callable[[], Conflict]] = [
     _tag_named_like_a_hidden_one, _group_named_like_a_hidden_one,
     _account_with_the_id_of_a_hidden_one, _second_me_beside_a_hidden_one,
     _delete_empties_the_holder_of_an_nsfw_account, _delete_empties_the_source_of_an_nsfw_film,
-    _names_a_tag_hidden_here, _names_a_group_hidden_here, _key_not_readable_there,
+    _names_a_tag_hidden_here, _own_rule_names_a_tag_hidden_here,
+    _names_a_group_hidden_here, _key_not_readable_there,
     _new_tag_whose_name_is_taken_here, _new_tag_whose_group_is_not_here,
     _group_deleted_here_and_renamed_there,
     _unused_tag_renamed_on_both, _empty_group_renamed_on_both,
@@ -453,6 +467,69 @@ def test_a_person_named_by_a_number_shows_with_the_pin() -> None:
     page = client.get(f"{QUEUE}{conflict.pk}/change/")
     assert page.status_code == 200
     assert "CANARY-PRIVATE" in page.content.decode()
+
+
+# --- a tag that is not on this machine: shown without the PIN, but not by its id --------
+
+NOT_HERE = "(chưa có ở máy này)"
+
+
+def _row_in_both_modes(conflict: Conflict, field: str, *ids: UUID) -> list[ComparisonRow]:
+    """The row of a field without the PIN and with it, once no page without it holds an id."""
+    client = make_owner_client()
+    page = client.get(f"{QUEUE}{conflict.pk}/change/")
+    assert page.status_code == 200
+    assert NOT_HERE in page.content.decode()
+    assert not any(str(pk) in page.content.decode() for pk in ids)
+    rows = []
+    for mode in (PUBLIC, PRIVATE):
+        detail = selectors.conflict_detail(conflict.pk, mode=mode)
+        assert detail is not None
+        rows += [row for row in detail.rows if row.field == field]
+    return rows
+
+
+@pytest.mark.parametrize("key", ["tags", "without_tags"])
+@pytest.mark.parametrize("side", ["here", "there"])
+def test_a_rule_names_a_tag_not_here_by_its_id_only_with_the_pin(key: str, side: str) -> None:
+    row, tag = make_filled({"kinds": ["fiction.fiction"]}), new_id()
+    record = _record(ENTRY_ENTITY, row.pk)
+    assert isinstance(row.rule, dict)
+    named = {**row.rule, key: [str(tag)]}
+    if side == "here":
+        Collection.objects.filter(pk=row.pk).update(rule=named)
+    else:
+        record["module"]["row"]["rule"] = named
+    without, with_pin = _row_in_both_modes(
+        _hold(ENTRY_ENTITY, row.pk, record), "Điều kiện", tag
+    )  # fmt: skip
+    before = "Truyện · " if key == "tags" else "Truyện · không có: "
+    assert getattr(without, side) == f"{before}{NOT_HERE}"
+    assert getattr(with_pin, side) == f"{before}{tag}"
+
+
+def test_two_rules_with_different_tags_not_here_still_differ_without_the_pin() -> None:
+    row, mine, theirs = make_filled({"kinds": ["fiction.fiction"]}), new_id(), new_id()
+    record = _record(ENTRY_ENTITY, row.pk)
+    assert isinstance(row.rule, dict)
+    Collection.objects.filter(pk=row.pk).update(rule={**row.rule, "tags": [str(mine)]})
+    record["module"]["row"]["rule"] = {**row.rule, "tags": [str(theirs)]}
+    conflict = _hold(ENTRY_ENTITY, row.pk, record)
+    without, _ = _row_in_both_modes(conflict, "Điều kiện", mine, theirs)
+    assert without.here == without.there == f"Truyện · {NOT_HERE}"
+    assert (without.differs, without.choice) == (True, "collection.collection.rule")
+
+
+def test_an_entry_names_a_tag_not_here_by_its_id_only_with_the_pin() -> None:
+    story, tag = make_fiction("Truyện thường"), new_id()
+    record = _record(ENTRY_ENTITY, story.pk)
+    link = {"id": str(new_id()), "entry_id": str(story.pk), "tag_id": str(tag)}
+    record["children"]["vault.entrytag"] = [link]
+    without, with_pin = _row_in_both_modes(
+        _hold(ENTRY_ENTITY, story.pk, record), "Tag của mục", tag
+    )  # fmt: skip
+    assert (without.there, without.differs) == (f"Tag: {NOT_HERE}", True)
+    assert with_pin.there == f"Tag: {tag}"
 
 
 # --- normal conflicts are listed, opened and settled without the PIN --------------------

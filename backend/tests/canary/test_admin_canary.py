@@ -956,7 +956,7 @@ def test_with_the_pin_the_lists_show_the_canary(fixtures: Fixtures, owner: Clien
         assert any(secret in text for secret in secrets), model
     outbox = _send(owner, (f"{_list_url(SyncChange)}?all=", None))[1]
     assert any(str(pk) in outbox for pk in fixtures.private_ids)
-    [shelf] = Collection.objects.filter(nsfw=True, deleted_at__isnull=True)
+    [shelf] = Collection.objects.filter(nsfw=True, deleted_at__isnull=True, rule__isnull=True)
     page = owner.get(f"{_list_url(Collection)}{shelf.pk}/change/")
     [shown] = page.context["inline_admin_formsets"][0].formset.initial_forms
     assert CANARY in shown.initial["note"]
@@ -980,7 +980,12 @@ def test_an_entry_page_names_an_nsfw_collection_only_on_an_nsfw_entry_with_the_p
 ) -> None:
     """Positive control of the box "Nằm trong bộ sưu tập" on the edit pages. The normal person
     is in the NSFW collection too, in a mixed item (`factory._collections`)."""
-    [shelf] = Collection.objects.filter(nsfw=True, deleted_at__isnull=True)
+    [shelf] = Collection.objects.filter(nsfw=True, deleted_at__isnull=True, rule__isnull=True)
+    [filled] = Collection.objects.filter(nsfw=True, rule__isnull=False)
+    assert fixtures.public_filled is not None  # by a hidden tag: in no box without the PIN
+    [normal_filled] = Collection.objects.filter(nsfw=False, rule__isnull=False).exclude(
+        pk=fixtures.public_filled
+    )
     story = Fiction.objects.filter(nsfw=True, deleted_at__isnull=True).earliest("id")
     add_item(shelf.pk, mode=PrivacyMode.PRIVATE, entry_id=story.pk)
     assert CollectionItem.objects.filter(collection=shelf, entry=fixtures.public_person).exists()
@@ -997,6 +1002,12 @@ def test_an_entry_page_names_an_nsfw_collection_only_on_an_nsfw_entry_with_the_p
         status, text = _send(owner, (nsfw_page, None))
         named = f"Synthetic third winter collection {CANARY}" in text
         assert (status, named, nsfw_link in text) == (200 if with_pin else 302, with_pin, with_pin)
+        # Both self-filling ones have conditions the story meets; only one has its mark.
+        assert (f"{_list_url(Collection)}{filled.pk}/change/" in text) is with_pin
+        assert f"{_list_url(Collection)}{normal_filled.pk}/change/" not in text
+        status, text = _send(owner, (f"{_list_url(Fiction)}{fixtures.public_work}/change/", None))
+        assert (status, str(filled.pk) in text, str(normal_filled.pk) in text) == (200, False, True)
+        assert (str(fixtures.public_filled) in text) is with_pin
 
 
 @pytest.mark.django_db

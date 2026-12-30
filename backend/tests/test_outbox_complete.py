@@ -142,7 +142,7 @@ NOT_WRITES = {
     "check_article_url": "a check",
     "clean_summary": "a check", "fetch_message": "formats a result",
     "fetch_sources": "writes local fetch results only",
-    "clean_description": "a check", "check_item_entry": "a check",
+    "clean_description": "a check", "clean_rule": "a check", "check_item_entry": "a check",
     "check_new_mark": "a check",
     "check_new_tags": "a check", "check_single_choice": "a check",
     "take_out_before_mark": "through set_nsfw_with_notes, which calls every mark hook",
@@ -577,6 +577,10 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
             mode=PRIVATE, now=T0, names=name))),
         ("update_collection", lambda: collection.update_collection(
             ctx["collection"].pk, mode=PRIVATE, now=T0, changes={"description": "Mô tả mới"})),
+        ("create_collection", lambda: put("filled", collection.create_collection(
+            mode=PRIVATE, now=T0, names=name, rule={"favorite": True}))),
+        ("update_collection", lambda: collection.update_collection(
+            ctx["filled"].pk, mode=PRIVATE, now=T0, changes={"rule": {"rating_from": 8}})),
         ("add_item", lambda: [put(f"item_{key}", collection.add_item(
             ctx["collection"].pk, mode=PRIVATE, entry_id=ctx[key].pk))
             for key in ("note", "film")]),

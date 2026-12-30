@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Iterator
 from datetime import datetime, timedelta
 from enum import StrEnum
+from functools import partial
 from itertools import batched
 from typing import Any
 from uuid import UUID
@@ -297,7 +298,12 @@ def rows_of(record: dict[str, Any] | None) -> dict[str, list[dict[str, Any]]]:
 def current_record(entity: str, entity_id: UUID) -> dict[str, Any] | None:
     """A record's full state here now, NSFW or not (the conflict page shows it beside the
     other machine's, once the selector has found that the mode may see it)."""
-    return record_of(entity, entity_id, RecordShapes.now())
+    return record_reader()(entity, entity_id)
+
+
+def record_reader() -> Callable[[str, UUID], dict[str, Any] | None]:
+    """`current_record` for many records: how a record is put together is worked out once."""
+    return partial(record_of, shapes=RecordShapes.now())
 
 
 def every_record() -> Iterator[tuple[str, UUID, dict[str, Any]]]:

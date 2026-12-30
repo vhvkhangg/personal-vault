@@ -9,6 +9,7 @@ from uuid import UUID
 
 from django import forms
 from django.contrib import admin
+from django.contrib.admin.views.main import ChangeList
 from django.db.models import Model, QuerySet
 from django.forms.formsets import ManagementForm
 from django.http import HttpRequest
@@ -253,6 +254,17 @@ class CollectionAdmin(EntryAdminMixin, AdminBase):
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Collection]:
         return selectors.list_collections(mode=request_mode(request))
+
+    def get_changelist_instance(self, request: HttpRequest) -> ChangeList:
+        page = super().get_changelist_instance(request)
+        for row in page.result_list:  # the rows of this page only; read already, for their tags
+            row.item_count = selectors.count_items(row, mode=request_mode(request))
+        return page
+
+    def get_inlines(self, request: HttpRequest, obj: Collection | None) -> Any:
+        """A self-filling collection has no item to put in, take out or move."""
+        filled = obj is not None and obj.rule is not None
+        return () if filled else super().get_inlines(request, obj)
 
     def stale_token_rows(self, request: HttpRequest, obj: Collection) -> Iterable[Model]:
         return (obj, *selectors.items_in_order(obj.pk, mode=request_mode(request)))

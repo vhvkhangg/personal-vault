@@ -74,7 +74,7 @@ flowchart BT
   `backend/tests/test_architecture.py`: the shared base records and enums of
   `vault.models`, the shared schemas and admin kit, the registries (`vault.kinds`,
   `vault.index_hooks`, `vault.record_checks`, `vault.mark_hooks`, `vault.name_keepers`,
-  `vault.entry_boxes`, `sync.hooks`,
+  `vault.entry_boxes`, `vault.entry_statuses`, `sync.hooks`,
   `assistant.entry_sources`, the portability exporters and importers) and
   `people.imports` (the credit columns of the CSV/JSON import,
   [modules/portability.md](modules/portability.md)).

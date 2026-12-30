@@ -122,6 +122,7 @@ class Fixtures:
     public_work: UUID | None = None  # one fixed PUBLIC story (a credit's work, a source)
     public_collection: UUID | None = None  # one fixed PUBLIC parent for item writes
     private_collection: UUID | None = None  # the live NSFW one
+    public_filled: UUID | None = None  # a PUBLIC one that fills itself, by a PRIVATE tag
     public_wallet: UUID | None = None  # source for ledger writes with a second id
     public_recurring: UUID | None = None  # one waiting repeat with a look-alike and a past turn
     public_review_state: str = ""  # row token for public_recurring on today
@@ -213,6 +214,7 @@ def build_fixtures() -> Fixtures:
     entries_to_trash += _collections(
         fixtures, hidden_entry=hidden_entry.pk, trashed_entry=to_trash[0].pk
     )
+    _filled_collections(fixtures)
     _media(fixtures, hidden_entry=hidden_entry.pk, trashed_entry=to_trash[0].pk)
     _note_pictures(fixtures)
     _places(fixtures)
@@ -423,6 +425,27 @@ def _collections(fixtures: Fixtures, *, hidden_entry: UUID, trashed_entry: UUID)
     return [trashed.pk]
 
 
+def _filled_collections(fixtures: Fixtures) -> None:
+    """Two that fill themselves by the same conditions, which normal and NSFW stories and films
+    meet: the normal one shows and counts only the normal ones, with the PIN too."""
+    mode, now = PrivacyMode.PRIVATE, SystemClock().now()
+    for name, nsfw in (
+        ("Synthetic filled collection", False),
+        (f"Synthetic second filled collection {CANARY}", True),
+    ):
+        row = create_collection(
+            mode=mode,
+            now=now,
+            names=[NewName(name, NameLanguage.EN)],
+            nsfw=nsfw,
+            rule={"kinds": ["fiction.fiction", "film.film"], "order": "newest"},
+        )
+        ids = [row.pk, *row.names.values_list("pk", flat=True)]
+        (fixtures.private_ids if nsfw else fixtures.public_ids).extend(ids)
+        if nsfw:
+            fixtures.private_names.append(name)
+
+
 def _knowledge_notes(fixtures: Fixtures) -> list[UUID]:
     mode, now = PrivacyMode.PRIVATE, SystemClock().now()
     # A hidden story has the words of a link as a name: the link must never find it.
@@ -462,6 +485,20 @@ def _tag_entries(fixtures: Fixtures) -> None:
             fixtures.secret_ids.append(link.pk)
     for entry in Entry.objects.filter(pk__in=fixtures.public_ids):
         tag_entry(entry.pk, shared.pk, mode=PrivacyMode.PRIVATE, now=now)
+    _filled_by_a_secret_tag(fixtures, secret.pk)
+
+
+def _filled_by_a_secret_tag(fixtures: Fixtures, secret: UUID) -> None:
+    """A normal collection whose conditions name a tag that is only on NSFW entries: without the
+    PIN it is empty and nothing says which tag; with it, every normal story is in it."""
+    row = create_collection(
+        mode=PrivacyMode.PRIVATE,
+        now=SystemClock().now(),
+        names=[NewName("Synthetic filled collection by tag", NameLanguage.EN)],
+        rule={"kinds": ["fiction.fiction"], "without_tags": [str(secret)]},
+    )
+    fixtures.public_filled = row.pk
+    fixtures.public_ids.extend([row.pk, *row.names.values_list("pk", flat=True)])
 
 
 def _stories(fixtures: Fixtures) -> list[UUID]:

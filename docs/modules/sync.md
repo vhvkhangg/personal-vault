@@ -470,10 +470,9 @@ calling the same `sync_now`; a failed run is a problem in admin, never a crash.
 One rule in the selectors (`_apart_from_nsfw`, `vault.records_apart_from_nsfw`) for the outbox page and the conflicts, fail closed.
 - **Hộp thư đi** leaves out a change when its record is an NSFW entry, belongs or links to one, or is gone.
 - **Xung đột** lists, opens and settles only conflicts that touch no NSFW entry. Hidden: this machine's or the incoming
-  version is an NSFW entry, belongs or links to one, names an entry unknown here or a tag or group hidden here, or has the
+  version is an NSFW entry, belongs or links to one, names an entry unknown here or a tag or group hidden here (one not here at all reads "(chưa có ở máy này)", never its id), or has the
   unique key of a hidden record (account id, tag name in its group, "Chính tôi"); a delete that would remove a hidden record or
   empty its link; a record that is on neither machine or cannot be read. A hidden id is 404.
-  Known limit: a normal entry in the trash here with a hidden tag shows that tag's bare id.
 - The stored place of a credit or a collection item ("Thứ tự") shows only as "(khác nhau)" when the versions differ, never as a number.
 - When a hidden one is open, the list and Máy này say "Có xung đột cần PIN để xem.", no number.
 - **Máy này** works fully; without the PIN its texts count no records ("Có thay đổi chưa gửi." / "Đã gửi hết.", pictures alike:
@@ -1017,7 +1016,7 @@ Only a record **still here**, in the trash too. One purged, or deleted without a
   chọn “Bây giờ” thì giữ như đang có." and the button "Lấy lại".
 - **Never asked, always as it is now**: the NSFW mark (its row, when it differs, says "(giữ như bây giờ)"), "Tạo lúc", the place of a credit or a collection item, the code and number of decimals of a currency.
   "Sửa lần cuối" becomes the moment of taking back. What comes back is never in the trash; for one in the trash now the page says "Lấy lại thì mục này ra khỏi thùng rác."
-- A row that names something gone reads "Tên (đã mất)" (S9a). When there is one: "Những gì ghi “(đã mất)” không lấy lại được: chỗ đó sẽ để trống."
+- A row that names something gone reads "Tên (đã mất)" (S9a). When there is one: "Những gì ghi “(đã mất)” không lấy lại được: chỗ đó sẽ để trống." For one in the conditions of a self-filling collection instead: "Điều kiện cũ cần một tag đã mất: lấy lại thì bộ này trống cho tới khi bạn sửa điều kiện." Known limit: a tag deleted before the backup was made has its name nowhere, so the row shows its id and no sentence.
 - Afterwards: "Đã lấy lại bản cũ.", on the record's own page, or on this page when it has none.
 
 No button, and why:
@@ -1037,7 +1036,7 @@ No button, and why:
   the page offered has a side and there is no other, and none of the cases above holds now.
 
 Then the record as it is now, with the chosen fields of the backup put in and out of the trash, passes the module's own rules (Choosing per field) and is written with a new rev. The outbox gets one ordinary change based on the rev
-that was here, so changes not sent yet keep their place, and the other machine applies it like any edit. A link to something gone is left out or emptied, as its delete did. The search index and the AI's follow.
+that was here, so changes not sent yet keep their place, and the other machine applies it like any edit. A link to something gone is left out or emptied, as its delete did; only a tag in the conditions of a self-filling collection stays, so that the list is empty and never wider than asked. The search index and the AI's follow.
 Every row on "Bây giờ" and not in the trash: nothing is written.
 
 | Case | Text, on the same page, with the owner's choices kept |
