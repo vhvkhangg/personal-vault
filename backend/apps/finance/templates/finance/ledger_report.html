@@ -17,7 +17,7 @@
     <label for="report-kind">Kiểu</label>
     <select id="report-kind" name="kind">
       {% for value, label in kind_choices %}
-        <option value="{{ value }}"{% if value == period.kind %} selected{% endif %}>{{ label }}</option>
+        <option value="{{ value }}"{% if value == chosen_kind %} selected{% endif %}>{{ label }}</option>
       {% endfor %}
     </select>
     <span data-report-kind="week">
@@ -40,8 +40,8 @@
     </span>
     <span data-report-kind="year">
       <label for="report-year">Năm</label>
-      <input id="report-year" name="year" type="number" inputmode="numeric" value="{{ form_values.year }}"
-             min="{{ earliest_date.year }}" max="{{ latest_date.year }}">
+      <input id="report-year" name="year" type="text" inputmode="numeric" autocomplete="off"
+             value="{{ form_values.year }}">
     </span>
     <button type="submit" class="button">Xem</button>
   </form>

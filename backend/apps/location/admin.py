@@ -38,7 +38,7 @@ from apps.location.models import (
 from apps.media import services as media
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
-from apps.vault.admin_kit import EntryAdminMixin, TagFilter, TaggedEntryForm
+from apps.vault.admin_kit import EntryAdminMixin, TagFilter, TaggedEntryForm, WholeNumberField
 from apps.vault.models import RATING_MAX, RATING_MESSAGE, RATING_MIN, Entry, NameLanguage
 from shared import partial_date
 from shared.clock import local_text
@@ -74,7 +74,7 @@ class PlaceForm(TaggedEntryForm):
         help_text=PRICE_HELP,
         widget=forms.TextInput(attrs={"autocomplete": "off"}),
     )
-    rating = forms.IntegerField(
+    rating = WholeNumberField(
         label="Điểm", required=False, min_value=RATING_MIN, max_value=RATING_MAX,
         error_messages=RATING_ERRORS, help_text="Chấm sau khi đã đến. Để trống nếu chưa.",
     )  # fmt: skip

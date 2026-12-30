@@ -19,7 +19,7 @@ from apps.fiction.models import (
     VOLUME_MESSAGE,
     Chapter,
 )
-from apps.vault.admin_kit import EntryChoiceField
+from apps.vault.admin_kit import EntryChoiceField, NumberBox, WholeNumberField
 from apps.vault.admin_parts import (
     WorkFilter,
     WorkPartAdminMixin,
@@ -58,17 +58,16 @@ class StoryFilter(WorkFilter):
 class ChapterForm(WorkPartFormMixin, ChapterFormBase):
     mark_off_error = services.ChapterNoteNeedsMark
 
-    volume = forms.IntegerField(
+    volume = WholeNumberField(
         label="Quyển",
         required=False,
         help_text=VOLUME_HELP,
-        widget=forms.NumberInput(attrs=_NO_AUTOFILL),
         error_messages={"invalid": VOLUME_MESSAGE},
     )
     number = forms.CharField(
         label="Số",
         help_text=CHAPTER_NUMBER_HELP,
-        widget=forms.TextInput(attrs=_NO_AUTOFILL),
+        widget=NumberBox(inputmode="decimal"),
         error_messages={"required": CHAPTER_NUMBER_MESSAGE},
     )
     title = forms.CharField(

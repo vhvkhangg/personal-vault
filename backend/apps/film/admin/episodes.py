@@ -24,7 +24,7 @@ from apps.film.models import (
     NO_NEW_EPISODES_MESSAGE,
     Episode,
 )
-from apps.vault.admin_kit import EntryChoiceField
+from apps.vault.admin_kit import EntryChoiceField, WholeNumberField
 from apps.vault.admin_parts import (
     WorkFilter,
     WorkPartAdminMixin,
@@ -61,24 +61,21 @@ class EpisodeRangeForm(EpisodeFormBase):
 
     mode = PrivacyMode.PUBLIC  # set per request by `FormModeMixin.get_form` (fail-closed)
 
-    season = forms.IntegerField(
+    season = WholeNumberField(
         label="Mùa",
         initial=1,
         help_text=EPISODE_SEASON_HELP,
-        widget=forms.NumberInput(attrs=_NO_AUTOFILL),
         error_messages={"required": EPISODE_RANGE_MESSAGE, "invalid": EPISODE_RANGE_MESSAGE},
     )
-    first = forms.IntegerField(
+    first = WholeNumberField(
         label="Từ tập",
         help_text="Ví dụ: 1.",
-        widget=forms.NumberInput(attrs=_NO_AUTOFILL),
         error_messages={"required": EPISODE_RANGE_MESSAGE, "invalid": EPISODE_RANGE_MESSAGE},
     )
-    last = forms.IntegerField(
+    last = WholeNumberField(
         label="Đến tập",
         required=False,
         help_text=EPISODE_TO_HELP,
-        widget=forms.NumberInput(attrs=_NO_AUTOFILL),
         error_messages={"invalid": EPISODE_RANGE_MESSAGE},
     )
 
@@ -110,19 +107,17 @@ class EpisodeForm(WorkPartFormMixin, EpisodeFormBase):
 
     mark_off_error = services.EpisodeNoteNeedsMark
 
-    season = forms.IntegerField(
+    season = WholeNumberField(
         label="Mùa",
         help_text=EPISODE_SEASON_HELP,
-        widget=forms.NumberInput(attrs=_NO_AUTOFILL),
         error_messages={
             "required": EPISODE_NUMBERS_FROM_ONE_MESSAGE,
             "invalid": EPISODE_NUMBERS_FROM_ONE_MESSAGE,
         },
     )
-    number = forms.IntegerField(
+    number = WholeNumberField(
         label="Số tập",
         help_text=EPISODE_NUMBER_HELP,
-        widget=forms.NumberInput(attrs=_NO_AUTOFILL),
         error_messages={
             "required": EPISODE_NUMBERS_FROM_ONE_MESSAGE,
             "invalid": EPISODE_NUMBERS_FROM_ONE_MESSAGE,

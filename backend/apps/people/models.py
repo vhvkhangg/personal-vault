@@ -11,6 +11,10 @@ RELATIONSHIP_NOTE_MAX_LENGTH = 200
 
 ONLY_ONE_ME_MESSAGE = "Đã có một “Chính tôi” (xem cả trong thùng rác)."
 BIRTHDAY_MESSAGE = "Sinh nhật cần có ngày và tháng có thật."
+BIRTH_YEAR_MESSAGE = "Năm sinh là số, ví dụ 1995, hoặc để trống."
+BIRTH_MONTH_MESSAGE = "Tháng sinh là số từ 1 đến 12, hoặc để trống."
+BIRTH_DAY_MESSAGE = "Ngày sinh là số từ 1 đến 31, hoặc để trống."
+CREDIT_POSITION_MESSAGE = "Thứ tự là số từ 1 đến 32 767, hoặc để trống."
 ACCOUNT_EXISTS_MESSAGE = "Nền tảng này đã có tài khoản mang ID này."
 ACCOUNT_IDENTITY_MESSAGE = (
     "Cần ít nhất một trong handle, ID, link; link bắt đầu bằng http:// hoặc https://."

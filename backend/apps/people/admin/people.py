@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from django import forms
 from django.contrib import admin
@@ -12,6 +12,9 @@ from django.utils.html import format_html_join
 
 from apps.people import selectors, services
 from apps.people.models import (
+    BIRTH_DAY_MESSAGE,
+    BIRTH_MONTH_MESSAGE,
+    BIRTH_YEAR_MESSAGE,
     BIRTHDAY_MESSAGE,
     Person,
     PersonRole,
@@ -21,6 +24,7 @@ from apps.vault import services as vault
 from apps.vault.admin_kit import (
     EntryAdminMixin,
     NamedEntryForm,
+    number_formfield,
 )
 from apps.vault.models import NameLanguage
 from shared.privacy import request_mode
@@ -80,18 +84,20 @@ class PersonForm(NamedEntryForm):
     class Meta:
         model = Person
         fields = PERSON_FIELDS
+        formfield_callback = number_formfield  # the birth boxes
+        error_messages: ClassVar[dict[str, Any]] = {
+            name: dict.fromkeys(("invalid", "min_value", "max_value"), message)
+            for name, message in (
+                ("birth_year", BIRTH_YEAR_MESSAGE),
+                ("birth_month", BIRTH_MONTH_MESSAGE),
+                ("birth_day", BIRTH_DAY_MESSAGE),
+            )
+        }
 
     def clean(self) -> dict[str, Any]:
-        """The services' rules (one place), shown as form errors; all always run."""
+        """The services' rules (one place), shown as form errors; all always run, the
+        birthday's in `_post_clean`."""
         data: dict[str, Any] = super().clean() or {}
-        try:
-            services.check_birthday(
-                year=data.get("birth_year"),
-                month=data.get("birth_month"),
-                day=data.get("birth_day"),
-            )
-        except services.InvalidPersonValue:
-            self.add_error(None, BIRTHDAY_MESSAGE)
         try:  # before the database rule, whose text does not know a hidden "Chính tôi"
             services.refuse_second_me(
                 data.get("role") or "", mode=self.mode, exclude=self.instance.pk
@@ -108,6 +114,23 @@ class PersonForm(NamedEntryForm):
         except services.MeHasNoRelationship as error:
             self.add_error(None, error.public_message)
         return data
+
+    def _post_clean(self) -> None:
+        super()._post_clean()  # type: ignore[misc]  # django-stubs omits BaseModelForm._post_clean
+        # Only now has the model's own limit refused a huge month or day. A refused box says
+        # why by itself, and the database rule may have said the sentence already.
+        if self.has_error("birth_month") or self.has_error("birth_day"):
+            return
+        if BIRTHDAY_MESSAGE in self.non_field_errors():
+            return
+        try:
+            services.check_birthday(
+                year=self.cleaned_data.get("birth_year"),
+                month=self.cleaned_data.get("birth_month"),
+                day=self.cleaned_data.get("birth_day"),
+            )
+        except services.InvalidPersonValue:
+            self.add_error(None, BIRTHDAY_MESSAGE)
 
 
 @admin.register(Person)

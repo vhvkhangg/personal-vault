@@ -76,6 +76,7 @@ class LedgerReportAdminMixin(_LedgerAdminBase):
         latest = min(today, LAST_OPENED_ON)
         raw_kind = request.GET.get("kind")
         message = ""
+        refused_year = None  # as typed, to stay in its box and be mended there
         try:
             kind = periods.PeriodKind(raw_kind) if raw_kind else periods.PeriodKind.MONTH
             period = periods.parse_period(kind, request.GET, today=today)
@@ -85,11 +86,22 @@ class LedgerReportAdminMixin(_LedgerAdminBase):
         except periods.InvalidReportPeriod as exc:
             period = periods.default_period(periods.PeriodKind.MONTH, today=today)
             message = exc.public_message
+            if isinstance(exc, periods.InvalidReportYear):
+                refused_year = request.GET["year"]
 
         mode = request_mode(request)
         report = reports.report_with_budgets(mode=mode, period=period, today=today)
         previous_period = period.previous(today=today)
         next_period = period.next(today=today)
+        form_values = _form_values(
+            period,
+            today=today,
+            requested_date=request.GET.get("date"),
+            refused=bool(message),
+        )
+        chosen_kind = period.kind
+        if refused_year is not None:
+            chosen_kind, form_values["year"] = periods.PeriodKind.YEAR, refused_year
         context = {
             **self.admin_site.each_context(request),
             "title": period.title,
@@ -97,12 +109,8 @@ class LedgerReportAdminMixin(_LedgerAdminBase):
             "period": period,
             "has_wallets": bool(report.currencies) or selectors.wallet_rows(mode=mode).exists(),
             "kind_choices": periods.PERIOD_KIND_CHOICES,
-            "form_values": _form_values(
-                period,
-                today=today,
-                requested_date=request.GET.get("date"),
-                refused=bool(message),
-            ),
+            "chosen_kind": chosen_kind,
+            "form_values": form_values,
             "earliest_date": FIRST_OPENED_ON,
             "latest_date": latest,
             "previous_url": f"?{urlencode(previous_period.query_params())}"

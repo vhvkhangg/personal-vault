@@ -174,12 +174,9 @@ def _assert_default_boxes(parsed: _PageParser, *, today: str = "2026-12-13") -> 
         parsed.report_inputs["to"]["max"],
     ) == (month, "1900-01", month)
 
-    assert parsed.report_inputs["year"]["type"] == "number"
-    assert (
-        parsed.report_inputs["year"]["value"],
-        parsed.report_inputs["year"]["min"],
-        parsed.report_inputs["year"]["max"],
-    ) == (year, "1900", year)
+    # A text box: a number box would send a mistyped year as nothing, without a word.
+    assert parsed.report_inputs["year"]["type"] == "text"
+    assert parsed.report_inputs["year"]["value"] == year
 
 
 @pytest.fixture(autouse=True)
@@ -799,7 +796,6 @@ def test_admin_empty_states_all_refusals_login_and_get_only(owner: Client) -> No
         ({"kind": "week", "date": "2027-01-01"}, WEEK_REFUSAL),
         ({"kind": "month", "month": "2027-01"}, MONTH_REFUSAL),
         ({"kind": "months", "from": "2026-07"}, MONTHS_REFUSAL),
-        ({"kind": "year", "year": "2027"}, YEAR_REFUSAL),
         ({"kind": "bogus"}, MONTH_REFUSAL),
     ):
         refused = owner.get(ADMIN, params)
@@ -810,6 +806,13 @@ def test_admin_empty_states_all_refusals_login_and_get_only(owner: Client) -> No
         _assert_default_boxes(refused_parsed)
         assertContains(refused, "100 VND")
         assert "Kỳ này chưa có giao dịch." not in refused.content.decode()
+
+    # A refused year stays on the page to be mended: its kind chosen, its text in the box.
+    refused = owner.get(ADMIN, {"kind": "year", "year": "2027"})
+    assertContains(refused, YEAR_REFUSAL)
+    assertContains(refused, "Báo cáo tháng 12/2026")
+    assertContains(refused, '<option value="year" selected>Năm</option>', html=True)
+    assert _parse_html(refused.content.decode()).report_inputs["year"]["value"] == "2027"
 
     assert owner.post(ADMIN).status_code == 405
     anonymous = Client().get(ADMIN)

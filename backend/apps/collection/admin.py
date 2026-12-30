@@ -31,7 +31,12 @@ from apps.collection.forms import (
 from apps.collection.models import Collection, CollectionItem
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
-from apps.vault.admin_kit import EntryAdminMixin, EntryKindChoiceField, TagFilter
+from apps.vault.admin_kit import (
+    EntryAdminMixin,
+    EntryKindChoiceField,
+    TagFilter,
+    WholeNumberField,
+)
 from apps.vault.models import Entry, NameLanguage
 from shared.clock import local_text
 from shared.privacy import PrivacyMode, request_mode
@@ -72,7 +77,7 @@ class ItemEntryChoiceField(EntryKindChoiceField):
 
 
 class ItemForm(ItemFormBase):
-    rank = forms.IntegerField(
+    rank = WholeNumberField(
         label="Thứ tự",
         required=False,
         error_messages={"invalid": services.InvalidItemPosition.public_message},

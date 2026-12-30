@@ -20,9 +20,15 @@ from django.shortcuts import redirect
 from apps.vault import services
 from apps.vault.admin_arcs import WorkArcAdmin
 from apps.vault.admin_filters import RecordTypeFilter
-from apps.vault.admin_kit import FormModeMixin, StaleDeleteMixin, StaleFormMixin
+from apps.vault.admin_kit import (
+    FormModeMixin,
+    StaleDeleteMixin,
+    StaleFormMixin,
+    number_formfield,
+)
 from apps.vault.models import (
     TAG_ENTITY,
+    TAG_GROUP_POSITION_MESSAGE,
     Country,
     Currency,
     Language,
@@ -74,6 +80,12 @@ class TagGroupForm(GroupFormBase):
         fields = ["name", "single_choice", "position"]
         # A name may sit only on NSFW entries: keep it out of the browser's form history.
         widgets = {"name": forms.TextInput(attrs={"autocomplete": "off"})}
+        formfield_callback = number_formfield  # `position`
+        error_messages = {
+            "position": dict.fromkeys(
+                ("required", "invalid", "min_value", "max_value"), TAG_GROUP_POSITION_MESSAGE
+            )
+        }
 
     mode = PrivacyMode.PUBLIC  # set per request by the admin's get_form (fail-closed)
 

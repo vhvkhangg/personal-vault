@@ -24,6 +24,7 @@ RATING_MIN = 1
 RATING_MAX = 10
 
 RATING_MESSAGE = "Điểm là số nguyên từ 1 đến 10, hoặc để trống."
+TAG_GROUP_POSITION_MESSAGE = "Thứ tự là số từ 0 trở lên, ví dụ: 0."
 DUPLICATE_NAME_MESSAGE = "Mục này đã có tên đó (không phân biệt chữ hoa, chữ thường và dấu câu)."
 WORK_YEAR_MESSAGE = "Năm phải từ 1000 đến 2100, hoặc để trống."
 WORK_SUMMARY_HELP = "Cả câu chuyện, kể cả kết."

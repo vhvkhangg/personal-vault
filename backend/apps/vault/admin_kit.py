@@ -7,9 +7,10 @@ The architecture test lists the shared pieces other apps may import (ADR-0005).
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from collections.abc import Callable, Iterable, Sequence
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -20,7 +21,7 @@ from django.contrib.admin.actions import delete_selected as django_delete_select
 from django.contrib.admin.exceptions import DisallowedModelAdminLookup
 from django.contrib.admin.utils import flatten_fieldsets, unquote
 from django.contrib.admin.views.main import ChangeList
-from django.db import transaction
+from django.db import models, transaction
 from django.db.models import Model, QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.template.response import TemplateResponse
@@ -43,6 +44,8 @@ else:
     _EntryAdminBase = object
 
 NSFW_FIELD = "nsfw"
+# 1.000 and 20.000: a whole number written with its thousands never starts with 0.
+_THOUSANDS = re.compile(r"[+-]?[1-9]\d{0,2}(?:\.\d{3})+")
 _OTHER_NAMES_HELP = "Tên khác thêm sau."
 TAG_NAMES = "pv_tag_names"
 STALE_CHECK_FIELD = "pv_state"
@@ -67,6 +70,40 @@ BULK_TOO_MANY_MESSAGE = (
 PAGE_MODE_FIELD = "pv_mode"
 PAGE_CLOSED_MESSAGE = "Phần NSFW đã đóng trước khi lưu, nên chưa lưu gì. Nhập PIN rồi làm lại."
 FILTER_GONE_MESSAGE = "Bộ lọc này không dùng được nữa nên chưa làm gì. Chọn lại rồi làm lại."
+
+
+class NumberBox(forms.TextInput):
+    """The one box for a number. From a browser's number box, a text it cannot read as a number
+    arrives as nothing, which clears the stored one; this box sends what was typed, for the
+    server to refuse. `inputmode="decimal"` is for a number with decimals."""
+
+    def __init__(self, attrs: dict[str, Any] | None = None, *, inputmode: str = "numeric") -> None:
+        super().__init__({"inputmode": inputmode, "autocomplete": "off", **(attrs or {})})
+
+
+class WholeNumberField(forms.IntegerField):
+    """The one field for a whole number. Django's drops a trailing ".000", so "1.000" would be
+    saved as 1: here dots between groups of three mean thousands, as the app's messages write
+    them, and any other dot is refused."""
+
+    widget = NumberBox
+
+    def to_python(self, value: Any) -> int | None:
+        if isinstance(value, str) and "." in value:
+            text = value.strip()
+            if _THOUSANDS.fullmatch(text) is None:
+                raise forms.ValidationError(self.error_messages["invalid"], code="invalid")
+            value = text.replace(".", "")
+        return super().to_python(value)
+
+
+def number_formfield(db_field: models.Field[Any, Any], **kwargs: Any) -> forms.Field | None:
+    """`Meta.formfield_callback` of a model form that takes a number from its model, so that the
+    form class holds the shared field too. An admin passes its own callback instead, which
+    `StaleFormMixin.formfield_overrides` covers."""
+    if isinstance(db_field, models.IntegerField) and not db_field.choices:
+        kwargs.setdefault("form_class", WholeNumberField)
+    return db_field.formfield(**kwargs)
 
 
 def pin_page(request: HttpRequest, *, back_to: str | None = None) -> HttpResponseRedirect:
@@ -240,7 +277,19 @@ class EntryKindChoiceField(EntryChoiceField):
 class StaleFormMixin(_EntryAdminBase):
     """What every page that can be edited needs: a hidden token on change forms, so a stale
     save is refused inside the save transaction; the mode the page was made in, so a page
-    opened with the PIN is never half saved without it; and no filter but the listed ones."""
+    opened with the PIN is never half saved without it; no filter but the listed ones; and
+    `WholeNumberField` for the numbers Django takes from the model, with the admin's classes."""
+
+    formfield_overrides: ClassVar[dict[type[models.Field[Any, Any]], dict[str, Any]]] = {
+        models.IntegerField: {
+            "form_class": WholeNumberField,
+            "widget": NumberBox({"class": "vIntegerField"}),
+        },
+        models.BigIntegerField: {
+            "form_class": WholeNumberField,
+            "widget": NumberBox({"class": "vBigIntegerField"}),
+        },
+    }
 
     def stale_token_rows(self, request: HttpRequest, obj: Any) -> Iterable[Model]:
         return (obj,)

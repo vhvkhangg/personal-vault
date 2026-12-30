@@ -4,7 +4,7 @@ vault's for the NSFW mark and the trash (AGENTS.md hard rule 4)."""
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 from uuid import UUID
 
 from django import forms
@@ -20,9 +20,14 @@ from apps.film.models import STATUS_LABELS, Episode, Film
 from apps.people import selectors as selectors_people
 from apps.vault import services as vault
 from apps.vault.admin_arcs import ArcsAdminMixin
-from apps.vault.admin_kit import EntryAdminMixin, EntryChoiceField, NamedEntryForm
+from apps.vault.admin_kit import (
+    EntryAdminMixin,
+    EntryChoiceField,
+    NamedEntryForm,
+    number_formfield,
+)
 from apps.vault.admin_parts import marked_part_line
-from apps.vault.models import WORK_FIELD_ORDER, NameLanguage
+from apps.vault.models import WORK_FIELD_ORDER, WORK_YEAR_MESSAGE, NameLanguage
 from shared.privacy import request_mode
 from shared.work_place import show_episode
 
@@ -107,6 +112,10 @@ class FilmForm(NamedEntryForm):
     class Meta:
         model = Film
         fields = FORM_FIELDS
+        formfield_callback = number_formfield  # `year`
+        error_messages: ClassVar[dict[str, Any]] = {
+            "year": dict.fromkeys(("invalid", "min_value", "max_value"), WORK_YEAR_MESSAGE)
+        }
 
     def clean_adapted_from(self) -> Any:
         source = self.cleaned_data["adapted_from"]

@@ -3,7 +3,7 @@ fields, vault's for the NSFW mark and the trash (AGENTS.md hard rule 4)."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from django import forms
 from django.contrib import admin, messages
@@ -29,9 +29,14 @@ from apps.fiction.models import (
 from apps.people import selectors as selectors_people
 from apps.vault import services as vault
 from apps.vault.admin_arcs import ArcsAdminMixin
-from apps.vault.admin_kit import EntryAdminMixin, NamedEntryForm
+from apps.vault.admin_kit import (
+    EntryAdminMixin,
+    NamedEntryForm,
+    WholeNumberField,
+    number_formfield,
+)
 from apps.vault.admin_parts import marked_part_line
-from apps.vault.models import WORK_FIELD_ORDER, NameLanguage
+from apps.vault.models import WORK_FIELD_ORDER, WORK_YEAR_MESSAGE, NameLanguage
 from shared.privacy import request_mode
 from shared.work_place import Place, place_order, read_place, show_place
 
@@ -101,7 +106,7 @@ class FictionForm(NamedEntryForm):
     status = forms.ChoiceField(
         choices=[("", "---------"), *STATUS_LABELS.items()], required=False, label="Trạng thái"
     )
-    chapter_count = forms.IntegerField(
+    chapter_count = WholeNumberField(
         label="Số chương",
         required=False,
         help_text=CHAPTER_COUNT_HELP,
@@ -123,6 +128,10 @@ class FictionForm(NamedEntryForm):
     class Meta:
         model = Fiction
         fields = [f for f in FORM_FIELDS if f != "progress"]
+        formfield_callback = number_formfield  # `year`
+        error_messages: ClassVar[dict[str, Any]] = {
+            "year": dict.fromkeys(("invalid", "min_value", "max_value"), WORK_YEAR_MESSAGE)
+        }
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)

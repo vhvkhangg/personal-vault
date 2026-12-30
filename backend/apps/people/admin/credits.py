@@ -11,13 +11,14 @@ from django.db.models import ForeignKey, QuerySet
 from django.http import HttpRequest
 
 from apps.people import selectors, services
-from apps.people.models import Credit
+from apps.people.models import CREDIT_POSITION_MESSAGE, Credit
 from apps.vault import services as vault
 from apps.vault.admin_kit import (
     EntryChoiceField,
     EntryKindChoiceField,
     StaleDeleteMixin,
     StaleFormMixin,
+    WholeNumberField,
 )
 from apps.vault.models import NAME_MAX_LENGTH
 from shared.privacy import PrivacyMode, request_mode
@@ -39,8 +40,11 @@ class CreditForm(CreditFormBase):
         widget=forms.TextInput(attrs=NO_AUTOFILL),
         help_text="Một Người sáng tác mới; là NSFW nếu tác phẩm là NSFW.",
     )  # fmt: skip
-    position = forms.IntegerField(
+    position = WholeNumberField(
         required=False, min_value=1, max_value=services.POSITION_MAX, label="Thứ tự",
+        error_messages=dict.fromkeys(
+            ("invalid", "min_value", "max_value"), CREDIT_POSITION_MESSAGE
+        ),
         help_text="1 là người đầu tiên. Trống: sau người cuối.",
     )  # fmt: skip
 

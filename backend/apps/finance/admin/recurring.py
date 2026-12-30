@@ -36,7 +36,13 @@ from apps.finance.models import (
 )
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
-from apps.vault.admin_kit import STALE_CHECK_FIELD, StaleDeleteMixin, StaleFormMixin, record_token
+from apps.vault.admin_kit import (
+    STALE_CHECK_FIELD,
+    StaleDeleteMixin,
+    StaleFormMixin,
+    WholeNumberField,
+    record_token,
+)
 from shared.money import format_amount
 from shared.privacy import PrivacyMode, request_mode
 
@@ -85,7 +91,7 @@ class RecurringForm(RecurringFormBase):
     )
     to_wallet = LedgerWalletChoice(queryset=None, required=False, label="Đến ví")
     unit = forms.ChoiceField(label="Lặp lại", choices=RepeatUnit.choices)
-    every = forms.IntegerField(
+    every = WholeNumberField(
         label="Cách mấy kỳ",
         min_value=RECURRING_EVERY_MIN,
         max_value=RECURRING_EVERY_MAX,

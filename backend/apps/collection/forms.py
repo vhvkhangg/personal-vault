@@ -22,7 +22,7 @@ from apps.collection.rules import (
 )
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
-from apps.vault.admin_kit import TaggedEntryForm, entry_tag_choices
+from apps.vault.admin_kit import TaggedEntryForm, WholeNumberField, entry_tag_choices
 from apps.vault.models import NAME_MAX_LENGTH
 
 FORM_FIELDS = ("name", "description", "tags", "favorite")
@@ -107,11 +107,9 @@ class _ConditionsForm(CollectionForm):
         widget=forms.CheckboxSelectMultiple,
         error_messages=_REFUSED,
     )
-    rule_rating_from = forms.IntegerField(
+    rule_rating_from = WholeNumberField(
         label="Điểm từ",
         required=False,
-        # No number box: a browser sends "8-10" from one as nothing, which asks for no rating.
-        widget=forms.TextInput(attrs={"inputmode": "numeric", "autocomplete": "off"}),
         error_messages={"invalid": InvalidRuleRating.public_message},
     )
     rule_favorite = forms.BooleanField(label="Yêu thích", required=False)

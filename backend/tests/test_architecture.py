@@ -43,6 +43,7 @@ ALLOWED_NAMES = {
         "RATING_MAX",
         "RATING_MESSAGE",
         "WORK_FIELD_ORDER",
+        "WORK_YEAR_MESSAGE",
     },
     # Its responses extend the shared entry shape and error body.
     "apps.vault.schemas": {
@@ -61,6 +62,9 @@ ALLOWED_NAMES = {
         "EntryKindChoiceField",
         "FormModeMixin",
         "NamedEntryForm",
+        "NumberBox",  # the one box for a number, never `type="number"`
+        "WholeNumberField",  # the one field for a whole number
+        "number_formfield",  # the same field for a number a model form takes from its model
         "STALE_CHECK_FIELD",  # hidden stale-state field name on custom admin pages
         "StaleDeleteMixin",
         "StaleFormMixin",
