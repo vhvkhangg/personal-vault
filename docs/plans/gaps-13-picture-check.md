@@ -1,7 +1,7 @@
 # Plan: "Kiểm tra ảnh"
 
 **Goal**: one page that finds pictures missing or damaged here or on Google Drive, and mends what a good copy can mend.
-Spec, read first: `docs/modules/small-gaps.md` → 4. Pictures → "Kiểm tra ảnh", API, Texts ("Thorough check running"), Privacy; `docs/modules/media.md` → S6b (Rules, Code), "Deleted for good". No model, no migration, no dependency. This is the only code that replaces a file in `PV-Media`: written by Gemini, reviewed twice.
+Spec, read first: `docs/modules/small-gaps.md` → 4. Pictures → "Kiểm tra ảnh", API, Texts ("Thorough check running"), Privacy; `docs/modules/media.md` → S6b (Rules, Code), "Deleted for good". No model, no migration, no dependency. This is the only code that replaces a file in `PV-Media`: written with care, reviewed twice, by two models.
 
 ## Words
 Home = this machine (`adapters.local_pictures()`) or Google Drive (`adapters.media_folder()`). A file is **good** when `copies.open_checked` takes it: it opens, and an original has its `sha256`. A file of 0 bytes, or that does not open, is damaged.
