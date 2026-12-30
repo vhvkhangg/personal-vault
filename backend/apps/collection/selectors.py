@@ -20,7 +20,7 @@ from apps.collection.rules import (
     rule_in_words,
 )
 from apps.vault import selectors as vault
-from apps.vault.models import Entry
+from apps.vault.models import Entry, Tag
 from shared.privacy import PrivacyMode
 from shared.text import vietnamese_sort_key
 
@@ -171,11 +171,16 @@ def rule_problem(collection: Collection, *, mode: PrivacyMode) -> str | None:
     return None if seen == len(rule.every_tag) else RULE_TAG_NOT_SEEN
 
 
+def rule_tags(rule: object, *, mode: PrivacyMode) -> QuerySet[Tag]:
+    """The tags a stored rule names, but for those this mode does not see."""
+    asked = named_records(rule).get(vault.TAG_ENTITY, ())
+    return vault.tag_rows(mode=mode).filter(pk__in=asked).order_by("pk")
+
+
 def rule_text(rule: object, *, mode: PrivacyMode) -> str:
     """A stored rule in words, "" for none; of a tag this mode does not see, only that there is
     one."""
-    asked = named_records(rule).get(vault.TAG_ENTITY, ())
-    names = dict(vault.tag_rows(mode=mode).filter(pk__in=asked).values_list("pk", "name"))
+    names = dict(rule_tags(rule, mode=mode).values_list("pk", "name"))
     return rule_in_words(rule, name_of=lambda _kind, pk: names.get(pk, TAG_NOT_SEEN))
 
 

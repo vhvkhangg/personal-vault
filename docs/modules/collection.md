@@ -67,6 +67,10 @@ Vietnamese, one message per rule, the same text in the API.
   - **Ghi chú** of an item: help "Không bắt buộc, ví dụ: Hay nhất phần 2." Too long →
     "Ghi chú của mục dài quá 1 000 ký tự."
   - **Thứ tự** out of range → "Thứ tự từ 1 đến 32 767."
+- One that fills itself (owner's walk-through and rules: [small-gaps.md](small-gaps.md) → 3): on the add page "Cách xếp mục" and the section
+  "Điều kiện" stand before the table, and a small script (`static/collection/filling.js`) shows the part that belongs to the choice; the page
+  works without it. On the edit page the choice is text, and "Các mục" a read-only list of the first 200. "Chọn ít nhất một điều kiện." stands
+  at Loại. The rule is written only when one of its boxes changed; a tag of it that appeared or went while the page was open refuses the save as stale.
 - List columns: Tên · Số mục · Tag · ★ · Cập nhật (dd/mm/yyyy HH:MM, Vietnam time).
   Filters: tag and yêu thích (the kit's). Order: most recently updated first, then newest
   created. Empty list: Django's usual "0 bộ sưu tập" with the Thêm button.

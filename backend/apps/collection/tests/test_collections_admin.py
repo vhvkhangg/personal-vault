@@ -62,7 +62,10 @@ def test_admin_add_edit_and_reorder_walkthrough(
     page = owner.get(ADD)
     form = page.context["adminform"].form
     fields = ["name", "description", "tags", "favorite"]
-    assert list(form.fields) in (fields, [*fields, "nsfw"])  # the box: test_admin_modes
+    conditions = [name for name in form.fields if name.startswith("rule_")]
+    filling = ["filling", *conditions]  # test_filled_admin
+    # The NSFW box: test_admin_modes.
+    assert list(form.fields) in ([*fields, *filling], [*fields, "nsfw", *filling])
     assert form.fields["name"].label == "Tên"
     assert form.fields["description"].widget.attrs["rows"] == 5
     assert len(_inline(page).forms) == 3

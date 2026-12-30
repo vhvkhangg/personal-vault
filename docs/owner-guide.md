@@ -242,6 +242,11 @@ Muốn thôi hẳn trên cả hai máy thì gỡ quyền của app ở trang tà
 - Đổi thứ tự bằng cách gõ số vào **Thứ tự**: có A, B, C, D, gõ `2` cho D thì thành A, D,
   B, C. Để trống Thứ tự thì mục mới đứng cuối. Tick **Xóa** để bỏ mục khỏi bộ sưu tập
   (truyện hay phim đó vẫn còn).
+- **Bộ tự đầy.** Lúc tạo, ở **Cách xếp mục** chọn **Tự đầy theo điều kiện** rồi chọn điều kiện. Ví dụ Loại Truyện, Có đủ các
+  tag `HE`, Điểm từ `8`: truyện mới nào có HE và 9 điểm là tự vào bộ. Các điều kiện phải đúng cùng lúc.
+  - Danh sách chỉ để xem, xếp theo Tên, Điểm cao trước hoặc Mới thêm trước. Muốn đổi thì sửa điều kiện, không thêm mục bằng tay.
+  - Cách xếp mục không đổi được sau khi tạo.
+  - Trang ghi "Không thấy một tag của điều kiện…" thì tag đó đã bị xóa, hoặc đang ẩn vì chưa mở NSFW.
 - Một mục chỉ có một lần trong mỗi bộ sưu tập, nhưng có thể nằm trong nhiều bộ sưu tập.
   Bộ sưu tập không chứa bộ sưu tập khác. Trang của từng truyện, phim, địa điểm… có dòng **Nằm trong bộ sưu tập**,
   bấm vào tên để mở bộ sưu tập đó.

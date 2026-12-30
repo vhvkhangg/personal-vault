@@ -1,5 +1,5 @@
-"""A collection that fills itself through the API, and on the admin's edit page as it is until
-that page shows the conditions (docs/modules/small-gaps.md → 3. Collections, API)."""
+"""A collection that fills itself through the API (docs/modules/small-gaps.md → 3. Collections,
+API); its admin pages: `test_filled_admin.py`."""
 
 from typing import Any
 
@@ -9,8 +9,7 @@ from django.test import Client
 from apps.collection.models import Collection
 from apps.collection.tests.factories import make_collection, make_filled
 from apps.fiction.tests.factories import make_fiction
-from apps.vault.models import SyncChange
-from tests.helpers import form_token, make_owner_client, unlock
+from tests.helpers import make_owner_client, unlock
 
 COLLECTIONS = "/api/collections"
 JSON = "application/json"
@@ -107,22 +106,3 @@ def test_the_nsfw_section_makes_one_of_nsfw_entries(owner: Client) -> None:
     [item] = owner.get(f"/api/nsfw/collections/{made['id']}/items").json()
     assert item["entry"]["name"] == "Truyện CANARY-PRIVATE"
     assert owner.get(f"{COLLECTIONS}/{made['id']}").status_code == 404
-
-
-@pytest.mark.parametrize("with_pin", [False, True])
-def test_the_admin_page_saves_the_description_and_not_the_rule(
-    owner: Client, with_pin: bool
-) -> None:
-    if with_pin:
-        unlock(owner)
-    make_fiction()
-    row = make_filled({"kinds": [FICTION]})
-    url = f"/admin/collection/collection/{row.pk}/change/"
-    page = owner.get(url)
-    assert page.status_code == 200
-    assert page.context["inline_admin_formsets"] == []
-    data = {"name": "Bộ tự đầy", "description": "Mới", **form_token(page)}
-    assert owner.post(url, data).status_code == 302
-    saved = Collection.objects.get(pk=row.pk)
-    assert (saved.description, saved.rule) == ("Mới", row.rule)
-    assert not SyncChange.objects.filter(entity="collection.collectionitem").exists()

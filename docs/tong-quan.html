@@ -204,8 +204,7 @@
     </tbody>
     <tbody>
       <tr class="group"><th colspan="3" scope="colgroup">Ghi lại, gom lại</th></tr>
-      <tr data-kind="can"><th scope="row"><a href="#ghi-chu">Ghi chú có tag, bộ sưu tập có thứ tự</a></th><td><span class="tag can">Dùng được</span></td><td></td></tr>
-      <tr data-kind="soon"><th scope="row"><a href="#ghi-chu">Liên kết giữa ghi chú, bộ sưu tập tự đầy</a></th><td><span class="tag soon">Sẽ làm</span></td><td></td></tr>
+      <tr data-kind="can"><th scope="row"><a href="#ghi-chu">Ghi chú có tag, liên kết và ảnh; bộ sưu tập tự xếp hoặc tự đầy</a></th><td><span class="tag can">Dùng được</span></td><td></td></tr>
       <tr data-kind="can"><th scope="row"><a href="#anh">Ảnh được khóa trên Drive, xem được khi không có mạng</a></th><td><span class="tag can">Dùng được</span></td><td></td></tr>
     </tbody>
     <tbody>
@@ -600,7 +599,7 @@
 
 <section id="bo-suu-tap">
   <h2>Bộ sưu tập</h2>
-  <p>Danh sách do bạn tự xếp, trộn được nhiều loại mục.</p>
+  <p>Danh sách do bạn tự xếp hoặc app tự đầy theo điều kiện, trộn được nhiều loại mục.</p>
   <h3 class="info">Ghi được những gì</h3>
   <div class="scroll"><table>
     <thead><tr><th scope="col">Ô</th><th scope="col">Nghĩa là</th><th scope="col">Ví dụ</th></tr></thead>
@@ -608,6 +607,7 @@
       <tr><th scope="row">Tên, Mô tả</th><td>Mô tả không bắt buộc.</td><td>Top truyện cổ trang</td></tr>
       <tr><th scope="row">Các mục</th><td>Truyện, phim, người, tài khoản, ví, ghi chú, địa điểm, nguồn tin, bài đã lưu.</td><td>Truyện A (Truyện)</td></tr>
       <tr><th scope="row">Thứ tự, Ghi chú của từng mục</th><td>Gõ số để xếp.</td><td>1, “Hay nhất, đọc lại ba lần”</td></tr>
+      <tr><th scope="row">Cách xếp mục</th><td>Tự chọn từng mục, hoặc tự đầy theo điều kiện: loại, tag có hoặc không có, điểm, yêu thích, trạng thái. Chọn lúc tạo, sau đó không đổi được.</td><td>Truyện, tag HE, từ 8 điểm</td></tr>
       <tr><th scope="row">Tag, Yêu thích</th><td>Như Ghi chú.</td><td>★</td></tr>
     </tbody>
   </table></div>
@@ -616,14 +616,11 @@
     <ul>
       <li>Tạo, sửa, xóa bộ sưu tập và chọn mục vào đó.</li>
       <li>Đổi thứ tự bằng cách gõ số: đang có A, B, C, D, gõ 2 cho D thì thành A, D, B, C.</li>
+      <li>Tạo bộ tự đầy: mục nào hợp mọi điều kiện thì tự vào, hết hợp thì tự ra. Xếp theo tên, điểm cao trước hoặc mới thêm trước.</li>
       <li>Một mục nằm được trong nhiều bộ sưu tập. Trang của mục cho biết nó đang nằm trong những bộ nào.</li>
       <li>Bỏ một mục vào thùng rác thì nó biến khỏi bộ sưu tập, khôi phục thì trở lại gần chỗ cũ.</li>
     </ul>
   </div><div>
-    <h3 class="soon">Đã chốt, sẽ làm trước giao diện</h3>
-    <ul>
-      <li>Bộ sưu tập tự đầy theo điều kiện, ví dụ “mọi truyện HE”.</li>
-    </ul>
     <h3 class="wait">Chờ giao diện</h3>
     <ul>
       <li>Kéo thả để đổi thứ tự.</li>
@@ -632,6 +629,7 @@
     <ul>
       <li>Bộ sưu tập không chứa bộ sưu tập khác, và mỗi mục chỉ có một lần trong đó.</li>
       <li>Bộ thường chỉ chứa mục thường, bộ NSFW chỉ chứa mục NSFW. Đổi dấu NSFW của một mục thì app tự lấy nó ra khỏi bộ khác loại và báo cho bạn.</li>
+      <li>Bộ tự đầy không thêm, bớt, đổi thứ tự hay ghi chú từng mục được. Trang của nó hiện 200 mục đầu và nói còn bao nhiêu mục nữa.</li>
       <li>Mỗi lần lưu thêm được 3 mục. Muốn thêm nữa thì mở lại.</li>
       <li>Mô tả tối đa 2.000 ký tự, ghi chú của từng mục tối đa 1.000.</li>
     </ul>

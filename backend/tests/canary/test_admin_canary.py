@@ -1010,6 +1010,82 @@ def test_an_entry_page_names_an_nsfw_collection_only_on_an_nsfw_entry_with_the_p
         assert (str(fixtures.public_filled) in text) is with_pin
 
 
+def _filled_collection_asks(
+    fixtures: Fixtures, client: Client, *, tag_id: UUID, entry_id: UUID
+) -> list[Ask]:
+    """The add page and the edit pages of the normal self-filling collections, and their forms
+    sent with a mistake, so that each answers with its page, or naming this tag or entry."""
+    add, *pages = (
+        f"{_list_url(Collection)}{page}"
+        for page in (
+            "add/",
+            *(
+                f"{pk}/change/"
+                for pk in Collection.objects.filter(nsfw=False, rule__isnull=False)
+                .order_by("pk")
+                .values_list("pk", flat=True)
+            ),
+        )
+    )
+    assert len(pages) == 2
+    new = {
+        **_form_of(client, add),
+        "name": "Synthetic new filled collection",
+        "filling": "by_conditions",
+        "items-INITIAL_FORMS": "0",  # `_form_of` drops a zero
+    }
+    wrong = {"rule_rating_from": "11"}
+    asks: list[Ask] = [(add, None), (add, {**new, **wrong})]
+    asks += [(add, {**new, box: [str(tag_id)]}) for box in ("rule_tags", "rule_without_tags")]
+    picked = {"rule_kinds": ["fiction.fiction"], "items-0-entry": str(entry_id)}
+    asks.append((add, {**new, **picked}))
+    for page in pages:
+        form = _form_of(client, page)
+        asks += [(page, None), (page, {**form, **wrong})]
+        asks.append((page, {**form, "rule_tags": [str(tag_id)]}))
+    return asks
+
+
+@pytest.mark.django_db
+def test_the_pages_of_a_self_filling_collection_hide_nsfw_without_the_pin(
+    fixtures: Fixtures, owner: Client
+) -> None:
+    [tag] = Tag.objects.filter(name=f"Secret {CANARY}")
+    secrets = _secrets(fixtures)
+    before = list(Collection.objects.order_by("pk").values_list("pk", "rev"))
+    story = Fiction.objects.filter(nsfw=True, deleted_at__isnull=True).earliest("id")
+    missing = fixtures.missing_id
+    unknown = _filled_collection_asks(fixtures, owner, tag_id=missing, entry_id=missing)
+    asks = _filled_collection_asks(fixtures, owner, tag_id=tag.pk, entry_id=story.pk)
+    answers = []
+    for ask, same in zip(asks, unknown, strict=True):
+        status, text = _send(owner, ask)
+        assert status == 200, ask[0]
+        assert _leaks(text, (ask[0], None), secrets) == []
+        assert (status, text) == _send(owner, same)
+        answers.append((status, text))
+    assert list(Collection.objects.order_by("pk").values_list("pk", "rev")) == before
+    _check_same_without_hidden(owner, unknown, answers, fixtures)
+
+
+@pytest.mark.django_db
+def test_with_the_pin_a_self_filling_collection_shows_the_canary(
+    fixtures: Fixtures, owner: Client
+) -> None:
+    """Positive control of the scan above; a normal one lists no NSFW entry with the PIN either."""
+    assert fixtures.public_filled is not None
+    [filled] = Collection.objects.filter(nsfw=True, rule__isnull=False)
+    [normal] = Collection.objects.filter(nsfw=False, rule__isnull=False).exclude(
+        pk=fixtures.public_filled
+    )
+    [story, *_] = Fiction.objects.filter(nsfw=True, deleted_at__isnull=True)
+    link = f"{_list_url(Fiction)}{story.pk}/change/"
+    unlock(owner)
+    for page, lists_it in ((filled.pk, True), (normal.pk, False), (fixtures.public_filled, False)):
+        status, text = _send(owner, (f"{_list_url(Collection)}{page}/change/", None))
+        assert (status, link in text, f"Secret {CANARY}" in text) == (200, lists_it, True)
+
+
 @pytest.mark.django_db
 def test_a_note_shows_only_its_own_picture_with_and_without_the_pin(
     fixtures: Fixtures, owner: Client

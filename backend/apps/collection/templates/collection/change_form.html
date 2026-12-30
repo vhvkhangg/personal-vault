@@ -1,0 +1,24 @@
+{% extends "admin/change_form.html" %}
+{% comment %}The read-only list of a collection that fills itself, after its conditions.{% endcomment %}
+{% block after_field_sets %}{{ block.super }}
+{% if filled_list %}
+<fieldset class="module" aria-labelledby="filled-list-heading">
+  <h2 id="filled-list-heading" class="fieldset-heading">Các mục</h2>
+  {% if filled_list.problem %}
+    <p class="errornote">{{ filled_list.problem }}</p>
+  {% elif not filled_list.rows %}
+    <p>Chưa có mục nào hợp điều kiện.</p>
+  {% else %}
+    <table>
+      <thead><tr><th>Thứ tự</th><th>Mục</th><th>Loại</th></tr></thead>
+      <tbody>
+        {% for row in filled_list.rows %}
+          <tr><td>{{ row.rank }}</td><td><a href="{{ row.url }}">{{ row.name }}</a></td><td>{{ row.kind_label }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% if filled_list.more %}<p>Còn {{ filled_list.more }} mục nữa.</p>{% endif %}
+  {% endif %}
+</fieldset>
+{% endif %}
+{% endblock %}

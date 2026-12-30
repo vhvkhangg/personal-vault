@@ -13,20 +13,26 @@ from django.contrib.admin.views.main import ChangeList
 from django.db.models import Model, QuerySet
 from django.forms.formsets import ManagementForm
 from django.http import HttpRequest
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import cached_property
 
 from apps.collection import selectors, services
+from apps.collection.forms import (
+    CONDITION_FIELDS,
+    FILLING_FIELD,
+    FILLING_LABEL,
+    FORM_FIELDS,
+    CollectionForm,
+    FilledCollectionForm,
+    Filling,
+    NewCollectionForm,
+)
 from apps.collection.models import Collection, CollectionItem
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
-from apps.vault.admin_kit import (
-    EntryAdminMixin,
-    EntryKindChoiceField,
-    TagFilter,
-    TaggedEntryForm,
-)
-from apps.vault.models import NAME_MAX_LENGTH, Entry, NameLanguage
+from apps.vault.admin_kit import EntryAdminMixin, EntryKindChoiceField, TagFilter
+from apps.vault.models import Entry, NameLanguage
 from shared.clock import local_text
 from shared.privacy import PrivacyMode, request_mode
 
@@ -43,43 +49,9 @@ else:
     ItemFormBase = forms.ModelForm
     ItemFormSetBase = forms.BaseInlineFormSet
 
-FORM_FIELDS = ("name", "description", "tags", "favorite")
 ITEM_SNAPSHOT = "ITEM_SNAPSHOT"
-
-
-class CollectionForm(TaggedEntryForm):
-    name = forms.CharField(
-        label="Tên",
-        widget=forms.TextInput(attrs={"autocomplete": "off", "maxlength": NAME_MAX_LENGTH}),
-        help_text="Ví dụ: Top truyện cổ trang. Hai bộ sưu tập trùng tên vẫn lưu được.",
-        error_messages={"required": vault.InvalidName.public_message},
-    )
-    description = forms.CharField(
-        label="Mô tả",
-        required=False,
-        widget=forms.Textarea(attrs={"rows": 5}),
-        help_text="Không bắt buộc, ví dụ: Đọc lại được nhiều lần.",
-    )
-
-    class Meta:
-        model = Collection
-        fields = FORM_FIELDS
-
-    def clean_description(self) -> str:
-        try:
-            return services.clean_description(self.cleaned_data["description"])
-        except services.InvalidCollection as error:
-            raise forms.ValidationError(error.public_message) from error
-
-    def clean_nsfw(self) -> bool:
-        nsfw: bool = self.cleaned_data["nsfw"]
-        # `instance` still has the saved mark: Django copies the form's values later.
-        if not self.instance._state.adding and nsfw != self.instance.nsfw:
-            try:
-                services.check_new_mark(self.instance.pk)
-            except services.CollectionNotEmpty as error:
-                raise forms.ValidationError(error.public_message) from error
-        return nsfw
+FILLED_SHOWN = 200  # rows of the list of a collection that fills itself
+TAG_LEFT_OUT = "Lưu điều kiện mới thì tag không thấy bị bỏ ra, danh sách có thể rộng hơn."
 
 
 class ItemEntryChoiceField(EntryKindChoiceField):
@@ -148,8 +120,9 @@ def _snapshot(items: Iterable[CollectionItem]) -> str:
 
 
 class ItemFormSet(ItemFormSetBase):
-    def __init__(self, *args: Any, mode: PrivacyMode, **kwargs: Any) -> None:
+    def __init__(self, *args: Any, mode: PrivacyMode, fills_itself: bool, **kwargs: Any) -> None:
         self.mode = mode
+        self.fills_itself = fills_itself  # chosen on the page of a new collection
         super().__init__(*args, **kwargs)
 
     @classmethod
@@ -197,6 +170,10 @@ class ItemFormSet(ItemFormSetBase):
         form.fields["DELETE"].widget.attrs["aria-label"] = "Xóa"
 
     def clean(self) -> None:
+        if self.fills_itself:
+            if any(form.has_changed() for form in self.forms):
+                raise forms.ValidationError(services.FillsItself.public_message)
+            return
         # The admin POST holds the SQLite write lock from validation through saving.
         submitted_snapshot = self.data.get(self.add_prefix(ITEM_SNAPSHOT))
         submitted = [form.instance.pk for form in self.initial_forms]
@@ -244,10 +221,31 @@ class ItemInline(InlineBase):
         return selectors.item_rows(mode=request_mode(request))
 
 
+def _filled_list(collection: Collection, *, mode: PrivacyMode) -> dict[str, Any]:
+    """The read-only list of a collection that fills itself (`collection/change_form.html`)."""
+    items = selectors.list_items(collection.pk, mode=mode)
+    return {
+        "problem": selectors.rule_problem(collection, mode=mode),
+        "rows": [
+            {
+                "rank": item.rank,
+                "url": reverse(
+                    f"admin:{item.entry.kind.replace('.', '_')}_change", args=[item.entry.id]
+                ),
+                "name": item.entry.name or "—",
+                "kind_label": item.entry.kind_label,
+            }
+            for item in items[:FILLED_SHOWN]
+        ],
+        "more": max(len(items) - FILLED_SHOWN, 0),
+    }
+
+
 @admin.register(Collection)
 class CollectionAdmin(EntryAdminMixin, AdminBase):
     form = CollectionForm
     fields = FORM_FIELDS
+    change_form_template = "collection/change_form.html"
     inlines = (ItemInline,)
     list_display = ("title", "item_count", "tag_names", "star", "updated")
     list_filter = (TagFilter, "favorite")
@@ -261,20 +259,71 @@ class CollectionAdmin(EntryAdminMixin, AdminBase):
             row.item_count = selectors.count_items(row, mode=request_mode(request))
         return page
 
+    def get_form(
+        self, request: HttpRequest, obj: Any = None, change: bool = False, **kwargs: Any
+    ) -> Any:
+        if obj is None:
+            kwargs["form"] = NewCollectionForm
+        elif obj.rule is not None:
+            kwargs["form"] = FilledCollectionForm
+        return super().get_form(request, obj, change=change, **kwargs)
+
+    def get_readonly_fields(self, request: HttpRequest, obj: Collection | None = None) -> Any:
+        return () if obj is None else ("filling_chosen",)
+
+    def get_fieldsets(self, request: HttpRequest, obj: Collection | None = None) -> Any:
+        """How it is filled, a choice only on the add page, after the boxes of every entry;
+        then the conditions, but for one filled by hand."""
+        *before, (title, options) = super().get_fieldsets(request, obj)
+        filling = FILLING_FIELD if obj is None else "filling_chosen"
+        fieldsets = [*before, (title, {**options, "fields": (*options["fields"], filling)})]
+        if obj is None or obj.rule is not None:
+            conditions: dict[str, Any] = {
+                "fields": tuple(CONDITION_FIELDS.values()),
+                "classes": ("filled-conditions",),  # for `collection/filling.js`
+            }
+            if obj is not None and self._misses_a_tag(request, obj):
+                conditions["description"] = TAG_LEFT_OUT
+            fieldsets.append(("Điều kiện", conditions))
+        return fieldsets
+
+    @staticmethod
+    def _misses_a_tag(request: HttpRequest, obj: Collection) -> bool:
+        problem = selectors.rule_problem(obj, mode=request_mode(request))
+        return problem == selectors.RULE_TAG_NOT_SEEN
+
+    @admin.display(description=FILLING_LABEL)
+    def filling_chosen(self, obj: Collection) -> str:
+        return str((Filling.BY_HAND if obj.rule is None else Filling.BY_CONDITIONS).label)
+
+    def render_change_form(
+        self, request: HttpRequest, context: dict[str, Any], add: bool = False,
+        change: bool = False, form_url: str = "", obj: Any = None,
+    ) -> Any:  # fmt: skip
+        if obj is not None and obj.rule is not None:
+            context["filled_list"] = _filled_list(obj, mode=request_mode(request))
+        return super().render_change_form(request, context, add, change, form_url, obj)
+
     def get_inlines(self, request: HttpRequest, obj: Collection | None) -> Any:
         """A self-filling collection has no item to put in, take out or move."""
         filled = obj is not None and obj.rule is not None
         return () if filled else super().get_inlines(request, obj)
 
     def stale_token_rows(self, request: HttpRequest, obj: Collection) -> Iterable[Model]:
-        return (obj, *selectors.items_in_order(obj.pk, mode=request_mode(request)))
+        mode = request_mode(request)
+        # The tags of the conditions too: one seen only since the page opened had no box there,
+        # and would be taken for one just unticked.
+        tags = selectors.rule_tags(obj.rule, mode=mode)
+        return (obj, *selectors.items_in_order(obj.pk, mode=mode), *tags)
 
     def get_formset_kwargs(
         self, request: HttpRequest, obj: Collection, inline: Any, prefix: str
     ) -> dict[str, Any]:
+        chosen = request.POST.get(FILLING_FIELD) if obj._state.adding else None
         return {
             **super().get_formset_kwargs(request, obj, inline, prefix),
             "mode": request_mode(request),
+            "fills_itself": chosen == Filling.BY_CONDITIONS,
         }
 
     @admin.display(description="Tên")
@@ -292,10 +341,10 @@ class CollectionAdmin(EntryAdminMixin, AdminBase):
     def update_from_form(
         self, request: HttpRequest, obj: Entry, form: Any, *, mode: PrivacyMode
     ) -> Collection:
-        data = form.cleaned_data
-        return services.update_collection(
-            obj.pk, mode=mode, now=vault.clock.now(), changes={"description": data["description"]}
-        )
+        changes: dict[str, object] = {"description": form.cleaned_data["description"]}
+        if form.new_rule is not None:
+            changes["rule"] = form.new_rule
+        return services.update_collection(obj.pk, mode=mode, now=vault.clock.now(), changes=changes)
 
     def create_from_form(
         self, request: HttpRequest, obj: Entry, form: Any, *, mode: PrivacyMode
@@ -307,6 +356,7 @@ class CollectionAdmin(EntryAdminMixin, AdminBase):
             names=[vault.NewName(data["name"], NameLanguage.VI)],
             description=data["description"],
             nsfw=data.get("nsfw", False),
+            rule=form.new_rule,
         )
 
     def save_formset(
@@ -318,6 +368,8 @@ class CollectionAdmin(EntryAdminMixin, AdminBase):
         formset.new_objects = []
         formset.changed_objects = []
         formset.deleted_objects = []
+        if formset.fills_itself:
+            return  # `ItemFormSet.clean` refused any row
         for removed in formset.deleted_forms:
             if not removed.instance._state.adding:
                 services.remove_item(removed.instance.pk, mode=mode)
