@@ -1,12 +1,23 @@
 {% extends "admin/change_list.html" %}
 {% block content_title %}
 {{ block.super }}
+<div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
 {% if can_fetch %}
 <form method="post" action="{% url 'admin:feed_item_fetch_all' %}">
   {% csrf_token %}
   <button class="button" type="submit">Lấy bài mới từ mọi nguồn</button>
 </form>
 {% endif %}
+{% if cl.newest_unread %}
+<form method="post" action="{% url 'admin:feed_item_mark_read' %}{{ cl.get_query_string }}">
+  {% csrf_token %}
+  <input type="hidden" name="pv_mode" value="{{ request.privacy_mode }}">
+  <input type="hidden" name="newest" value="{{ cl.newest_unread }}" autocomplete="off">
+  <input type="hidden" name="page_search" value="{{ feed_search }}" autocomplete="off">
+  <button class="button" type="submit">Đánh dấu tất cả đã đọc</button>
+</form>
+{% endif %}
+</div>
 {% endblock %}
 {% block search %}
 <div id="toolbar">
@@ -20,9 +31,15 @@
   </form>
 </div>
 {% endblock %}
+{% block result_list %}
+<input type="hidden" name="page_search" value="{{ feed_search }}" autocomplete="off">
+{{ block.super }}
+{% endblock %}
 {% block pagination %}
 {% if cl.full_result_count == 0 %}
 <p class="paginator">0 bài mới. Thêm nguồn tin rồi bấm Lấy bài mới từ mọi nguồn.</p>
+{% elif cl.all_read %}
+<p class="paginator">Không còn bài nào chưa đọc. Chọn “Tất cả” để xem lại, hoặc bấm Lấy bài mới từ mọi nguồn.</p>
 {% else %}
 {{ block.super }}
 {% endif %}

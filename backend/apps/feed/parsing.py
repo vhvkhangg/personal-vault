@@ -10,8 +10,9 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 import feedparser  # type: ignore[import-untyped]
+from django.utils import timezone
 
-from apps.feed.models import KEY_MAX, SUMMARY_MAX, TITLE_MAX, URL_MAX
+from apps.feed.models import FIRST_YEAR, KEY_MAX, LAST_YEAR, SUMMARY_MAX, TITLE_MAX, URL_MAX
 from shared.text import clean_multiline, html_to_text
 
 UNTITLED = "(Không có tiêu đề)"
@@ -133,14 +134,25 @@ def _summary(entry: Mapping[str, Any]) -> str:
     return _plain(content[0].get("value") or "", content[0]) if content else _plain(text or "", {})
 
 
+def is_possible_date(value: datetime) -> bool:
+    """Whether an aware moment is within the years of "ngày đăng", as the owner's clock reads it.
+
+    Compared as moments: moving a date of the year 1 or 9999 to another zone overflows."""
+    zone = timezone.get_current_timezone()
+    first = datetime(FIRST_YEAR, 1, 1, tzinfo=zone)
+    return first <= value < datetime(LAST_YEAR + 1, 1, 1, tzinfo=zone)
+
+
 def _item_date(entry: Mapping[str, Any]) -> datetime | None:
     for field in ("published_parsed", "updated_parsed"):
         stamp = entry.get(field)
         if stamp is not None:
             try:
-                return _EPOCH + timedelta(seconds=timegm(stamp))
+                date = _EPOCH + timedelta(seconds=timegm(stamp))
             except ValueError, OverflowError:
                 continue
+            if is_possible_date(date):
+                return date
     return None
 
 

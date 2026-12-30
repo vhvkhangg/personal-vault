@@ -1935,6 +1935,14 @@ PROBES = [
         path=f"/api/feed/items?source={ID}",
         targets=(Source,),
     ),
+    shown(endpoint=("GET", "/api/feed/items"), path="/api/feed/items?read=false"),
+    shown(
+        endpoint=("POST", "/api/feed/items/read"),
+        path="/api/feed/items/read",
+        body=json.dumps({"item_ids": [ID], "read": True}),
+        mutates=True,
+        targets=(Item,),
+    ),
     shown(
         endpoint=("POST", "/api/feed/items/save"),
         path="/api/feed/items/save",

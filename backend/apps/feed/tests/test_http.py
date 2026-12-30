@@ -121,7 +121,7 @@ def test_fetch_items_since_source_and_save_use_the_mode_of_the_path(
     assert item_data == {
         "id": str(Item.objects.get().pk), "source_id": str(feed.pk), "title": title,
         "summary": "Tóm tắt thử", "url": ARTICLE_URL,
-        "published_at": "2026-12-14T18:00:00Z", "saved": False,
+        "published_at": "2026-12-14T18:00:00Z", "saved": False, "read": False,
     }  # fmt: skip
     assert owner.get(items, {"since": "2026-12-16"}).json()["count"] == 0
     saved = owner.post(f"{items}/save", {"item_ids": [item_data["id"]]}, content_type=JSON)

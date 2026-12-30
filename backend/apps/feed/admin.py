@@ -2,17 +2,26 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import datetime, timedelta
+from itertools import batched, islice
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
 from django.contrib import admin, messages
-from django.contrib.admin.views.main import PAGE_VAR, SEARCH_VAR
+from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
+from django.contrib.admin.options import IncorrectLookupParameters
+from django.contrib.admin.views.main import PAGE_VAR, SEARCH_VAR, ChangeList
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import QuerySet
-from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
+from django.db.models import Q, QuerySet, TextChoices
+from django.http import (
+    HttpRequest,
+    HttpResponse,
+    HttpResponseBadRequest,
+    HttpResponseRedirect,
+)
 from django.urls import URLPattern, path, reverse
 from django.utils import timezone
 from django.utils.html import format_html
@@ -20,15 +29,17 @@ from django.views.decorators.http import require_POST
 
 from apps.feed import adapters, selectors, services
 from apps.feed.forms import ARTICLE_FIELDS, SOURCE_FIELDS, ArticleForm, SourceForm
-from apps.feed.models import NEVER_FETCHED, Article, Item, Source
+from apps.feed.models import MARK_MAX, NEVER_FETCHED, Article, Item, Source
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
-from apps.vault.admin_kit import EntryAdminMixin, TagFilter
+from apps.vault.admin_kit import EntryAdminMixin, TagFilter, check_page_mode
 from apps.vault.models import Entry, NameLanguage
 from shared.clock import local_text
 from shared.privacy import PrivacyMode, request_mode
 
 if TYPE_CHECKING:
+    from django.contrib.admin.filters import _ListFilterChoices
+
     SourceAdminBase = admin.ModelAdmin[Source]
     ItemAdminBase = admin.ModelAdmin[Item]
     ArticleAdminBase = admin.ModelAdmin[Article]
@@ -36,6 +47,8 @@ else:
     SourceAdminBase = ItemAdminBase = ArticleAdminBase = admin.ModelAdmin
 
 _ITEM_SEARCH_TIMEOUT = 600
+_ITEM_SEARCH_ATTR = "feed_item_search"
+_PAGE_SEARCH = "page_search"
 
 
 def _item_search_key(request: HttpRequest) -> str:
@@ -43,7 +56,20 @@ def _item_search_key(request: HttpRequest) -> str:
 
 
 def _item_search(request: HttpRequest) -> str:
-    return cast("str", cache.get(_item_search_key(request), ""))
+    """The search in force, the same for the whole request. A form of the page brings the text
+    it was drawn with: the kept one ends after 10 minutes or changes in another tab, and the
+    form would then act on articles nobody saw."""
+    text = getattr(request, _ITEM_SEARCH_ATTR, None)
+    if text is None:
+        text = request.POST.get(_PAGE_SEARCH)
+        if text is None:
+            text = cache.get(_item_search_key(request), "")
+        setattr(request, _ITEM_SEARCH_ATTR, text)
+    return cast("str", text)
+
+
+def _keep_item_search(request: HttpRequest, text: str) -> None:
+    cache.set(_item_search_key(request), text, timeout=_ITEM_SEARCH_TIMEOUT)
 
 
 def _local_datetime(value: datetime | None) -> str:
@@ -97,8 +123,8 @@ class SourceAdmin(EntryAdminMixin, SourceAdminBase):
         )
 
     @admin.display(description="Số bài")
-    def item_count(self, obj: Source) -> int:
-        return obj.item_count
+    def item_count(self, obj: Source) -> str:
+        return f"{obj.unread_count} chưa đọc / {obj.item_count}"
 
     @admin.action(description="Lấy bài mới", permissions=["change"])
     def fetch_selected(self, request: HttpRequest, queryset: QuerySet[Source]) -> None:
@@ -158,6 +184,41 @@ def _fetch(model_admin: admin.ModelAdmin[Any], request: HttpRequest, ids: list[U
     model_admin.message_user(request, run.summary_text(), level=level)
 
 
+class ReadChoice(TextChoices):
+    UNREAD = "chua", "Chưa đọc"
+    READ = "roi", "Đã đọc"
+    ALL = "tat-ca", "Tất cả"
+
+
+class ReadFilter(admin.SimpleListFilter):
+    title = "đã đọc"
+    parameter_name = "da-doc"
+
+    def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, str]]:
+        return [(choice.value, choice.label) for choice in ReadChoice]
+
+    def value(self) -> str | None:
+        """The choice in force: without one, what is unread; a search looks through all."""
+        given = super().value()
+        if given is not None:
+            return given
+        return ReadChoice.ALL if _item_search(self.request) else ReadChoice.UNREAD
+
+    def choices(self, changelist: ChangeList) -> Iterator[_ListFilterChoices]:
+        return islice(super().choices(changelist), 1, None)  # without Django's own "All"
+
+    def queryset(self, request: HttpRequest, queryset: QuerySet[Item]) -> QuerySet[Item]:
+        value = self.value()
+        if value == ReadChoice.ALL:
+            return queryset
+        if value not in (ReadChoice.UNREAD, ReadChoice.READ):
+            return queryset.none()
+        # Opening an article marks it while its row stays on the page: ticked there, it is
+        # still meant ("Lưu bài" after reading it).
+        ticked = request.POST.getlist(ACTION_CHECKBOX_NAME)
+        return queryset.filter(Q(read_at__isnull=value == ReadChoice.UNREAD) | Q(pk__in=ticked))
+
+
 class SourceFilter(admin.SimpleListFilter):
     title = "nguồn"
     parameter_name = "nguon"
@@ -201,15 +262,53 @@ class PublishedFilter(admin.SimpleListFilter):
         return queryset.filter(sort_at__date__gte=start, sort_at__date__lt=until)
 
 
+class ItemChangeList(ChangeList):
+    newest_unread: UUID | None
+    all_read: bool
+
+    def get_results(self, request: HttpRequest) -> None:
+        try:
+            super().get_results(request)
+        except IncorrectLookupParameters:
+            # Reading shortens the list, so the page asked for may be gone; Django would drop
+            # the filters and an action sent from that page.
+            self.page_num = 1
+            super().get_results(request)
+        # Asked before the rows are read: an article that comes in between is not marked.
+        unread = self.queryset.filter(read_at__isnull=True)
+        self.newest_unread = unread.order_by("-pk").values_list("pk", flat=True).first()
+        # An empty list means so only when nothing but the choice "Chưa đọc" narrows it.
+        choice = self.params.get(ReadFilter.parameter_name, ReadChoice.UNREAD)
+        self.all_read = (
+            self.result_count == 0
+            and choice == ReadChoice.UNREAD
+            and not _item_search(request)
+            and set(self.get_filters_params()) <= {ReadFilter.parameter_name}
+        )
+
+
 @admin.register(Item)
 class ItemAdmin(ItemAdminBase):
     change_list_template = "feed/item_change_list.html"
     fields = ("title", "source", "summary", "url", "published_at")
-    list_display = ("article_title", "source_name", "snippet", "published", "saved_mark")
+    list_display = (
+        "article_title",
+        "source_name",
+        "snippet",
+        "published",
+        "saved_mark",
+        "read_mark",
+    )
     list_display_links = None
-    list_filter = (SourceFilter, PublishedFilter)
+    list_filter = (ReadFilter, SourceFilter, PublishedFilter)
     list_per_page = 100
-    actions = ("save_selected",)
+    actions = ("save_selected", "mark_read", "mark_unread")
+
+    class Media:
+        js = ("feed/read.js",)
+
+    def get_changelist(self, request: HttpRequest, **kwargs: Any) -> type[ChangeList]:
+        return ItemChangeList
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Item]:
         return selectors.list_items(mode=request_mode(request))
@@ -249,6 +348,10 @@ class ItemAdmin(ItemAdminBase):
     def saved_mark(self, obj: Item) -> str:
         return "✓" if obj.saved else ""
 
+    @admin.display(description="Đã đọc", empty_value="")
+    def read_mark(self, obj: Item) -> str:
+        return "✓" if obj.read_at is not None else ""
+
     def has_save_permission(self, request: HttpRequest) -> bool:
         return self.has_view_permission(request) and request.user.has_perm("feed.add_article")
 
@@ -257,6 +360,30 @@ class ItemAdmin(ItemAdminBase):
         ids = list(queryset.values_list("pk", flat=True))
         result = services.save_items(ids, mode=request_mode(request), now=vault.clock.now())
         self.message_user(request, result.message(), level=messages.SUCCESS)
+
+    @admin.action(description="Đánh dấu đã đọc", permissions=["view"])
+    def mark_read(self, request: HttpRequest, queryset: QuerySet[Item]) -> None:
+        self._say_marked(request, self._mark(request, queryset, read=True), "đã đọc")
+
+    @admin.action(description="Đánh dấu chưa đọc", permissions=["view"])
+    def mark_unread(self, request: HttpRequest, queryset: QuerySet[Item]) -> None:
+        self._say_marked(request, self._mark(request, queryset, read=False), "chưa đọc")
+
+    def _mark(self, request: HttpRequest, queryset: QuerySet[Item], *, read: bool) -> int:
+        ids = list(queryset.values_list("pk", flat=True))
+        mode, now = request_mode(request), vault.clock.now()
+        with transaction.atomic():
+            return sum(
+                services.mark_items(batch, mode=mode, read=read, now=now)
+                for batch in batched(ids, MARK_MAX, strict=False)
+            )
+
+    def _say_marked(self, request: HttpRequest, count: int, state: str) -> None:
+        if count:
+            text, level = f"Đã đánh dấu {count} bài là {state}.", messages.SUCCESS
+        else:
+            text, level = "Không có bài nào cần đánh dấu.", messages.INFO
+        self.message_user(request, text, level=level)
 
     def _can_fetch(self, request: HttpRequest) -> bool:
         return self.has_view_permission(request) and request.user.has_perm("feed.change_source")
@@ -272,10 +399,7 @@ class ItemAdmin(ItemAdminBase):
             params.pop(SEARCH_VAR, None)
             params.pop(PAGE_VAR, None)
             if searching:
-                cache.set(
-                    _item_search_key(request), request.POST.get("search", "").strip(),
-                    timeout=_ITEM_SEARCH_TIMEOUT,
-                )  # fmt: skip
+                _keep_item_search(request, request.POST.get("search", "").strip())
             query = params.urlencode()
             return HttpResponseRedirect(f"{request.path}?{query}" if query else request.path)
         return super().changelist_view(
@@ -287,7 +411,37 @@ class ItemAdmin(ItemAdminBase):
 
     def get_urls(self) -> list[URLPattern]:
         fetch_all = self.admin_site.admin_view(require_POST(self.fetch_all_view))
-        return [path("fetch-all/", fetch_all, name="feed_item_fetch_all"), *super().get_urls()]
+        mark_read = self.admin_site.admin_view(require_POST(self.mark_read_view))
+        return [
+            path("fetch-all/", fetch_all, name="feed_item_fetch_all"),
+            path("mark-read/", mark_read, name="feed_item_mark_read"),
+            *super().get_urls(),
+        ]
+
+    def mark_read_view(self, request: HttpRequest) -> HttpResponse:
+        """Mark the list of the page this button stands on, its filters in the address."""
+        if not self.has_view_permission(request):
+            raise PermissionDenied
+        params = request.GET.copy()
+        params.pop(SEARCH_VAR, None)
+        query = params.urlencode()
+        page = reverse("admin:feed_item_changelist") + (f"?{query}" if query else "")
+        # A search typed with the PIN open must not be kept, and shown, after it is closed.
+        refused = check_page_mode(request, back_to=page)
+        if refused is not None:
+            return refused
+        try:
+            newest = UUID(request.POST.get("newest", ""))
+        except ValueError:
+            return HttpResponseBadRequest()
+        try:
+            items = self.get_changelist_instance(request).queryset
+        except IncorrectLookupParameters:
+            return HttpResponseRedirect(page)  # the list itself answers for a wrong filter
+        count = services.mark_all_read(items, newest=newest, now=vault.clock.now())
+        self._say_marked(request, count, "đã đọc")
+        _keep_item_search(request, _item_search(request))  # it may have ended meanwhile
+        return HttpResponseRedirect(page)
 
     def fetch_all_view(self, request: HttpRequest) -> HttpResponse:
         if not self._can_fetch(request):

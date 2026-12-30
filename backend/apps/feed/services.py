@@ -18,6 +18,9 @@ from apps.feed.adapters import FeedFetcher, FetchAnswer, FetchFailed
 from apps.feed.models import (
     ARTICLE_URL_EXAMPLE,
     FEED_URL_HELP,
+    FIRST_YEAR,
+    LAST_YEAR,
+    MARK_MAX,
     SITE_MAX,
     SUMMARY_MAX,
     VALIDATOR_MAX,
@@ -27,7 +30,14 @@ from apps.feed.models import (
     Item,
     Source,
 )
-from apps.feed.parsing import UNTITLED, ParsedFeed, ParsedItem, parse_feed, strip_tracking
+from apps.feed.parsing import (
+    UNTITLED,
+    ParsedFeed,
+    ParsedItem,
+    is_possible_date,
+    parse_feed,
+    strip_tracking,
+)
 from apps.feed.parsing import clean_url as clean_url
 from apps.feed.selectors import ItemNotFound as ItemNotFound
 from apps.vault import services as vault
@@ -53,6 +63,14 @@ class InvalidArticleUrl(VaultError, ValueError):
 
 class SummaryTooLong(VaultError, ValueError):
     public_message = "Tóm tắt dài quá 600 ký tự."
+
+
+class InvalidPublishedAt(VaultError, ValueError):
+    public_message = f"Ngày đăng phải từ năm {FIRST_YEAR} đến năm {LAST_YEAR}."
+
+
+class TooManyItems(VaultError, ValueError):
+    public_message = "Mỗi lần đánh dấu được tối đa 1.000 bài."
 
 
 class SourceExists(VaultError, ValueError):
@@ -99,8 +117,13 @@ def _site(url: str) -> str:
     return (urlsplit(url).hostname or "").removeprefix("www.")[:SITE_MAX]
 
 
-def _published_at(value: datetime | None) -> datetime | None:
-    return timezone.make_aware(value) if value is not None and timezone.is_naive(value) else value
+def clean_published_at(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    moment = timezone.make_aware(value) if timezone.is_naive(value) else value
+    if not is_possible_date(moment):
+        raise InvalidPublishedAt
+    return moment
 
 
 @transaction.atomic
@@ -133,7 +156,7 @@ def create_article(
     url = check_article_url(url)
     entry_id = vault.create_named_entry(
         Article, mode=mode, now=now, names=names, url=url, site=_site(url),
-        summary=clean_summary(summary), published_at=_published_at(published_at),
+        summary=clean_summary(summary), published_at=clean_published_at(published_at),
     )  # fmt: skip
     return selectors.get_article(entry_id, mode=mode)
 
@@ -156,7 +179,7 @@ def update_article(
     if "summary" in changes:
         fields["summary"] = clean_summary(changes["summary"])
     if "published_at" in changes:
-        fields["published_at"] = _published_at(changes["published_at"])
+        fields["published_at"] = clean_published_at(changes["published_at"])
     changed = [field for field, value in fields.items() if getattr(article, field) != value]
     if changed:
         for field in changed:
@@ -408,6 +431,12 @@ def _saved_title(item: Item) -> str:
     return UNTITLED
 
 
+def _saved_date(item: Item) -> datetime | None:
+    """No date rather than no article: one fetched before the rule may hold the year 1."""
+    date = item.published_at
+    return date if date is not None and is_possible_date(date) else None
+
+
 @transaction.atomic
 def save_items(item_ids: Sequence[UUID], *, mode: PrivacyMode, now: datetime) -> SaveResult:
     saved: list[UUID] = []
@@ -421,8 +450,25 @@ def save_items(item_ids: Sequence[UUID], *, mode: PrivacyMode, now: datetime) ->
         else:
             copied = create_article(
                 mode=mode, now=now, names=[vault.NewName(_saved_title(item), NameLanguage.VI)],
-                url=item.url, summary=item.summary, published_at=item.published_at,
+                url=item.url, summary=item.summary, published_at=_saved_date(item),
             )  # fmt: skip
             saved.append(copied.pk)
             links.add(item.url)
     return SaveResult(tuple(saved), already_saved, no_link)
+
+
+@transaction.atomic
+def mark_items(item_ids: Sequence[UUID], *, mode: PrivacyMode, read: bool, now: datetime) -> int:
+    """Mark articles read or unread; how many changed. The mark stays on this machine."""
+    if len(item_ids) > MARK_MAX:
+        raise TooManyItems
+    items = selectors.items_to_mark(item_ids, mode=mode).filter(read_at__isnull=read)
+    return items.update(read_at=now if read else None)
+
+
+def mark_all_read(items: QuerySet[Item], *, newest: UUID, now: datetime) -> int:
+    """Mark what is unread in `items`, a list its reader saw, up to the article `newest`.
+
+    Ids are ordered by time and made while a fetch is stored, so an article that came after
+    the list was drawn has a later one; its `first_seen_at` may be earlier than the list."""
+    return items.filter(read_at__isnull=True, pk__lte=newest).update(read_at=now)

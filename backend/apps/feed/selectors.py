@@ -9,7 +9,16 @@ from django.db.models import Count, Exists, F, IntegerField, OuterRef, QuerySet,
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from apps.feed.models import ITEM_COUNT, SAVED, SOURCE_NAME, Article, FetchState, Item, Source
+from apps.feed.models import (
+    ITEM_COUNT,
+    SAVED,
+    SOURCE_NAME,
+    UNREAD_COUNT,
+    Article,
+    FetchState,
+    Item,
+    Source,
+)
 from apps.vault import selectors as vault
 from shared.privacy import PrivacyMode
 from shared.text import normalize_name
@@ -25,19 +34,22 @@ def list_sources(
     sources = Source.objects.order_by("-updated_at", "-created_at", "-id")
     if favorite is not None:
         sources = sources.filter(favorite=favorite)
-    count = (
-        _visible_items(mode=mode)
-        .filter(source_id=OuterRef("pk"))
-        .order_by()
-        .values("source")
-        .annotate(total=Count("pk"))
-        .values("total")
-    )
+    items = _visible_items(mode=mode).filter(source_id=OuterRef("pk"))
     return (
         vault.entry_rows(sources, mode=mode, tag_ids=tag_ids)
         .select_related("fetchstate")
-        .annotate(**{ITEM_COUNT: Coalesce(Subquery(count, output_field=IntegerField()), 0)})
+        .annotate(
+            **{
+                ITEM_COUNT: _count_per_source(items),
+                UNREAD_COUNT: _count_per_source(items.filter(read_at__isnull=True)),
+            }
+        )
     )
+
+
+def _count_per_source(items: QuerySet[Item]) -> Coalesce:
+    count = items.order_by().values("source").annotate(total=Count("pk")).values("total")
+    return Coalesce(Subquery(count, output_field=IntegerField()), 0)
 
 
 def get_source(entry_id: UUID, *, mode: PrivacyMode) -> Source:
@@ -150,11 +162,14 @@ def _with_item_fields(items: QuerySet[Item], *, mode: PrivacyMode) -> QuerySet[I
 
 
 def list_items(
-    *, mode: PrivacyMode, source_id: UUID | None = None, since: date | None = None
-) -> QuerySet[Item]:
+    *, mode: PrivacyMode, source_id: UUID | None = None, since: date | None = None,
+    read: bool | None = None,
+) -> QuerySet[Item]:  # fmt: skip
     items = _visible_items(mode=mode)
     if source_id is not None:
         items = items.filter(source_id=source_id)
+    if read is not None:
+        items = items.filter(read_at__isnull=not read)
     if since is not None and since > date.min:
         items = items.filter(sort_at__gte=timezone.make_aware(datetime.combine(since, time.min)))
     return _with_item_fields(items, mode=mode).order_by("-sort_at", "id")
@@ -189,3 +204,11 @@ def items_to_save(item_ids: Sequence[UUID], *, mode: PrivacyMode) -> list[Item]:
     if len(found) != len(ids):
         raise ItemNotFound
     return [found[item_id] for item_id in ids]
+
+
+def items_to_mark(item_ids: Collection[UUID], *, mode: PrivacyMode) -> QuerySet[Item]:
+    ids = set(item_ids)
+    items = _visible_items(Item.objects.filter(pk__in=ids), mode=mode)
+    if items.count() != len(ids):
+        raise ItemNotFound
+    return items

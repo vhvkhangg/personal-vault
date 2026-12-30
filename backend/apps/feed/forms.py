@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Any
 
 from django import forms
@@ -65,6 +66,12 @@ class ArticleForm(TaggedEntryForm):
         try:
             return services.clean_summary(self.cleaned_data["summary"])
         except services.SummaryTooLong as error:
+            raise forms.ValidationError(error.public_message) from error
+
+    def clean_published_at(self) -> datetime | None:
+        try:
+            return services.clean_published_at(self.cleaned_data["published_at"])
+        except services.InvalidPublishedAt as error:
             raise forms.ValidationError(error.public_message) from error
 
     class Meta:

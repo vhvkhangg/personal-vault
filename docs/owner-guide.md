@@ -307,10 +307,11 @@ Muốn thôi hẳn trên cả hai máy thì gỡ quyền của app ở trang tà
   **Địa chỉ RSS**, là địa chỉ của RSS chứ không phải trang chủ (ví dụ
   `https://vnexpress.net/rss/tin-moi-nhat.rss`). Trên trang web, tìm biểu tượng RSS hoặc
   link có chữ rss, feed, atom. Lưu xong app tải bài ngay và báo số bài mới.
-- **Bài mới**: bài của mọi nguồn, mới nhất ở trên. Bấm tiêu đề để mở bài trên trang gốc
-  (tab mới). Lọc theo nguồn hoặc ngày đăng; ô tìm kiếm tìm chữ trong tiêu đề và tóm tắt.
+- **Bài mới**: bài chưa đọc của mọi nguồn, mới nhất ở trên. Bấm tiêu đề để mở bài trên trang gốc
+  (tab mới); bài đó có dấu ✓ ở cột **Đã đọc** và lần sau mở trang sẽ không còn. Xem lại: bộ lọc **đã đọc** → Đã đọc hoặc Tất cả.
+  Đánh dấu cả danh sách đang lọc: **Đánh dấu tất cả đã đọc**; vài bài: tick rồi chọn **Đánh dấu đã đọc** hay **Đánh dấu chưa đọc**. Lọc theo nguồn hoặc ngày đăng; ô tìm kiếm tìm chữ trong tiêu đề và tóm tắt.
   Muốn xem bài mới thì bấm **Lấy bài mới từ mọi nguồn** (vài giây, trang chậm có thể tới
-  20 giây). Mỗi máy tự tải danh sách này, không đồng bộ.
+  20 giây). Mỗi máy tự tải danh sách này và nhớ riêng bài đã đọc, không đồng bộ.
 - Muốn giữ bài: tick bài rồi chọn **Lưu bài**. Bài sang **Bài đã lưu**: gắn tag, Yêu
   thích, tìm kiếm và export được, đồng bộ sang máy kia. Bài đọc ở nơi khác cũng thêm tay
   được ở Bài đã lưu → Thêm.

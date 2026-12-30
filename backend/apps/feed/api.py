@@ -19,6 +19,8 @@ from apps.feed.schemas import (
     FetchOut,
     FetchResultOut,
     ItemOut,
+    MarkIn,
+    MarkOut,
     SaveIn,
     SaveOut,
     SourceIn,
@@ -88,9 +90,20 @@ def fetch_sources(request: HttpRequest, payload: FetchIn) -> FetchOut:
 )
 @paginate(LimitOffsetPagination)
 def list_items(
-    request: HttpRequest, source: UUID | None = None, since: ApiDate | None = None
-) -> QuerySet[Item]:
-    return selectors.list_items(mode=request_mode(request), source_id=source, since=since)
+    request: HttpRequest, source: UUID | None = None, since: ApiDate | None = None,
+    read: bool | None = None,
+) -> QuerySet[Item]:  # fmt: skip
+    return selectors.list_items(
+        mode=request_mode(request), source_id=source, since=since, read=read
+    )
+
+
+@feed_router.post("/items/read", response={200: MarkOut, 404: ErrorOut})
+def mark_items(request: HttpRequest, payload: MarkIn) -> MarkOut:
+    changed = services.mark_items(
+        payload.item_ids, mode=request_mode(request), read=payload.read, now=vault.clock.now()
+    )
+    return MarkOut(changed=changed)
 
 
 @feed_router.post("/items/save", response={200: SaveOut, 400: ErrorOut, 404: ErrorOut})

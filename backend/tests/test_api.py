@@ -94,6 +94,7 @@ def test_openapi_schema_lists_every_endpoint(client: Client) -> None:
         "/api/feed/sources/{entry_id}": {"get", "patch"},
         "/api/feed/fetch": {"post"},
         "/api/feed/items": {"get"},
+        "/api/feed/items/read": {"post"},
         "/api/feed/items/save": {"post"},
         "/api/feed/articles": {"get", "post"},
         "/api/feed/articles/{entry_id}": {"get", "patch"},
@@ -102,6 +103,7 @@ def test_openapi_schema_lists_every_endpoint(client: Client) -> None:
     assert {item["name"] for item in paths["/api/feed/items"]["get"]["parameters"]} == {
         "source",
         "since",
+        "read",
         "limit",
         "offset",
     }

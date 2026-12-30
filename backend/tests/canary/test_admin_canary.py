@@ -583,6 +583,7 @@ ELSEWHERE = {
     "assistant_chunk_reindex": "starts a job: a fixed text",
     "reader_page_scan": "reads the owner's folder: tested in apps/reader",
     "feed_item_fetch_all": "fetches feeds: tested in apps/feed",
+    "feed_item_mark_read": "answers with a redirect and a count: tested in apps/feed",
     "sync_sync_now": _SYNC,
     "sync_backup_now": _SYNC,
     "sync_ask_resend": _SYNC,

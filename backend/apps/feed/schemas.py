@@ -4,7 +4,7 @@ from uuid import UUID
 from ninja import Schema
 from pydantic import ConfigDict, Field
 
-from apps.feed.models import NEVER_FETCHED, FetchOutcome, Source
+from apps.feed.models import MARK_MAX, NEVER_FETCHED, FetchOutcome, Item, Source
 from apps.feed.selectors import current_fetch_state
 from apps.feed.services import fetch_message
 from apps.vault.schemas import MAX_TAG_FILTER, EntryOut, NameIn
@@ -104,6 +104,22 @@ class ItemOut(Schema):
     url: str
     published_at: datetime | None
     saved: bool
+    read: bool
+
+    @staticmethod
+    def resolve_read(item: Item) -> bool:
+        return item.read_at is not None
+
+
+class MarkIn(Schema):
+    model_config = ConfigDict(extra="forbid")
+
+    item_ids: list[UUID] = Field(max_length=MARK_MAX)
+    read: bool
+
+
+class MarkOut(Schema):
+    changed: int
 
 
 class SaveIn(Schema):

@@ -142,6 +142,8 @@ NOT_WRITES = {
     "check_article_url": "a check",
     "clean_summary": "a check", "fetch_message": "formats a result",
     "fetch_sources": "writes local fetch results only",
+    "mark_items": "read marks stay on this machine", "clean_published_at": "a check",
+    "mark_all_read": "read marks stay on this machine",
     "clean_description": "a check", "clean_rule": "a check", "check_item_entry": "a check",
     "check_new_mark": "a check",
     "check_new_tags": "a check", "check_single_choice": "a check",

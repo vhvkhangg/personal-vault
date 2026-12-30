@@ -11,6 +11,8 @@ TITLE_MAX = 300
 SUMMARY_MAX = 600
 SITE_MAX = 255
 VALIDATOR_MAX = 200
+MARK_MAX = 1_000  # articles in one marking
+FIRST_YEAR, LAST_YEAR = 1900, 2100  # of "ngày đăng"
 FEED_URL_HELP = (
     "Địa chỉ của RSS/Atom, không phải trang chủ. Ví dụ: "
     "https://vnexpress.net/rss/tin-moi-nhat.rss. Trên trang web, tìm biểu tượng RSS "
@@ -20,6 +22,7 @@ ARTICLE_URL_EXAMPLE = "https://example.com/bai-viet."
 ARTICLE_URL_HELP = f"Ví dụ: {ARTICLE_URL_EXAMPLE} App tự bỏ đuôi theo dõi như ?utm_source=…"
 NEVER_FETCHED = "Chưa lấy"
 ITEM_COUNT = "item_count"
+UNREAD_COUNT = "unread_count"
 SAVED = "saved"
 SOURCE_NAME = "source_name"
 
@@ -33,6 +36,7 @@ class Source(Entry):
 
     if TYPE_CHECKING:
         item_count: int
+        unread_count: int
         fetchstate: FetchState
 
     class Meta:
@@ -85,6 +89,7 @@ class Item(models.Model):
     last_seen_at = models.DateTimeField("lần cuối thấy")
     in_latest_feed = models.BooleanField("có trong lần lấy gần nhất", default=False)
     sort_at = models.DateTimeField("thời điểm xếp bài")
+    read_at = models.DateTimeField("đọc lúc", null=True, blank=True)
 
     if TYPE_CHECKING:
         saved: bool
