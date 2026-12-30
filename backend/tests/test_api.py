@@ -134,6 +134,8 @@ def test_openapi_schema_lists_every_endpoint(client: Client) -> None:
     assert set(paths["/api/media/trash"]) == {"get"}
     assert set(paths["/api/media/trash/{media_id}/restore"]) == {"post"}
     assert set(paths["/api/media/trash/{media_id}"]) == {"delete"}
+    assert set(paths["/api/media/check"]) == {"get", "post"}
+    assert set(paths["/api/media/repair"]) == {"post"}
     assert set(paths["/api/media/{media_id}"]) == {"patch", "delete"}
     assert set(paths["/api/media/{media_id}/file"]) == {"get"}
     assert set(paths["/api/media/{media_id}/small"]) == {"get"}

@@ -3,7 +3,19 @@ import unicodedata
 from hypothesis import given
 from hypothesis import strategies as st
 
-from shared.text import has_cjk, has_letter_or_digit, normalize_name, vietnamese_sort_key
+from shared.text import (
+    counted_number,
+    has_cjk,
+    has_letter_or_digit,
+    normalize_name,
+    vietnamese_sort_key,
+)
+
+
+def test_a_number_in_a_sentence_has_dots_between_its_thousands() -> None:
+    assert [counted_number(value) for value in (0, 340, 1200, 1234567)] == [
+        "0", "340", "1.200", "1.234.567",
+    ]  # fmt: skip
 
 
 def test_case_punctuation_and_spaces_do_not_matter() -> None:

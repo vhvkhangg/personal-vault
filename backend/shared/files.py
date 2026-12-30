@@ -30,10 +30,15 @@ def write_new_file(path: Path, data: bytes, *, base: Path) -> None:
 
 
 def replace_file(path: Path, data: bytes) -> None:
-    """Write `path` whole, over an old one, making its folders. The temporary name is always
-    the same: the next try overwrites what a killed app left, so nothing piles up. The caller
-    lets one writer in at a time."""
+    """`overwrite_file`, making the folders of `path` first."""
     path.parent.mkdir(parents=True, exist_ok=True)
+    overwrite_file(path, data)
+
+
+def overwrite_file(path: Path, data: bytes) -> None:
+    """Write `path` whole, over an old one, in a folder that is there (`FileNotFoundError` when
+    it went). The temporary name is always the same: the next try overwrites what a killed app
+    left, so nothing piles up. The caller lets one writer in at a time."""
     temporary = path.with_name(f".{path.name}.tmp")
     try:
         with temporary.open("wb") as file:

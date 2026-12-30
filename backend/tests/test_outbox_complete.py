@@ -232,6 +232,9 @@ NOT_WRITES = {
     "original_path": "a path builder", "small_path": "a path builder",
     "read_picture": "a read", "picture_problem": "a read",
     "keep_pictures": "this machine's own copies of the pictures",
+    "quick_look": "a read", "check_progress": "a read of the long work, kept in memory",
+    "start_check": "opens the sealed picture files of this machine, writes nothing",
+    "start_repair": "copies sealed picture files between this machine and Google Drive, no record",
     "delete_files_of_deleted": "removes sealed picture files of already-deleted images only",
 }  # fmt: skip
 # These operations apply peer revisions, replay backups, or issue sync resolutions.

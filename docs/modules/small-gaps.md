@@ -129,11 +129,14 @@ Adding pictures from an entry's page leads back to that page. Captions join the 
 |:---|:---|
 | Thiếu / Hỏng trên Google Drive, máy này còn giữ | "Sửa" chép lại lên Google Drive |
 | Chưa có / Hỏng trên máy này, Google Drive còn | "Sửa" tải lại về máy này |
-| Không có bản nào tốt ở máy này và Google Drive | Mở app ở máy kia, bấm Kiểm tra ảnh ở đó. Không còn ở đâu nữa thì xóa ảnh này rồi thêm lại. |
+| Không có bản nào tốt ở máy này và Google Drive | Mở app ở máy kia, bấm Kiểm tra ảnh ở đó. Không còn ở đâu nữa thì xóa ảnh này, xóa hẳn nó trong Thùng rác, rồi thêm lại. (One in the trash: "… thì xóa hẳn ảnh này trong Thùng rác rồi thêm lại.") |
 
 - A picture less than a day old with no file in either home is not called lost: "Ảnh mới, có thể Google Drive chưa tải xong. Chờ một lát rồi mở lại trang này."
 - "Sửa những ảnh sửa được" writes a file only from a copy that opens (an original also has the right `sha256`): the same sealed bytes, whole, then renamed. It replaces a file on Drive only after reading it and finding that it does not open. It runs in the background, one file after the other. This is the one case where the app replaces a file in `PV-Media`; it deletes none (that is [media.md](media.md) → Deleted for good). Not enough room, no folder, sync not on: the messages of [media.md](media.md).
 - Nothing wrong: "120 ảnh, không thấy ảnh nào thiếu hay hỏng." Without the PIN only the pictures that mode shows are counted, listed and repaired.
+- A file that could not be judged (no key at hand) is never called fine: only "120 ảnh." is said, beside the reason.
+- When both copies open and still differ (a file moved by hand), neither is written: "1 ảnh chưa sửa được." Nothing left to do: "Các ảnh này đã ổn, không cần sửa gì."
+- Without the PIN a running work has no number, and one started with the PIN always reads "Đang kiểm tra…": "Đang sửa…" beside "không thấy ảnh nào thiếu hay hỏng" would tell of hidden pictures. Known limits: the thorough check takes as long as all pictures need; the sync page's "còn ảnh chưa có trên máy này" speaks of all pictures ([media.md](media.md) → Privacy).
 
 ## 5. Feeds
 **Read marks.** `Item.read_at` (null = not read), on this machine only, like the articles themselves: the laptop does not know what was read on the desktop.
@@ -161,7 +164,7 @@ One shared type (`shared/api_date.py`) for every date the API takes: text `YYYY-
 | POST | `/api/places/nearby` | `{place}` or `{coordinates}`, `radius_km`, `place_type`, `status` → `{places: [{place, distance_m}], same_ward: [place]}` |
 | GET | `/api/notes/{id}/page` | `{html, links, backlinks}` |
 | GET | `/api/entries/{id}/collections` | `{id, name, filled}` of those holding it |
-| GET | `/api/media/check` | The quick look, and the state of the thorough one |
+| GET | `/api/media/check` | The state of the long work, and the quick look when none runs (`counts` null while one does); `message`: how the last one ended, `problem`: why files were not looked at, `more`: lines left out |
 | POST | `/api/media/check` · `/api/media/repair` | Start the thorough one · repair |
 | POST | `/api/feed/items/read` | `{item_ids, read}` |
 

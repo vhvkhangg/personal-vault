@@ -66,5 +66,11 @@ class MediaCannotOpen(VaultError):
     )
 
 
+class CheckRunning(VaultError):
+    """ "Kiểm tra kỹ" or "Sửa" was pressed while one of them works."""
+
+    public_message = "Đang kiểm tra rồi. Chờ xong rồi bấm lại."
+
+
 class MediaNotFound(NotFoundError):
     """A missing or invisible image."""

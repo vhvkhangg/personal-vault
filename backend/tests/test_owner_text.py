@@ -871,6 +871,37 @@ def test_media_trash_owner_texts_match_the_spec() -> None:
     assert TRASHED_PRIMARY_MESSAGE == "Ảnh trong Thùng rác không thể là ảnh chính."
 
 
+def test_picture_check_owner_texts_match_the_spec() -> None:
+    from apps.media import errors as media_errors
+    from apps.media.admin_check import LOST_IN_TRASH, STATE_TEXTS
+    from apps.media.services import CheckState
+    from apps.media.services.check_run import FINE_MESSAGE, STOPPED_MESSAGE
+
+    to_drive, to_here = "“Sửa” chép lại lên Google Drive", "“Sửa” tải lại về máy này"
+    assert {state: (text.state, text.todo) for state, text in STATE_TEXTS.items()} == {
+        CheckState.MISSING_ON_DRIVE: ("Thiếu trên Google Drive, máy này còn giữ", to_drive),
+        CheckState.DAMAGED_ON_DRIVE: ("Hỏng trên Google Drive, máy này còn giữ", to_drive),
+        CheckState.MISSING_HERE: ("Chưa có trên máy này, Google Drive còn", to_here),
+        CheckState.DAMAGED_HERE: ("Hỏng trên máy này, Google Drive còn", to_here),
+        CheckState.NO_GOOD_COPY: (
+            "Không có bản nào tốt ở máy này và Google Drive",
+            "Mở app ở máy kia, bấm Kiểm tra ảnh ở đó. Không còn ở đâu nữa thì xóa ảnh này, "
+            "xóa hẳn nó trong Thùng rác, rồi thêm lại.",
+        ),
+        CheckState.STILL_COMING: (
+            "Ảnh mới, có thể Google Drive chưa tải xong.",
+            "Chờ một lát rồi mở lại trang này.",
+        ),
+    }
+    assert LOST_IN_TRASH == (
+        "Mở app ở máy kia, bấm Kiểm tra ảnh ở đó. "
+        "Không còn ở đâu nữa thì xóa hẳn ảnh này trong Thùng rác rồi thêm lại."
+    )
+    assert FINE_MESSAGE == "Các ảnh này đã ổn, không cần sửa gì."
+    assert STOPPED_MESSAGE == "Việc kiểm tra dừng giữa chừng. Bấm lại để làm tiếp."
+    assert media_errors.CheckRunning.public_message == "Đang kiểm tra rồi. Chờ xong rồi bấm lại."
+
+
 def test_the_sentences_of_the_admin_leave_the_id_out() -> None:
     """Django's own texts, where it writes `str(obj)` (docs/plans/gaps-14-admin-names.md)."""
     named = {"name": "truyện", "obj": "ID", "object": "ID", "fields": "Tên"}

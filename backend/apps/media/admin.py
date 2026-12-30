@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
@@ -13,11 +13,13 @@ from django.db import transaction
 from django.db.models import QuerySet, Value
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.template.response import TemplateResponse
-from django.urls import reverse
+from django.urls import URLPattern, path, reverse
 from django.utils import timezone
 from django.utils.html import format_html
+from django.views.decorators.http import require_POST, require_safe
 
 from apps.media import errors, selectors, services
+from apps.media.admin_check import page_context
 from apps.media.admin_trash import entry_label, picture_label
 from apps.media.models import CAPTION_HELP, Media
 from apps.sync.services import SyncError
@@ -27,6 +29,7 @@ from apps.vault.admin_kit import (
     StaleFormMixin,
     TrashDeleteMixin,
     api_address,
+    check_page_mode,
 )
 from apps.vault.models import Entry
 from shared.clock import local_text
@@ -151,6 +154,58 @@ class MediaAdmin(TrashDeleteMixin, StaleFormMixin, AdminBase):
     readonly_fields = ("thumbnail", "entry_display", "dimensions", "added")
     fields = (*readonly_fields, "is_primary", "caption")
     ordering = ("-created_at", "-id")
+    change_list_template = "media/change_list.html"  # the button "Kiểm tra ảnh"
+
+    def get_urls(self) -> list[URLPattern]:
+        check = self.admin_site.admin_view(require_safe(self.check_view))
+        start = self.admin_site.admin_view(require_POST(self.check_start_view))
+        repair = self.admin_site.admin_view(require_POST(self.repair_view))
+        return [
+            path("check/", check, name="media_media_check"),
+            path("check/start/", start, name="media_media_check_start"),
+            path("check/repair/", repair, name="media_media_repair"),
+            *super().get_urls(),
+        ]
+
+    def changelist_view(
+        self, request: HttpRequest, extra_context: dict[str, Any] | None = None
+    ) -> HttpResponse:
+        can_check = self.has_change_permission(request)
+        return super().changelist_view(request, {"can_check": can_check, **(extra_context or {})})
+
+    def check_view(self, request: HttpRequest) -> HttpResponse:
+        """ "Kiểm tra ảnh": what a look at names and sizes finds. It starts nothing."""
+        if not self.has_change_permission(request):
+            raise PermissionDenied
+        context = {
+            **self.admin_site.each_context(request),
+            "title": "Kiểm tra ảnh",
+            "opts": self.opts,
+            **page_context(mode=request_mode(request)),
+        }
+        request.current_app = self.admin_site.name
+        return TemplateResponse(request, "media/check.html", context)
+
+    def check_start_view(self, request: HttpRequest) -> HttpResponse:
+        return self._start_work(request, lambda mode: services.start_check())
+
+    def repair_view(self, request: HttpRequest) -> HttpResponse:
+        return self._start_work(request, lambda mode: services.start_repair(mode=mode))
+
+    def _start_work(
+        self, request: HttpRequest, start: Callable[[PrivacyMode], None]
+    ) -> HttpResponse:
+        if not self.has_change_permission(request):
+            raise PermissionDenied
+        page = reverse("admin:media_media_check")
+        refused = check_page_mode(request, back_to=page)
+        if refused is not None:
+            return refused
+        try:
+            start(request_mode(request))
+        except (vault.VaultError, SyncError) as error:
+            messages.error(request, error.public_message)
+        return HttpResponseRedirect(page)
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Media]:
         mode = request_mode(request)

@@ -273,6 +273,10 @@ Muốn thôi hẳn trên cả hai máy thì gỡ quyền của app ở trang tà
   Drive web chỉ thấy tệp `.age`. Đừng tự xóa tệp trong đó: xóa ảnh trong app là đủ.
 - Xóa ảnh là bỏ vào **Thùng rác**, khôi phục được. Thêm lại đúng ảnh đang ở Thùng rác thì app nhắc khôi phục nó.
 - "Ảnh chưa tải về máy này…" ở máy kia: chờ Google Drive tải xong, ảnh tự hiện.
+- **Kiểm tra ảnh** (nút trên danh sách Ảnh): cho biết tệp ảnh nào thiếu hay hỏng, ở máy này hay trên Google Drive, và việc cần làm.
+  Mở ra là có kết quả ngay, xem theo tên và cỡ tệp. **Kiểm tra kỹ** mở thử từng ảnh trên máy này, chạy ngầm nên cứ làm việc khác.
+  **Sửa những ảnh sửa được** chép lại từ bản còn tốt; không xóa tệp nào. "Chưa có trên máy này" là bình thường ở máy mới: app tự tải dần.
+  Không máy nào còn bản tốt thì xóa ảnh, xóa hẳn nó trong Thùng rác, rồi thêm lại.
 
 ### Địa điểm
 

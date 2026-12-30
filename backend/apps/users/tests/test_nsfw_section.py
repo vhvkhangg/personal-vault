@@ -196,6 +196,8 @@ def test_a_user_action_on_either_path_extends_an_open_pin(
         "/api/nsfw/privacy/status",
         "/api/media/01a21afd-4d77-7357-b526-cc329088ca3b/small",
         "/api/nsfw/media/01a21afd-4d77-7357-b526-cc329088ca3b/small",
+        "/api/media/check",
+        "/api/nsfw/media/check",
         "/api/nsfw/no-such-page",
     ],
 )
@@ -207,6 +209,15 @@ def test_passive_paths_do_not_extend_an_open_pin(
     owner.get(path)
     clock.current += timedelta(minutes=2)
     assert status(owner) == "PUBLIC"
+
+
+def test_starting_the_check_of_pictures_is_a_click(owner: Client, clock: FakeClock) -> None:
+    """The same address is asked for its state by the page and started by the owner."""
+    unlock(owner)
+    clock.current += selectors.IDLE_TIMEOUT - timedelta(minutes=1)
+    owner.post("/api/nsfw/media/check")
+    clock.current += timedelta(minutes=2)
+    assert status(owner) == "PRIVATE"
 
 
 def test_the_passive_header_counts_in_the_section_too(owner: Client, clock: FakeClock) -> None:

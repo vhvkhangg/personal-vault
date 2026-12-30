@@ -359,6 +359,29 @@ PROBES = [
     ),
     Probe(endpoint=("GET", "/api/media/trash"), path="/api/media/trash", returns_data=True),
     Probe(
+        endpoint=("GET", "/api/media/check"),
+        path="/api/media/check",
+        returns_data=True,
+        # It counts the pictures of a normal entry in the trash too, which every other address
+        # hides, so the fixtures delete them with the hidden ones. The number itself:
+        # test_canary.py → test_the_picture_check_counts_only_normal_pictures.
+        differential_masks=(r'"pictures": ?\d+',),
+    ),
+    Probe(
+        endpoint=("POST", "/api/media/check"),
+        path="/api/media/check",
+        returns_data=False,
+        mutates=True,
+        differential=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/media/repair"),
+        path="/api/media/repair",
+        returns_data=False,
+        mutates=True,
+        differential=True,
+    ),
+    Probe(
         endpoint=("POST", "/api/media/trash/{media_id}/restore"),
         path=f"/api/media/trash/{ID}/restore",
         returns_data=True,

@@ -39,7 +39,7 @@ from apps.location.api import provinces_router
 from apps.location.api import router as places_router
 from apps.location.services import WardNotInProvince
 from apps.media.api import router as media_router
-from apps.media.errors import FileError, MediaFileMissing
+from apps.media.errors import CheckRunning, FileError, MediaFileMissing
 from apps.people.api import (
     accounts_router,
     credits_router,
@@ -159,7 +159,8 @@ def mismatched_address(request: HttpRequest, exc: WardNotInProvince) -> HttpResp
 
 
 @api.exception_handler(MailReadBusy)
-def mail_read_busy(request: HttpRequest, exc: MailReadBusy) -> HttpResponse:
+@api.exception_handler(CheckRunning)
+def already_at_work(request: HttpRequest, exc: MailReadBusy | CheckRunning) -> HttpResponse:
     return api.create_response(request, {"detail": type(exc).public_message}, status=409)
 
 

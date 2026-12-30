@@ -637,14 +637,18 @@ LISTS_OF_ALL_KINDS = LIST_ENDPOINTS | {
     ("GET", "/api/entries"),
     ("GET", "/api/trash"),
     ("GET", "/api/media/trash"),
+    ("GET", "/api/media/check"),
 }
+# These list pictures: the entry of each stands beside its id.
+PICTURE_LISTS = {("GET", "/api/media/trash"), ("GET", "/api/media/check")}
 
 
 def _listed_ids(data: Any, *, key: str = "id") -> set[str]:
-    """The ids of a list answer: its `items`, the `items` of its `groups`, or its rows."""
+    """The ids of a list answer: its `items` or `lines`, the `items` of its `groups`, or its
+    rows."""
     if isinstance(data, list):
         return {str(row[key]) for row in data if key in row}
-    found = _listed_ids(data.get("items", []), key=key)
+    found = _listed_ids(data.get("items", data.get("lines", [])), key=key)
     for group in data.get("groups", []):
         found |= _listed_ids(group, key=key)
     return found
@@ -657,11 +661,13 @@ def test_no_list_of_the_section_holds_a_normal_entry(
 ) -> None:
     unlock(owner)
     shown: set[str] = set()
-    key = "entry_id" if probe.endpoint == ("GET", "/api/media/trash") else "id"
+    key = "entry_id" if probe.endpoint in PICTURE_LISTS else "id"
     for request in all_requests(probe, fixtures):
         response = send(owner, probe, in_section(request))
         assert response.status_code == 200
         shown |= _listed_ids(response.json(), key=key)
+    if probe.endpoint in PICTURE_LISTS:
+        assert shown  # the ids stand where this test looks for them
     normal = Entry.objects.filter(pk__in=shown, nsfw=False)
     kinds = set(normal.values_list("kind", flat=True))
     if probe.endpoint not in LISTS_OF_ALL_KINDS:
@@ -936,6 +942,17 @@ def test_public_picture_answers_are_the_same_with_and_without_copies_here(
     drop_copies()
     assert snapshot_public([probe], fixtures, owner) == with_copies
     assert {status for status, _ in with_copies.values()} == {200, 404}
+
+
+@pytest.mark.django_db
+def test_the_picture_check_counts_only_normal_pictures(owner: Client, fixtures: Fixtures) -> None:
+    """The one number the differential check of this probe leaves out."""
+    of_normal = Media.objects.filter(entry__nsfw=False)
+    assert of_normal.filter(pk__in=fixtures.private_ids).exists()  # of an entry in the trash
+    before = owner.get("/api/media/check").content
+    assert json.loads(before)["counts"]["pictures"] == of_normal.count()
+    Media.objects.filter(entry__nsfw=True).delete()
+    assert owner.get("/api/media/check").content == before
 
 
 def test_the_purges_are_write_probes() -> None:

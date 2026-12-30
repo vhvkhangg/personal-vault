@@ -44,7 +44,7 @@ NOT_LOGGED_IN = "Unauthorized"  # as the API answers any request without a login
 PASSIVE_VIEWS = frozenset(
     f"{namespace}:{name}"
     for namespace in ("api", "api-nsfw")
-    for name in ("privacy_status", "media_small")
+    for name in ("privacy_status", "media_small", "media_check")
 )
 _ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)  # a UUID
 
@@ -76,7 +76,8 @@ def _is_passive(request: HttpRequest) -> bool:
         match = resolve(request.path_info)
     except Resolver404:
         return True
-    return match.view_name in PASSIVE_VIEWS
+    # A POST to one of them is a click: the check of the pictures starts where its state is asked.
+    return match.view_name in PASSIVE_VIEWS and request.method != "POST"
 
 
 def _without_new_id(path: str, *, asked: str) -> str:

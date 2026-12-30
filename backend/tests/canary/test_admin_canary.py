@@ -293,6 +293,7 @@ OPEN_BACKUP = "apps.sync.services.open_backup"  # the package names its function
 BACKUP, NO_BACKUP = "20261201-160000", "20200101-000000"  # the one of `_back_up` (NOW), and none
 SEARCH = "/admin/assistant/chunk/search/"
 CHECK = "/admin/people/account/check/"
+PICTURE_CHECK = "/admin/media/media/check/"
 WARD_PICKER = "/admin/autocomplete/?app_label=location&model_name=place&field_name=ward&term="
 
 
@@ -541,6 +542,18 @@ CUSTOM_PAGES: dict[str, Callable[[Fixtures], list[Ask]]] = {
     ],
     "assistant_chunk_lookup": lambda f: _reader_paths(f, "/admin/assistant/chunk/lookup/{}/"),
     "assistant_chunk_ask": lambda _: [("/admin/assistant/chunk/ask/", None)],
+    "media_media_check": lambda _: [(PICTURE_CHECK, None)],
+    # Nothing is mended here: a worker starts when the transaction of the test ends.
+    "media_media_check_start": lambda _: [
+        (f"{PICTURE_CHECK}start/", None),
+        (f"{PICTURE_CHECK}start/", {"pv_mode": "PUBLIC"}),
+        (PICTURE_CHECK, None),
+    ],
+    "media_media_repair": lambda _: [
+        (f"{PICTURE_CHECK}repair/", None),
+        (f"{PICTURE_CHECK}repair/", {"pv_mode": "PUBLIC"}),
+        (PICTURE_CHECK, None),
+    ],
     "sync_folder": lambda _: [("/admin/sync/machine/folder/", None)],
     "sync_restore": lambda _: [("/admin/sync/machine/restore/", None)],
     "sync_old": lambda _: [(OLD, None)],
@@ -620,10 +633,13 @@ def _send(client: Client, ask: Ask) -> tuple[int, str]:
 
 
 def _comparable(text: str) -> str:
-    """Without the two parts that differ by design: the notice that a hidden conflict waits
-    (a yes or no the owner asked for) and the stale-form token, a digest of the row."""
+    """Without the parts that differ by design: the notice that a hidden conflict waits (a yes or
+    no the owner asked for), the stale-form token, a digest of the row, and one number."""
     text = re.sub(r'(name="pv_state" value=)"\w+"', r"\1", text)
     text = text.replace(f"<p>{HIDDEN_NOTICE}</p>", "")
+    # "Kiểm tra ảnh" alone counts the pictures of a normal entry in the trash, which
+    # `_delete_private` takes away too. The number itself: `test_the_picture_check_page_...`.
+    text = re.sub(r"\d+(?= ảnh\. 1 ảnh thiếu trên Google Drive)", "", text)
     return "\n".join(line.strip() for line in text.splitlines() if line.strip())
 
 
@@ -1101,6 +1117,24 @@ def test_a_note_shows_only_its_own_picture_with_and_without_the_pin(
         assert re.findall(r'<img src="([^"]+)"', text) == [f"{api}/{own.pk}/small"]
         assert text.count(">Ảnh này không còn.</span>") == codes - 1
         unlock(owner)
+
+
+@pytest.mark.django_db
+def test_the_picture_check_page_counts_and_names_nsfw_only_with_the_pin(
+    fixtures: Fixtures, owner: Client
+) -> None:
+    hidden = Media.objects.filter(entry__nsfw=True)
+    of_normal, every = Media.objects.filter(entry__nsfw=False).count(), Media.objects.count()
+    assert hidden.count() == every - of_normal == 2
+    without = _send(owner, (PICTURE_CHECK, None))[1]
+    assert f"{of_normal} ảnh. 1 ảnh thiếu trên Google Drive" in without
+    unlock(owner)
+    text = _send(owner, (PICTURE_CHECK, None))[1]
+    assert f"{every} ảnh. 3 ảnh thiếu trên Google Drive" in text
+    assert CANARY in text
+    owner.post("/privacy/lock/")
+    hidden.delete()
+    assert _comparable(_send(owner, (PICTURE_CHECK, None))[1]) == _comparable(without)
 
 
 @pytest.mark.django_db

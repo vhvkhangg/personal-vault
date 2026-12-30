@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import stat
@@ -21,7 +22,7 @@ from PIL import Image, ImageOps, ImageSequence, UnidentifiedImageError
 from apps.media.errors import DamagedPicture, NotAPicture, TooManyPixels
 from apps.media.models import ContentType, Media
 from apps.sync.services import base_dir
-from shared.files import replace_file, write_new_file
+from shared.files import overwrite_file, replace_file, write_new_file
 
 OPEN_FORMATS = ("JPEG", "PNG", "WEBP", "GIF")
 CONTENT_TYPES = {
@@ -46,37 +47,59 @@ def picture_id(rel: str) -> UUID | None:
     return None if match is None else UUID(match.group("id"))
 
 
-def _picture_names(root: Path) -> set[str]:
-    """Every strict picture file `<YYYY-MM>/<uuid>[.small].age` below `root`; empty if missing."""
+@dataclass(frozen=True)
+class FileStamp:
+    """What a folder tells of a file without opening it. Another stamp: another content."""
+
+    size: int
+    modified_ns: int
+
+
+def _picture_files(root: Path) -> dict[str, FileStamp]:
+    """Every strict picture file `<YYYY-MM>/<uuid>[.small].age` below `root`; empty if missing.
+    One pass over the folders (`scandir`: on Windows they hold the sizes too), no file opened."""
+    found: dict[str, FileStamp] = {}
     try:
-        entries = list(root.iterdir())
+        months = os.scandir(root)
     except FileNotFoundError:
-        return set()
-    found: set[str] = set()
-    for month in entries:
-        if not _MONTH_NAME.fullmatch(month.name) or not month.is_dir(follow_symlinks=False):
-            continue
-        for child in month.iterdir():
-            rel = f"{month.name}/{child.name}"
-            if picture_id(rel) is not None and child.is_file(follow_symlinks=False):
-                found.add(rel)
+        return found
+    with months:
+        for month in months:
+            if not _MONTH_NAME.fullmatch(month.name) or not month.is_dir(follow_symlinks=False):
+                continue
+            if month.is_junction():  # a link of Windows, which counts as a folder above
+                continue
+            with os.scandir(month.path) as children:
+                for child in children:
+                    rel = f"{month.name}/{child.name}"
+                    if picture_id(rel) is not None and child.is_file(follow_symlinks=False):
+                        status = child.stat(follow_symlinks=False)
+                        found[rel] = FileStamp(status.st_size, status.st_mtime_ns)
     return found
+
+
+def _has_picture(root: Path, rel: str) -> bool:
+    """Whether there is a file of this strict name below `root`; a folder or a link in its place
+    is refused, so that nothing outside is ever read, written or removed through it."""
+    if picture_id(rel) is None:
+        raise ValueError("Not a picture file name.")
+    target = root / rel
+    for path in (target.parent, target):
+        try:
+            st_mode = path.lstat().st_mode
+        except FileNotFoundError:
+            return False
+        if stat.S_ISLNK(st_mode) or path.is_junction():
+            raise ValueError("Refusing a link in place of a picture.")
+    if stat.S_ISDIR(st_mode):
+        raise IsADirectoryError("Refusing a folder with the name of a picture.")
+    return True
 
 
 def _delete_picture(root: Path, rel: str) -> None:
     """Delete one strict picture file below `root`; missing is done, folders are never removed."""
-    if picture_id(rel) is None:
-        raise ValueError("Not a picture file name.")
-    target = root / rel
-    try:
-        st_mode = target.lstat().st_mode
-    except FileNotFoundError:
-        return
-    if stat.S_ISDIR(st_mode):
-        raise IsADirectoryError("Refusing to remove a folder.")
-    if stat.S_ISLNK(st_mode):
-        raise ValueError("Refusing to remove a symbolic link.")
-    target.unlink(missing_ok=True)
+    if _has_picture(root, rel):
+        (root / rel).unlink(missing_ok=True)
 
 
 class MediaFolder:
@@ -86,14 +109,28 @@ class MediaFolder:
     def read(self, rel: str) -> bytes:
         return (self.path / rel).read_bytes()
 
-    def names(self) -> set[str]:
-        """Every picture file in `PV-Media` as `YYYY-MM/<uuid>[.small].age`."""
+    def has(self, rel: str) -> bool:
+        return _has_picture(self.path, rel)
+
+    def files(self) -> dict[str, FileStamp]:
+        """Every picture file in `PV-Media` as `YYYY-MM/<uuid>[.small].age`, none opened."""
         next(self.path.parent.iterdir(), None)  # raises if the sync folder is gone or unreadable
-        return _picture_names(self.path)
+        return _picture_files(self.path)
+
+    def names(self) -> set[str]:
+        return set(self.files())
 
     def write_new(self, rel: str, data: bytes) -> None:
         base_dir()  # raises when the sync folder went meanwhile: it is never made again here
         write_new_file(self.path / rel, data, base=self.path.parent)
+
+    def replace(self, rel: str, data: bytes) -> None:
+        """Write over a picture file that is there, whole. It makes no folder. Only "Kiểm tra
+        ảnh" may: every other file in `PV-Media` stays as it was written."""
+        base_dir()  # raises when the sync folder went meanwhile
+        if not self.has(rel):
+            raise FileNotFoundError("No picture file to replace.")
+        overwrite_file(self.path / rel, data)
 
     def delete(self, rel: str) -> None:
         if picture_id(rel) is None:
@@ -138,19 +175,28 @@ class LocalPictures:
     def read(self, rel: str) -> bytes:
         return (self.path / rel).read_bytes()
 
+    def has(self, rel: str) -> bool:
+        return _has_picture(self.path, rel)
+
+    def files(self) -> dict[str, FileStamp]:
+        """Every kept picture file (`YYYY-MM/<uuid>[.small].age`), none opened; empty when no
+        folder yet."""
+        return _picture_files(self.path)
+
     def names(self) -> set[str]:
-        """Every kept picture file (`YYYY-MM/<uuid>[.small].age`); empty when no folder yet."""
-        return _picture_names(self.path)
+        return set(self.files())
 
     def delete(self, rel: str) -> None:
         _delete_picture(self.path, rel)
 
-    def keep(self, rel: str, data: bytes) -> None:
-        """Nothing without room, which is checked with the write, one writer at a time: two
-        writers that both saw the last room would together take too much."""
+    def keep(self, rel: str, data: bytes) -> bool:
+        """Whether it was kept: nothing without room, which is checked with the write, one writer
+        at a time: two writers that both saw the last room would together take too much."""
         with _keeping:
-            if self.has_room():
-                replace_file(self.path / rel, data)
+            if not self.has_room():
+                return False
+            replace_file(self.path / rel, data)
+            return True
 
     def has_room(self) -> bool:
         return free_bytes(self.path.parent) >= MIN_FREE + LARGEST_SEALED

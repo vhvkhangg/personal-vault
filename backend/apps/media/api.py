@@ -8,7 +8,15 @@ from ninja.pagination import LimitOffsetPagination, paginate
 
 from apps.media import selectors, services
 from apps.media.models import ContentType, Media
-from apps.media.schemas import MediaErrorOut, MediaOut, MediaPatch, MediaTrashOut
+from apps.media.schemas import (
+    MediaErrorOut,
+    MediaOut,
+    MediaPatch,
+    MediaTrashOut,
+    PictureCheckOut,
+    PictureCountsOut,
+    PictureLineOut,
+)
 from apps.vault.schemas import ErrorOut
 from shared.privacy import PrivacyMode, nsfw_only, request_mode
 
@@ -69,6 +77,74 @@ def restore_media(request: HttpRequest, media_id: UUID) -> Media:
 def purge_media(request: HttpRequest, media_id: UUID) -> Status[None]:
     services.purge_media(media_id, mode=request_mode(request))
     return Status(204, None)
+
+
+# Before `/{media_id}`, which would take "check" for an id.
+@router.get(
+    "/check",
+    response=PictureCheckOut,
+    url_name="media_check",
+    summary="Files missing or damaged, by name and size, and the state of the long work",
+)
+def picture_check(request: HttpRequest) -> PictureCheckOut:
+    mode = request_mode(request)
+    # The progress first, as on the page: "done" never comes with the lines from before the end.
+    progress = services.check_progress(mode=mode, only_nsfw=nsfw_only(request))
+    if progress.is_working:  # asked every two seconds: no look at the files then
+        return PictureCheckOut(
+            state=progress.state,
+            checked=progress.checked,
+            total=progress.total,
+            message=progress.message,
+            problem="",
+            counts=None,
+            lines=[],
+            more=0,
+        )
+    look = services.quick_look(mode=mode, only_nsfw=nsfw_only(request))
+    shown = look.lines[: services.MAX_LINES]
+    return PictureCheckOut(
+        state=progress.state,
+        checked=progress.checked,
+        total=progress.total,
+        message=progress.message,
+        problem=look.problem,
+        counts=PictureCountsOut(
+            pictures=look.pictures,
+            **{state.value: look.count(state) for state in services.CheckState},
+        ),
+        lines=[
+            PictureLineOut(
+                id=line.row.pk,
+                entry_id=line.row.entry_id,
+                home=line.home,
+                file="small" if line.small else "original",
+                state=line.state,
+            )
+            for line in shown
+        ],
+        more=len(look.lines) - len(shown),
+    )
+
+
+@router.post(
+    "/check",
+    response={202: None, 400: ErrorOut, 409: ErrorOut},
+    summary="Open every picture file kept on this machine, in the background",
+)
+def start_picture_check(request: HttpRequest) -> Status[None]:
+    services.start_check()
+    return Status(202, None)
+
+
+@router.post(
+    "/repair",
+    response={202: None, 400: ErrorOut, 409: ErrorOut},
+    summary="Put missing and damaged files back from their good copy, in the background",
+)
+def start_picture_repair(request: HttpRequest) -> Status[None]:
+    services.start_repair(mode=request_mode(request), only_nsfw=nsfw_only(request))
+    return Status(202, None)
 
 
 @router.patch("/{media_id}", response={200: MediaOut, 400: ErrorOut, 404: ErrorOut})

@@ -10,6 +10,11 @@ def grouped_integer(value: int) -> str:
     return f"{value:,}".replace(",", " ")
 
 
+def counted_number(value: int) -> str:
+    """How many of something, as the app's sentences write it: "1.200 ảnh"."""
+    return f"{value:,}".replace(",", ".")
+
+
 # Han, Hiragana, Katakana, Hangul (syllables and jamo), CJK punctuation and full-width
 # forms: scripts written without spaces between words.
 _CJK_RANGES = (

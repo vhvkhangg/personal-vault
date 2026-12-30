@@ -997,8 +997,9 @@ def test_every_api_list_of_a_kind_that_can_be_nsfw_passes_the_scope() -> None:
         problems += [f"{path.parent.name}: {name}" for name in found]
         passed += right
     assert problems == []
-    # The five kinds, entries, tags, the trash (list, empty, pictures), two searches, two exports.
-    assert passed == 14
+    # The five kinds, entries, tags, the trash (list, empty, pictures), two searches, two exports,
+    # the check of the pictures (what it found, how it goes) and their repair.
+    assert passed == 17
 
 
 def creators_without_the_mark(source: str, *, creators: set[str]) -> tuple[list[str], set[str]]:

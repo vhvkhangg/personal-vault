@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import timedelta
 from decimal import Decimal
+from pathlib import Path
 from uuid import UUID
 
 from django.conf import settings
@@ -52,7 +53,7 @@ from apps.knowledge.services import create_note, update_note
 from apps.location.models import Province, Ward
 from apps.location.services import create_place
 from apps.media.models import Media
-from apps.media.services import add_media, trash_media
+from apps.media.services import add_media, original_path, trash_media
 from apps.media.tests.factories import picture_bytes, private_picture, upload
 from apps.people.models import (
     Credit,
@@ -356,6 +357,11 @@ def _media(fixtures: Fixtures, *, hidden_entry: UUID, trashed_entry: UUID) -> No
         )
         if in_trash:
             trash_media(row.pk, mode=PrivacyMode.PRIVATE, now=now)
+        if in_trash or entry == hidden_entry:
+            # So that "Kiểm tra ảnh" has lines: of each NSFW picture, and of the normal one in the
+            # trash, whose original is served to nobody. Those of the normal entry in the trash
+            # keep their files: that page alone shows them, by design.
+            (Path(settings.SYNC_DIR or "") / "PV-Media" / original_path(row)).unlink()
         ids = fixtures.public_ids if entry == public_entry else fixtures.private_ids
         ids.append(row.pk)
 

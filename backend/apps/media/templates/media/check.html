@@ -1,0 +1,62 @@
+{% extends "admin/base_site.html" %}
+{% load i18n static %}
+
+{% block extrahead %}{{ block.super }}<script src="{% static 'media/check.js' %}" defer></script>{% endblock %}
+
+{% block breadcrumbs %}
+  <ol class="breadcrumbs">
+    <li><a href="{% url 'admin:index' %}">{% translate 'Home' %}</a></li>
+    <li><a href="{% url 'admin:media_media_changelist' %}">Ảnh</a></li>
+    <li aria-current="page">Kiểm tra ảnh</li>
+  </ol>
+{% endblock %}
+
+{% block content %}
+<div id="media-check" data-mode="{{ request.privacy_mode }}" data-check-address="{{ check_address }}" data-work-state="{{ work_state }}" data-work-label="{{ work_label }}">
+  {% if problem %}<p class="errornote" role="alert">{{ problem }}</p>{% endif %}
+  {% if work %}<p role="status" data-work>{{ work }}</p>{% endif %}
+  {% if message %}<p role="status">{{ message }}</p>{% endif %}
+  <p>{{ summary }}</p>
+  {% if not work %}
+  <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem;">
+    {% if can_mend %}
+    <form method="post" action="{% url 'admin:media_media_repair' %}">
+      {% csrf_token %}
+      <input type="hidden" name="pv_mode" value="{{ request.privacy_mode }}">
+      <button type="submit" class="button">Sửa những ảnh sửa được</button>
+    </form>
+    {% endif %}
+    <form method="post" action="{% url 'admin:media_media_check_start' %}">
+      {% csrf_token %}
+      <input type="hidden" name="pv_mode" value="{{ request.privacy_mode }}">
+      <button type="submit" class="button">Kiểm tra kỹ</button>
+    </form>
+  </div>
+  {% endif %}
+  {% if rows %}
+  <div class="results" style="overflow-x: auto;">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Ảnh của</th>
+          <th scope="col">Tệp</th>
+          <th scope="col">Tình trạng</th>
+          <th scope="col">Việc cần làm</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td>{% if row.url %}<a href="{{ row.url }}">{{ row.name }}</a>{% else %}{{ row.name }} {{ row.in_trash }}{% endif %}</td>
+          <td>{{ row.file }}</td>
+          <td>{{ row.state }}</td>
+          <td>{{ row.todo }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% if more %}<p>{{ more }}</p>{% endif %}
+</div><!-- media-check -->
+{% endblock %}

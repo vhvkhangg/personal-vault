@@ -5,7 +5,19 @@ from pathlib import Path
 
 import pytest
 
-from shared.files import replace_file
+from shared.files import overwrite_file, replace_file
+
+
+def test_overwriting_makes_no_folder(tmp_path: Path) -> None:
+    path = tmp_path / "gone" / "a.age"
+    with pytest.raises(FileNotFoundError):
+        overwrite_file(path, b"sealed")
+    assert list(tmp_path.iterdir()) == []
+    path.parent.mkdir()
+    path.write_bytes(b"a longer old content")
+    overwrite_file(path, b"new")
+    assert path.read_bytes() == b"new"
+    assert list(path.parent.iterdir()) == [path]
 
 
 def test_a_new_file_is_written_with_its_folders(tmp_path: Path) -> None:

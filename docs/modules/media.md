@@ -287,9 +287,9 @@ its lines.
 ### Limits and deferred
 - A picture whose file on Drive is damaged or gone, with no copy here, stays in the number not here yet; the
   Ảnh list shows which one and why.
-- Deferred: writing a picture deleted from Drive back from a machine that keeps it (Drive's trash holds it
-  for 30 days, inference; for S8, with a sync folder lost for good); a copy on a second disk (owner:
-  later); clearing files no row uses.
+- A picture lost or damaged in one home is written back from the other by "Kiểm tra ảnh" ([small-gaps.md](small-gaps.md) → 4). Its limits: a file on Drive that opens but holds another
+  picture (moved by hand) is never replaced; a temporary file of an app killed while writing may stay in `PV-Media`; a file another program holds during the check counts as not good until the next "Kiểm tra kỹ".
+- Deferred: a copy on a second disk (owner: later); clearing files no row uses.
 
 ## In the trash (owner, 2026-12-29)
 Deleting a picture moves it to the trash; only deleting it there is for good.
