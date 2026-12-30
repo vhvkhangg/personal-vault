@@ -1,6 +1,6 @@
 """Live attachments: a picture shows when its entry does."""
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from itertools import batched
 from uuid import UUID
 
@@ -62,6 +62,12 @@ def get_small_media(media_id: UUID, *, mode: PrivacyMode) -> Media:
 
 def main_image(entry_id: UUID, *, mode: PrivacyMode) -> Media | None:
     return media_rows(mode=mode).filter(entry_id=entry_id, is_primary=True).first()
+
+
+def main_images(entry_ids: Collection[UUID], *, mode: PrivacyMode) -> dict[UUID, Media]:
+    """The main image of each of `entry_ids` that has one, in one query."""
+    rows = media_rows(mode=mode).filter(entry_id__in=entry_ids, is_primary=True)
+    return {row.entry_id: row for row in rows}
 
 
 def every_image(*, mode: PrivacyMode) -> QuerySet[Media]:

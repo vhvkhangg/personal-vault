@@ -5,7 +5,7 @@ services`), never from a submodule.
 """
 
 from apps.media.adapters import original_path, small_path
-from apps.media.services.box import picture_box
+from apps.media.services.box import main_pictures, picture_box
 from apps.media.services.copies import delete_files_of_deleted, keep_pictures
 from apps.media.services.in_text import pictures_in_text, register_in_text
 from apps.media.services.pictures import (
@@ -37,6 +37,7 @@ __all__ = [
     "delete_files_of_deleted",
     "empty_media_trash",
     "keep_pictures",
+    "main_pictures",
     "original_path",
     "picture_box",
     "picture_problem",

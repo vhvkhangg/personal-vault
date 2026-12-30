@@ -7,7 +7,7 @@ from django.test import Client
 from pytest_django.fixtures import Settings
 
 from apps.feed import adapters
-from apps.feed.tests.factories import OfflineFetcher
+from apps.feed.tests.factories import OfflineFetcher, OfflinePictures
 from apps.finance import adapters as finance_adapters
 from apps.finance.tests.gmail_fakes import FakeGmailKeys, OfflineGoogleSignIn, offline_mail_box
 from apps.sync import adapters as sync_adapters
@@ -21,6 +21,7 @@ from tests.helpers import lock_in_another_tab, while_answering
 @pytest.fixture(autouse=True)
 def _disable_real_feeds(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(adapters, "feed_fetcher", OfflineFetcher)
+    monkeypatch.setattr(adapters, "picture_fetcher", OfflinePictures)
 
 
 @pytest.fixture(autouse=True)

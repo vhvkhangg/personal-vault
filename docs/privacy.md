@@ -56,7 +56,7 @@ what a request may show then depends on its path (`PrivacyModeMiddleware`, N3c, 
   once per start, stored at unlock), so reopening the app always starts in PUBLIC even with
   an old session cookie or a clock that was moved back (2026-12-21).
 - Only user-initiated requests refresh the 10-minute timer. Polling endpoints (sync
-  status, job progress) are marked passive and never refresh it. A page that reports typing says how long ago it was, and the timer counts from then.
+  status, job progress) are marked passive and never refresh it, nor does any image a page loads. A page that reports typing says how long ago it was, and the timer counts from then.
 - Missing, malformed or expired values give PUBLIC.
 - **Asked again**: the mode is decided when a request starts, so for a request in PRIVATE mode the middleware asks the stored session once more when the answer
   is ready. If the PIN ended meanwhile (the lock or a logout in another tab, the 10 minutes), nothing of that answer is sent, not even an error: the section gives its 403, any

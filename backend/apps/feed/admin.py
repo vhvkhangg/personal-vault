@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from datetime import datetime, timedelta
 from itertools import batched, islice
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from django.contrib import admin, messages
@@ -30,6 +31,7 @@ from django.views.decorators.http import require_POST
 from apps.feed import adapters, selectors, services
 from apps.feed.forms import ARTICLE_FIELDS, SOURCE_FIELDS, ArticleForm, SourceForm
 from apps.feed.models import MARK_MAX, NEVER_FETCHED, Article, Item, Source
+from apps.media import services as media
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.admin_kit import EntryAdminMixin, TagFilter, check_page_mode
@@ -49,6 +51,18 @@ else:
 _ITEM_SEARCH_TIMEOUT = 600
 _ITEM_SEARCH_ATTR = "feed_item_search"
 _PAGE_SEARCH = "page_search"
+PICTURE_ATTR = "pv_article_picture"  # the small one of the list
+PICTURES_ATTR = "pv_article_pictures"  # the box of the page
+# On the one page whose pictures the browser takes from the sites themselves.
+PICTURE_GUARDS = {
+    # The address was checked, but the site may redirect, or its name lead, to the router or
+    # another device here. Those have no valid certificate, and the browser applies this rule
+    # again at every redirect.
+    "Content-Security-Policy": "img-src 'self' data: https:",
+    # The browser sends no cookie with a picture: the site must not learn which of its readers
+    # the owner is.
+    "Cross-Origin-Embedder-Policy": "credentialless",
+}
 
 
 def _item_search_key(request: HttpRequest) -> str:
@@ -80,6 +94,15 @@ def _article_link(url: str, label: str, *, fallback: str | None = None) -> str:
     if not services.clean_url(url):
         return label if fallback is None else fallback
     return format_html('<a href="{}" target="_blank" rel="noopener noreferrer">{}</a>', url, label)
+
+
+def _over_https(url: str) -> str:
+    """The address the list asks for, which `PICTURE_GUARDS` lets through; "" for an `http` one
+    with a port, where no `https` answers."""
+    parts = urlsplit(url)
+    if parts.scheme != "http":
+        return url
+    return "" if parts.port is not None else f"https{url[len(parts.scheme) :]}"
 
 
 @admin.register(Source)
@@ -292,6 +315,7 @@ class ItemAdmin(ItemAdminBase):
     change_list_template = "feed/item_change_list.html"
     fields = ("title", "source", "summary", "url", "published_at")
     list_display = (
+        "picture",
         "article_title",
         "source_name",
         "snippet",
@@ -328,6 +352,17 @@ class ItemAdmin(ItemAdminBase):
     def has_delete_permission(self, request: HttpRequest, obj: Item | None = None) -> bool:
         return False
 
+    @admin.display(description="Ảnh", empty_value="")
+    def picture(self, obj: Item) -> str:
+        """The browser asks the site for it, only once it is on screen and without saying which
+        page it stands on. `feed/read.js` hides one that does not load."""
+        url = _over_https(services.public_image_url(obj.image_url))
+        if not url:
+            return ""
+        return format_html(
+            '<img loading="lazy" referrerpolicy="no-referrer" alt="" width="80" src="{}">', url
+        )
+
     @admin.display(description="Tiêu đề")
     def article_title(self, obj: Item) -> str:
         return _article_link(obj.url, obj.title)
@@ -358,7 +393,11 @@ class ItemAdmin(ItemAdminBase):
     @admin.action(description="Lưu bài", permissions=["save"])
     def save_selected(self, request: HttpRequest, queryset: QuerySet[Item]) -> None:
         ids = list(queryset.values_list("pk", flat=True))
-        result = services.save_items(ids, mode=request_mode(request), now=vault.clock.now())
+        mode, now = request_mode(request), vault.clock.now()
+        result = services.save_pictures(
+            services.save_items(ids, mode=mode, now=now),
+            mode=mode, now=now, fetcher=adapters.picture_fetcher(),
+        )  # fmt: skip
         self.message_user(request, result.message(), level=messages.SUCCESS)
 
     @admin.action(description="Đánh dấu đã đọc", permissions=["view"])
@@ -402,12 +441,15 @@ class ItemAdmin(ItemAdminBase):
                 _keep_item_search(request, request.POST.get("search", "").strip())
             query = params.urlencode()
             return HttpResponseRedirect(f"{request.path}?{query}" if query else request.path)
-        return super().changelist_view(
+        response = super().changelist_view(
             request, {
                 **(extra_context or {}), "can_fetch": self._can_fetch(request),
                 "feed_search": _item_search(request),
             },
         )  # fmt: skip
+        for name, value in PICTURE_GUARDS.items():
+            response.headers[name] = value
+        return response
 
     def get_urls(self) -> list[URLPattern]:
         fetch_all = self.admin_site.admin_view(require_POST(self.fetch_all_view))
@@ -454,8 +496,9 @@ class ItemAdmin(ItemAdminBase):
 @admin.register(Article)
 class ArticleAdmin(EntryAdminMixin, ArticleAdminBase):
     form = ArticleForm
-    fields = ARTICLE_FIELDS
+    readonly_fields = ("pictures",)
     list_display = (
+        "picture",
         "title",
         "website",
         "open_article",
@@ -464,10 +507,39 @@ class ArticleAdmin(EntryAdminMixin, ArticleAdminBase):
         "star",
         "saved_at",
     )
+    list_display_links = ("title",)
     list_filter = (TagFilter, "favorite")
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Article]:
         return selectors.list_articles(mode=request_mode(request))
+
+    def get_fields(self, request: HttpRequest, obj: Article | None = None) -> tuple[str, ...]:
+        return ARTICLE_FIELDS if obj is None else (*ARTICLE_FIELDS, "pictures")
+
+    def get_changelist_instance(self, request: HttpRequest) -> ChangeList:
+        page = super().get_changelist_instance(request)
+        rows: QuerySet[Article] = page.result_list
+        pictures = media.main_pictures([row.pk for row in rows], mode=request_mode(request))
+        for row in rows:
+            setattr(row, PICTURE_ATTR, pictures.get(row.pk, ""))
+        return page
+
+    def render_change_form(
+        self, request: HttpRequest, context: dict[str, Any], add: bool = False,
+        change: bool = False, form_url: str = "", obj: Article | None = None,
+    ) -> Any:  # fmt: skip
+        if obj is not None:
+            # The field below gets the article and not the request, so the article carries its box.
+            setattr(obj, PICTURES_ATTR, media.picture_box(obj.pk, mode=request_mode(request)))
+        return super().render_change_form(request, context, add, change, form_url, obj)
+
+    @admin.display(description="Ảnh", empty_value="")
+    def picture(self, obj: Article) -> str:
+        return str(getattr(obj, PICTURE_ATTR, ""))
+
+    @admin.display(description="Ảnh")
+    def pictures(self, obj: Article) -> str:
+        return str(getattr(obj, PICTURES_ATTR))
 
     @admin.display(description="Tiêu đề")
     def title(self, obj: Article) -> str:

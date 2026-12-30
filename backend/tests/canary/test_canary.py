@@ -207,6 +207,7 @@ def _test_world(baseline: _Baseline, drive_dir: Path) -> Iterator[Fixtures]:
         mp.setattr(answers, "_jobs", dict(baseline.answer_jobs))
         built = copy.deepcopy(baseline.fixtures)
         mp.setattr(feed_adapters, "feed_fetcher", lambda: built.feed_fetcher)
+        mp.setattr(feed_adapters, "picture_fetcher", lambda: built.picture_fetcher)
         yield built
 
 

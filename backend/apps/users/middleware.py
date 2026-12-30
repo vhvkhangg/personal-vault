@@ -63,9 +63,12 @@ def _idle_seconds(request: HttpRequest) -> int:
 def _is_passive(request: HttpRequest) -> bool:
     """Requests that are not a user action and must never keep PRIVATE open: polling
     (status, thumbnails, or anything sending the header), the PIN page shown by the idle guard
-    (otherwise two idle tabs keep each other alive), and paths that match no page, such
-    as the browser's own `/favicon.ico` request."""
+    (otherwise two idle tabs keep each other alive), paths that match no page, such
+    as the browser's own `/favicon.ico` request, and anything the browser loads as an image: it
+    does so by itself, and the site of a news picture may lead it to any page of the app, late."""
     if request.headers.get(PASSIVE_HEADER) == "1":
+        return True
+    if request.headers.get("Sec-Fetch-Dest", "").strip().lower() == "image":
         return True
     if request.method == "GET" and request.path == reverse("privacy-unlock"):
         return True

@@ -110,10 +110,14 @@ def mark_items(request: HttpRequest, payload: MarkIn) -> MarkOut:
 def save_items(request: HttpRequest, payload: SaveIn) -> SaveOut:
     mode = request_mode(request)
     vault.check_nsfw(Article.entry_kind(), mode=mode, nsfw=nsfw_only(request))  # it adds articles
-    result = services.save_items(payload.item_ids, mode=mode, now=vault.clock.now())
+    now = vault.clock.now()
+    result = services.save_pictures(
+        services.save_items(payload.item_ids, mode=mode, now=now),
+        mode=mode, now=now, fetcher=adapters.picture_fetcher(),
+    )  # fmt: skip
     return SaveOut(
         saved=list(result.saved), already_saved=result.already_saved, no_link=result.no_link,
-        message=result.message(),
+        no_picture=result.no_picture, message=result.message(),
     )  # fmt: skip
 
 

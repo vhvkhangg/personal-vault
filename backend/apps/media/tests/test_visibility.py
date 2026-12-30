@@ -42,6 +42,21 @@ def test_a_picture_shows_exactly_when_its_entry_does(
                     services.read_picture(image.pk, mode=mode, small=small)
 
 
+def test_the_main_picture_of_an_nsfw_story_is_in_a_list_only_with_the_pin(drive: Path) -> None:
+    normal = make_fiction("Synthetic story")
+    hidden = make_fiction("Synthetic CANARY-PRIVATE story", nsfw=True)
+    for entry, data in ((normal, picture_bytes()), (hidden, private_picture())):
+        services.add_media(entry.pk, mode=PRIVATE, files=[upload(data=data)], now=T0)
+    ids = [normal.pk, hidden.pk]
+    assert set(services.main_pictures(ids, mode=PUBLIC)) == {normal.pk}
+    assert set(services.main_pictures(ids, mode=cast("PrivacyMode", "unknown"))) == {normal.pk}
+    shown = services.main_pictures(ids, mode=PRIVATE)
+    assert set(shown) == set(ids)
+    main = selectors.main_image(hidden.pk, mode=PRIVATE)
+    assert main is not None
+    assert f'src="/api/nsfw/media/{main.pk}/small"' in shown[hidden.pk]
+
+
 def test_marking_an_entry_hides_its_pictures_and_unmarking_shows_them(drive: Path) -> None:
     entry = make_fiction("Synthetic CANARY-PRIVATE story marked later")
     [image] = services.add_media(

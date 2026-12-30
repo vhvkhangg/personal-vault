@@ -1,20 +1,25 @@
 from __future__ import annotations
 
 import logging
+from collections import deque
 from collections.abc import Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from time import monotonic
 from typing import TypedDict
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
 from apps.feed import selectors
-from apps.feed.adapters import FeedFetcher, FetchAnswer, FetchFailed
+from apps.feed.adapters import FeedFetcher, FetchAnswer, FetchFailed, PictureFetcher
+from apps.feed.addresses import clean_url as clean_url
+from apps.feed.addresses import public_image_url as public_image_url
 from apps.feed.models import (
     ARTICLE_URL_EXAMPLE,
     FEED_URL_HELP,
@@ -38,8 +43,8 @@ from apps.feed.parsing import (
     parse_feed,
     strip_tracking,
 )
-from apps.feed.parsing import clean_url as clean_url
 from apps.feed.selectors import ItemNotFound as ItemNotFound
+from apps.media import services as media
 from apps.vault import services as vault
 from apps.vault.models import NAME_MAX_LENGTH, NameLanguage
 from apps.vault.selectors import NSFW_EXACT_MESSAGE, PRIMARY_NAME, EntryNotFound, VaultError
@@ -48,6 +53,8 @@ from shared.text import clean_multiline, vietnamese_sort_key
 
 logger = logging.getLogger(__name__)
 _ITEM_LIMIT = 500
+PICTURES_AT_ONCE = 8
+PICTURES_SECONDS = 60  # for all pictures of one "Lưu bài"
 
 
 class InvalidFeedUrl(VaultError, ValueError):
@@ -249,7 +256,7 @@ class FetchRun:
 def _update_corrected_items(
     stored: Mapping[str, Item], newest: Sequence[ParsedItem], *, mode: PrivacyMode
 ) -> None:
-    pending: list[tuple[Item, str, str, str]] = []
+    pending: list[tuple[Item, str, str, str, str]] = []
     for item in newest:
         row = stored.get(item.key)
         if row is None:
@@ -257,18 +264,20 @@ def _update_corrected_items(
         title = item.title if item.title != UNTITLED else row.title
         summary = item.summary or row.summary
         url = item.url or row.url
-        if (title, summary, url) != (row.title, row.summary, row.url):
-            pending.append((row, title, summary, url))
+        image_url = item.image_url or row.image_url
+        if (title, summary, url, image_url) != (row.title, row.summary, row.url, row.image_url):
+            pending.append((row, title, summary, url, image_url))
     if not pending:
         return
     saved = selectors.saved_item_ids([row.pk for row, *_ in pending], mode=mode)
     to_update: list[Item] = []
-    for row, title, summary, url in pending:
+    for row, title, summary, url, image_url in pending:
         if row.pk not in saved:
-            row.title, row.summary, row.url = title, summary, url
+            row.title, row.summary, row.url, row.image_url = title, summary, url, image_url
             to_update.append(row)
     if to_update:
-        Item.objects.bulk_update(to_update, ["title", "summary", "url"], batch_size=200)
+        fields = ["title", "summary", "url", "image_url"]
+        Item.objects.bulk_update(to_update, fields, batch_size=200)
 
 
 def _upsert_items(
@@ -281,7 +290,8 @@ def _upsert_items(
     # Rank the feed before diffing so its discarded tail cannot return as new on retries.
     newest = sorted(incoming.values(), key=lambda item: item.sort_at, reverse=True)[:_ITEM_LIMIT]
     retained_keys = {item.key for item in newest}
-    stored = {row.key: row for row in items.only("pk", "key", "title", "summary", "url")}
+    kept = items.only("pk", "key", "title", "summary", "url", "image_url")
+    stored = {row.key: row for row in kept}
     existing = set(stored)
     # Older app versions or a changed feed order can leave the discarded tail in the cache.
     items.filter(key__in=existing.intersection(incoming) - retained_keys).delete()
@@ -292,8 +302,8 @@ def _upsert_items(
     added = Item.objects.bulk_create([
         Item(
             source=source, key=item.key, url=item.url, title=item.title, summary=item.summary,
-            published_at=item.published_at, first_seen_at=now, last_seen_at=now,
-            in_latest_feed=True, sort_at=item.sort_at,
+            image_url=item.image_url, published_at=item.published_at, first_seen_at=now,
+            last_seen_at=now, in_latest_feed=True, sort_at=item.sort_at,
         )
         for item in newest if item.key not in existing
     ])  # fmt: skip
@@ -414,6 +424,8 @@ class SaveResult:
     saved: tuple[UUID, ...]
     already_saved: int
     no_link: int
+    pictures: Mapping[UUID, str]  # by saved article, the address `save_pictures` loads
+    no_picture: int = 0
 
     def message(self) -> str:
         text = f"Đã lưu {len(self.saved)} bài." if self.saved else "Chưa lưu bài nào."
@@ -421,6 +433,8 @@ class SaveResult:
             text += f" {self.already_saved} bài đã lưu từ trước, bỏ qua."
         if self.no_link:
             text += f" {self.no_link} bài không có link nên không lưu được."
+        if self.no_picture:
+            text += f" {self.no_picture} bài không lưu được ảnh."
         return text
 
 
@@ -439,7 +453,9 @@ def _saved_date(item: Item) -> datetime | None:
 
 @transaction.atomic
 def save_items(item_ids: Sequence[UUID], *, mode: PrivacyMode, now: datetime) -> SaveResult:
+    """Save the articles, all or none. `save_pictures` then loads their pictures."""
     saved: list[UUID] = []
+    pictures: dict[UUID, str] = {}
     links: set[str] = set()
     already_saved = no_link = 0
     for item in selectors.items_to_save(item_ids, mode=mode):
@@ -454,7 +470,63 @@ def save_items(item_ids: Sequence[UUID], *, mode: PrivacyMode, now: datetime) ->
             )  # fmt: skip
             saved.append(copied.pk)
             links.add(item.url)
-    return SaveResult(tuple(saved), already_saved, no_link)
+            if item.image_url:
+                pictures[copied.pk] = item.image_url
+    return SaveResult(tuple(saved), already_saved, no_link, pictures)
+
+
+def save_pictures(
+    result: SaveResult, *, mode: PrivacyMode, now: datetime, fetcher: PictureFetcher
+) -> SaveResult:
+    """Keep the picture of each article `save_items` just saved, as its main image. Call it with
+    no transaction open: the articles are safe by then, and a slow site must not hold up every
+    other write. A picture that fails is counted and takes nothing back.
+
+    Each is stored as it arrives, and another is asked for only when one is stored, so never
+    more than `PICTURES_AT_ONCE` are in memory. The time limit is for waiting on the sites:
+    storing what they sent does not use it up."""
+    if not result.pictures:
+        return result
+    to_ask = deque(result.pictures.items())
+    loads: dict[Future[bytes], UUID] = {}
+    seconds_left = float(PICTURES_SECONDS)
+    kept = 0
+    executor = ThreadPoolExecutor(max_workers=PICTURES_AT_ONCE)
+    try:
+        while True:
+            while to_ask and seconds_left > 0 and len(loads) < PICTURES_AT_ONCE:
+                article_id, url = to_ask.popleft()
+                loads[executor.submit(fetcher.fetch, url)] = article_id
+            started = monotonic()
+            arrived, _ = wait(loads, timeout=max(seconds_left, 0), return_when=FIRST_COMPLETED)
+            seconds_left -= monotonic() - started
+            if not arrived:
+                break  # all are stored, or the time is over
+            while arrived:
+                load = arrived.pop()
+                kept += _keep_picture(loads.pop(load), load, mode=mode, now=now)
+    finally:
+        # Not waited for: a load still running ends by itself, within its own time limit.
+        executor.shutdown(wait=False, cancel_futures=True)
+    for article_id in (*loads.values(), *dict(to_ask)):  # still loading, or never asked for
+        _log_no_picture(article_id, TimeoutError())
+    return replace(result, no_picture=len(result.pictures) - kept)
+
+
+def _log_no_picture(article_id: UUID, error: Exception) -> None:
+    logger.warning("article %s saved without its picture (%s)", article_id, type(error).__name__)
+
+
+def _keep_picture(
+    article_id: UUID, load: Future[bytes], *, mode: PrivacyMode, now: datetime
+) -> bool:
+    try:
+        data = load.result()
+        media.add_media(article_id, mode=mode, files=[SimpleUploadedFile("picture", data)], now=now)
+    except Exception as error:  # a site may answer with anything; the article is already saved
+        _log_no_picture(article_id, error)
+        return False
+    return True
 
 
 @transaction.atomic

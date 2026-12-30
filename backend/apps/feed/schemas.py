@@ -6,7 +6,7 @@ from pydantic import ConfigDict, Field
 
 from apps.feed.models import MARK_MAX, NEVER_FETCHED, FetchOutcome, Item, Source
 from apps.feed.selectors import current_fetch_state
-from apps.feed.services import fetch_message
+from apps.feed.services import fetch_message, public_image_url
 from apps.vault.schemas import MAX_TAG_FILTER, EntryOut, NameIn
 from shared.api_date import ApiDateTime
 
@@ -102,9 +102,14 @@ class ItemOut(Schema):
     title: str
     summary: str
     url: str
+    image_url: str
     published_at: datetime | None
     saved: bool
     read: bool
+
+    @staticmethod
+    def resolve_image_url(item: Item) -> str:
+        return public_image_url(item.image_url)
 
     @staticmethod
     def resolve_read(item: Item) -> bool:
@@ -130,4 +135,5 @@ class SaveOut(Schema):
     saved: list[UUID]
     already_saved: int
     no_link: int
+    no_picture: int
     message: str

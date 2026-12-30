@@ -144,6 +144,8 @@ Adding pictures from an entry's page leads back to that page. Captions join the 
 
 **Pictures.** `Item.image_url` (≤ 2 000, "" = none): the first of `media:thumbnail`, `media:content` or an enclosure that is a picture, else the first `<img>` of the summary not declared smaller than 50 pixels. Only http and https; an address naming this computer or the local network is dropped. Follows the feed as a corrected headline does.
 - *Bài mới*: the browser loads it from the site when the list is on screen, without the app's address (`no-referrer`), only as one scrolls to it. The site then sees that this computer looks at the list, as when an article is opened. Not stored; no network, no picture.
+  Settled in the build (2026-12-30): only over `https`, checked by the browser at every redirect too, so that a picture cannot lead it to the router (an `http` address is asked for as `https`; a site without it shows none there);
+  without cookies, so that the site does not learn which reader looks; no picture on a host not written in plain ASCII letters; WordPress author faces and emoji are not taken for the picture.
 - *"Lưu bài"*: the app loads the picture once and keeps it as the article's main image (`media.add_media`): sealed, on both machines, there also when the site is gone. Same limits as any picture, 20 s, and never from an address that leads to this computer or the local network.
   The article is saved first; a picture that fails takes nothing back: "Đã lưu 2 bài. 1 bài không lưu được ảnh."
 - An article added by hand gets no picture by itself. "Bài đã lưu" shows the picture in its list and on its page.
@@ -205,6 +207,7 @@ Places take and answer `price` (text) and `currency`. Collections take `rule` wh
 - A caption is hidden with its picture. "Kiểm tra ảnh" without the PIN tells nothing of other pictures.
 - Coordinates, captions and titles never stand in an address or a log. Downloads of news pictures are logged by the article's id and the error type.
 - Leaves the machine: only the requests for news pictures, to the addresses the owner's own sources give.
+- Known limit: a public address that belongs to a device at home (IPv6, the router's own) is asked like any other; the feed's author would have to know it.
 - Canary: a captioned picture of an NSFW entry, an NSFW self-filling collection and a normal one whose conditions an NSFW entry would meet; probes for every new address, writes included.
 
 ## Plans, one after the other

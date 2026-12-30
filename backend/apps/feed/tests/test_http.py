@@ -120,7 +120,7 @@ def test_fetch_items_since_source_and_save_use_the_mode_of_the_path(
     (item_data,) = page["items"]
     assert item_data == {
         "id": str(Item.objects.get().pk), "source_id": str(feed.pk), "title": title,
-        "summary": "Tóm tắt thử", "url": ARTICLE_URL,
+        "summary": "Tóm tắt thử", "url": ARTICLE_URL, "image_url": "",
         "published_at": "2026-12-14T18:00:00Z", "saved": False, "read": False,
     }  # fmt: skip
     assert owner.get(items, {"since": "2026-12-16"}).json()["count"] == 0
@@ -138,6 +138,7 @@ def test_fetch_items_since_source_and_save_use_the_mode_of_the_path(
         "saved": [article_id],
         "already_saved": 0,
         "no_link": 0,
+        "no_picture": 0,
         "message": "Đã lưu 1 bài.",
     }
     assert owner.get(f"{ARTICLES}/{article_id}").json()["name"] == title

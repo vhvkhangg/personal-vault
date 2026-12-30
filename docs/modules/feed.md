@@ -21,7 +21,7 @@ Sites below are examples; tests use made-up feeds served by a fake fetcher.
    `https://vnexpress.net/rss/tin-moi-nhat.rss`; Lưu → the app fetches it at once:
    under Django's saved message, "VnExpress – Mới nhất: 53 bài mới." The list shows Tên,
    Địa chỉ RSS, Lấy lần cuối "15/12/2026 09:30", Kết quả "53 bài mới", Số bài "53 chưa đọc / 53".
-2. **Đọc bài mới.** Bài mới → the newest articles of every source on top, only those not read yet (Rules → Read marks): Tiêu đề (a
+2. **Đọc bài mới.** Bài mới → the newest articles of every source on top, only those not read yet (Rules → Read marks): Ảnh, Tiêu đề (a
    link that opens the article on its site in a new tab), Nguồn, Tóm tắt (one line),
    Ngày đăng "15/12/2026 09:12", Đã lưu and Đã đọc (✓ or empty). Filters "đã đọc", "nguồn" and "ngày
    đăng" (Hôm nay / 7 ngày qua / Tháng này); the search box finds words of the title
@@ -155,6 +155,9 @@ Vietnamese, one message per rule, the same text in the API.
   the same link (exact) → skipped and counted. The message: "Đã lưu {s} bài." (s = 0 → "Chưa lưu
   bài nào."), then " {a} bài đã lưu từ trước, bỏ qua." and " {n} bài không có link nên
   không lưu được." when a or n > 0.
+- **Pictures** (owner, 2026-12-29; which one, where from and what is refused: [small-gaps.md](small-gaps.md) → 5. Feeds). `addresses.public_image_url` decides, when a
+  feed is read, when the list is drawn and before every request of the app. `save_pictures` runs after `save_items` has committed: 8 at once, 60 s of waiting for the sites, each
+  stored as it arrives through `media.add_media`; `adapters.UrlPictureFetcher` looks a name up itself and connects only to a public address it has checked.
 - **Read marks** (owner, 2026-12-29; what they do: [small-gaps.md](small-gaps.md) → 5. Feeds). Settled in the build:
   - Without a choice the list shows what is unread, and a search all; a choice made by hand stays in force in a search.
   - A form of the page (actions, "Đánh dấu tất cả đã đọc") acts on the search its page was drawn with; the button also keeps that
@@ -171,7 +174,7 @@ Vietnamese, one message per rule, the same text in the API.
 |:---|:---|:---|:---|
 | `Source` (nguồn tin) | `Entry` | `url` ("địa chỉ RSS", ≤ 2 000) | Name = primary name; synced; never written by a fetch |
 | `FetchState` | — | `source` (one-to-one `Source`, CASCADE, pk), `checked_at`, `outcome` (`FetchOutcome`), `status_code` (null), `new_count`, `fetched_url` (the address the validators belong to), `etag`, `last_modified` (≤ 200 each) | Local to each machine, not synced; a changed address drops the old validators and hides the source's items |
-| `Item` (bài mới) | — | `id` (UUIDv7), `source` (FK `Source`, CASCADE), `key` (≤ 1 000), `url`, `title`, `summary`, `published_at` (null), `first_seen_at`, `last_seen_at`, `in_latest_feed` (in the source's last 200 answer), `sort_at`, `read_at` (null = not read) | Unique (`source`, `key`); index (`sort_at`); local, not synced |
+| `Item` (bài mới) | — | `id` (UUIDv7), `source` (FK `Source`, CASCADE), `key` (≤ 1 000), `url`, `title`, `summary`, `image_url` (≤ 2 000, "" = none), `published_at` (null), `first_seen_at`, `last_seen_at`, `in_latest_feed` (in the source's last 200 answer), `sort_at`, `read_at` (null = not read) | Unique (`source`, `key`); index (`sort_at`); local, not synced |
 | `Article` (bài đã lưu) | `Entry` | `url` ("link", ≤ 2 000), `site` (≤ 255), `summary` ("tóm tắt", ≤ 600), `published_at` ("ngày đăng", null) | Title = primary name; synced |
 
 - `entry_ptr` with `related_name="+"` on both entries (as `Note`).
@@ -190,7 +193,7 @@ Vietnamese, one message per rule, the same text in the API.
   Writes only `FetchState` and `Item` (no outbox row). `FetchRun` holds one
   `SourceResult(source_id, outcome, status_code, new_count)` per source, sorted by
   source name (`shared.text.vietnamese_sort_key`), and `summary_text()`.
-- `save_items(item_ids, *, mode, now) -> SaveResult(saved, already_saved, no_link)`
+- `save_items(item_ids, *, mode, now) -> SaveResult(saved, already_saved, no_link, pictures, no_picture)`
   with `message()`: Rules → Saving; an item the mode cannot see → not found, before any write; one transaction.
 - `mark_items(item_ids, *, mode, read, now) -> int` (≤ 1 000; how many changed; an item the mode cannot see → not found, before any write)
   and `mark_all_read(items, *, newest, now) -> int`: no outbox row, the marks stay on this machine.
@@ -218,9 +221,9 @@ Vietnamese, one message per rule, the same text in the API.
 | GET / POST | `/api/feed/sources` | List (query `tags`, `favorite`; paged) / create `{names, url}` |
 | GET / PATCH | `/api/feed/sources/{id}` | Detail (entry fields, `url`, `checked_at`, `outcome`, `message`, `item_count`) / change `{url}` |
 | POST | `/api/feed/fetch` | `{source_ids}` (empty = all) → `{summary, results: [{source_id, outcome, message, new_count}]}` |
-| GET | `/api/feed/items` | Paged, query `source`, `since` (date), `read` → `{id, source_id, title, summary, url, published_at, saved, read}` |
+| GET | `/api/feed/items` | Paged, query `source`, `since` (date), `read` → `{id, source_id, title, summary, url, image_url, published_at, saved, read}` |
 | POST | `/api/feed/items/read` | `{item_ids, read}` → `{changed}` |
-| POST | `/api/feed/items/save` | `{item_ids}` → `{saved: [article ids], already_saved, no_link, message}` |
+| POST | `/api/feed/items/save` | `{item_ids}` → `{saved: [article ids], already_saved, no_link, no_picture, message}` |
 | GET / POST | `/api/feed/articles` | List (query `tags`, `favorite`; paged) / create |
 | GET / PATCH | `/api/feed/articles/{id}` | Detail / change `{url, summary, published_at}` |
 
@@ -241,7 +244,7 @@ not exported.
 
 ## Deferred
 Fetching on a timer or when the app opens, showing the full article
-inside the app, OPML import of a source list, favicons and pictures from feeds (UI,
+inside the app, OPML import of a source list, favicons (UI,
 Phase 9, when the owner asks); articles as a RAG source (Phase 8).
 
 Known limit: two fetches of one source at the same moment; the slower, older answer wins until the next fetch.

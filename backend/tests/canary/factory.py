@@ -24,7 +24,7 @@ from apps.collection.tests.factories import leftover_item
 from apps.feed import selectors as feed_reads
 from apps.feed import services as feed
 from apps.feed.adapters import FetchAnswer
-from apps.feed.tests.factories import FakeFetcher, rss, rss_item
+from apps.feed.tests.factories import FakeFetcher, FakePictures, rss, rss_item
 from apps.fiction.models import Chapter, FictionFormat
 from apps.fiction.services import add_chapter, create_fiction
 from apps.film.models import Episode, FilmFormat, FilmStyle
@@ -132,6 +132,7 @@ class Fixtures:
     public_skipped_mail: UUID | None = None  # one skipped bank mail (reopenable)
     public_skipped_mail_state: str = ""  # settled token for public_skipped_mail
     feed_fetcher: FakeFetcher = field(default_factory=FakeFetcher)
+    picture_fetcher: FakePictures = field(default_factory=FakePictures)
     # Probe ids by target, worked out once while every fixture exists (the differential
     # check deletes the PRIVATE ones and must send the same requests again).
     probe_ids: dict[tuple[str, ...], list[UUID]] = field(default_factory=dict)
@@ -294,7 +295,11 @@ def _feeds(fixtures: Fixtures) -> None:
         item = rss_item(
             "item", title=f"Synthetic feed item {index}",
             summary=f"Synthetic item summary {index}", url=f"https://feed-items.test/{index}/new",
+            picture=f"https://feed-items.test/{index}/new.png",
         )  # fmt: skip
+        fixtures.picture_fetcher.answers[f"https://feed-items.test/{index}/new.png"] = (
+            picture_bytes()
+        )
         fixtures.feed_fetcher.answers[url] = FetchAnswer(200, rss(item))
         for entry in (source, saved):
             fixtures.public_ids.extend([entry.pk, *entry.names.values_list("pk", flat=True)])

@@ -32,7 +32,7 @@ from apps.collection import services as collection
 from apps.feed import selectors as feed_reads
 from apps.feed import services as feed
 from apps.feed.adapters import FetchAnswer
-from apps.feed.tests.factories import FakeFetcher, rss, rss_item
+from apps.feed.tests.factories import FakeFetcher, FakePictures, rss, rss_item
 from apps.fiction import services as fiction
 from apps.fiction.models import FictionFormat
 from apps.fiction.tests.factories import T0
@@ -134,6 +134,7 @@ NOT_WRITES = {
     "load_admin_units": "the official reference list, never sent to the peer",
     "clean_place_fields": "a check", "parse_coordinates": "a value parser",
     "picture_box": "draws the box of an edit page", "pictures_in_text": "a read",
+    "main_pictures": "draws the small pictures of a list", "public_image_url": "a check",
     "register_in_text": "a registry of functions, filled when the app starts",
     "clean_body": "a check", "check_tag_choice": "a check",
     "check_link_change": "a check", "holder_changes": "a check", "source_changes": "a check",
@@ -348,6 +349,7 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
         return list(Credit.objects.filter(work_id=ctx[work].pk).order_by("position"))
 
     feed_address = "https://outbox-feed.test/rss"
+    feed_picture = "https://outbox-feed.test/one.png"
 
     def import_story() -> portability.ImportResult:
         data = (
@@ -399,7 +401,10 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
         fetcher = FakeFetcher(
             {
                 feed_address: FetchAnswer(
-                    200, rss(rss_item("outbox", url="https://outbox-feed.test/one"))
+                    200,
+                    rss(
+                        rss_item("outbox", url="https://outbox-feed.test/one", picture=feed_picture)
+                    ),
                 )
             }
         )
@@ -407,7 +412,8 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
         ids = list(
             feed_reads.list_items(mode=PRIVATE, source_id=source_id).values_list("pk", flat=True)
         )
-        return feed.save_items(ids, mode=PRIVATE, now=T0)
+        result: feed.SaveResult = put("saved", feed.save_items(ids, mode=PRIVATE, now=T0))
+        return result
 
     def read_gmail(*, start: bool) -> finance.ReadResult:
         msg_id = "outboxg1" if start else "outboxg2"
@@ -548,6 +554,8 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
         ("update_source", lambda: feed.update_source(
             ctx["feed"].pk, mode=PRIVATE, now=T0, changes={"url": feed_address})),
         ("save_items", save_from_feed),
+        ("save_pictures", lambda: feed.save_pictures(ctx["saved"], mode=PRIVATE, now=T0,
+            fetcher=FakePictures({feed_picture: private_picture()}))),
         ("create_article", lambda: put("article", feed.create_article(
             mode=PRIVATE, now=T0, names=name, url="https://outbox-feed.test/manual"))),
         ("run_import", import_story),

@@ -141,7 +141,8 @@ A middleware (`PrivacyModeMiddleware`) runs it once per request and:
 - refreshes `last_action` while the PIN is open, whatever the path, unless the request is **passive**: header
   `X-PV-Passive: 1` (polling such as sync status or job progress), the status API, or
   a GET of the PIN page (where idle tabs go, so they cannot keep each other alive), or
-  a path that matches no page (the browser's own `/favicon.ico` request).
+  a path that matches no page (the browser's own `/favicon.ico` request), or anything the browser loads as an image
+  (`Sec-Fetch-Dest: image`: the site of a news picture may redirect it to a page of the app, minutes later; 2026-12-30).
   Typing in an admin form pings the server at most once a minute, with the seconds since the last keypress in `X-PV-Idle`, so the server's
   timer counts from the keypress and never from a late ping (a missing or odd value counts as 0; the timer never moves back);
 - asks again when an answer made in PRIVATE mode is ready ([privacy.md](../privacy.md) → Mode of a request, "Asked again"); not for a request that gave its own session

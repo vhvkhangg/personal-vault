@@ -1,5 +1,6 @@
 // Bài mới: opening an article by its headline marks it read. The browser opens the link by
 // itself; the mark is sent beside it. When sending fails the row gets no ✓ and stays unread.
+// A picture its site does not give is hidden instead of showing the sign of a broken one.
 (() => {
   async function markRead(row) {
     const response = await fetch("/api/feed/items/read", {
@@ -26,4 +27,14 @@
   document.addEventListener("auxclick", (event) => {
     if (event.button === 1) opened(event); // the middle button; the right one opens a menu
   });
+  document.addEventListener(
+    "error",
+    (event) => {
+      const shown = event.target;
+      if (shown instanceof Element && shown.matches("#result_list .field-picture img")) {
+        shown.hidden = true;
+      }
+    },
+    true, // the event of an image does not bubble, so it is caught on its way down
+  );
 })();

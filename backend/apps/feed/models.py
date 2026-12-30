@@ -84,6 +84,7 @@ class Item(models.Model):
     url = models.CharField("link", max_length=URL_MAX, blank=True)
     title = models.CharField("tiêu đề", max_length=TITLE_MAX)
     summary = models.TextField("tóm tắt", max_length=SUMMARY_MAX, blank=True)
+    image_url = models.CharField("link ảnh", max_length=URL_MAX, blank=True)
     published_at = models.DateTimeField("ngày đăng", null=True, blank=True)
     first_seen_at = models.DateTimeField("lần đầu thấy")
     last_seen_at = models.DateTimeField("lần cuối thấy")

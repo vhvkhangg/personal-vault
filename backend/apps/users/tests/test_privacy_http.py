@@ -223,6 +223,25 @@ def test_requests_for_unknown_paths_do_not_keep_private_open(
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("headers", "after"),
+    [
+        ({"Sec-Fetch-Dest": "image"}, "PUBLIC"),  # a picture of a site may redirect to the app
+        ({"Sec-Fetch-Dest": "document"}, "PRIVATE"),
+        ({}, "PRIVATE"),
+    ],
+)
+def test_a_page_asked_for_as_an_image_does_not_keep_private_open(
+    owner_client: Client, clock: FakeClock, headers: dict[str, str], after: str
+) -> None:
+    unlock(owner_client)
+    clock.current += selectors.IDLE_TIMEOUT - timedelta(minutes=1)
+    assert owner_client.get("/admin/", headers=headers).status_code == 200
+    clock.current += timedelta(minutes=1)
+    assert status(owner_client) == after
+
+
+@pytest.mark.django_db
 def test_idle_tabs_moving_to_the_pin_page_do_not_keep_private_open(
     owner_client: Client, clock: FakeClock
 ) -> None:
